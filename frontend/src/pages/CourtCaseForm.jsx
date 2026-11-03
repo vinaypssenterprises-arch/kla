@@ -540,7 +540,7 @@ function CourtCaseFormInner({
       <Section
         numeral="I"
         title="Case & FIR Details"
-        subtitle="Basic registration info, jurisdiction district, crime number, FIR date, and case type."
+        subtitle="Basic registration info, jurisdiction district, crime number, FIR date, case type, stage, and investigating officer."
         icon={Landmark}
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -653,7 +653,7 @@ function CourtCaseFormInner({
           </div>
 
           {/* 5. Date of Registration FIR */}
-          <div className="flex flex-col gap-1.5 sm:col-span-1 lg:col-span-2">
+          <div className="flex flex-col gap-1.5">
             <label className="text-[12.5px] font-bold text-ink-text">
               Date of Registration FIR
             </label>
@@ -666,7 +666,7 @@ function CourtCaseFormInner({
           </div>
 
           {/* 6. Type of Case */}
-          <div className="flex flex-col gap-1.5 sm:col-span-1 lg:col-span-2">
+          <div className="flex flex-col gap-1.5">
             <label className="text-[12.5px] font-bold text-ink-text">
               Type of Case
             </label>
@@ -681,10 +681,41 @@ function CourtCaseFormInner({
               ))}
             </select>
           </div>
+
+          {/* 7. Stage of the Case */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-bold text-ink-text">
+              Stage of the Case
+            </label>
+            <select
+              className="app-input"
+              value={caseStage}
+              onChange={e => setCaseStage(e.target.value)}
+            >
+              <option value="">Select Stage</option>
+              {CASE_STAGES.map(s => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* 8. IO / Holding IO */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-bold text-ink-text">
+              IO / Holding IO
+            </label>
+            <input
+              type="text"
+              className="app-input"
+              placeholder="Name of Investigating Officer / Holding I.O..."
+              value={ioName}
+              onChange={e => setIoName(e.target.value)}
+            />
+          </div>
         </div>
       </Section>
 
-      {/* SECTION II: Act & Section Details (Directly after Type of Case) */}
+      {/* SECTION II: Act & Section Details (Directly after Case Details) */}
       <Section
         numeral="II"
         title="Act & Section Details"
@@ -762,11 +793,11 @@ function CourtCaseFormInner({
         </div>
       </Section>
 
-      {/* SECTION III: Court & Case Details */}
+      {/* SECTION III: Court Details */}
       <Section
         numeral="III"
-        title="Court & Case Details"
-        subtitle="Designated trial court, Special Public Prosecutor, case stage, CC number, and Investigating Officer."
+        title="Court Details"
+        subtitle="Designated trial court, Special Public Prosecutor, and CC number."
         icon={Landmark}
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -814,25 +845,8 @@ function CourtCaseFormInner({
             />
           </div>
 
-          {/* 3. Stage of the case */}
-          <div className="flex flex-col gap-1.5 sm:col-span-1 lg:col-span-1">
-            <label className="text-[12.5px] font-bold text-ink-text">
-              Stage of the Case
-            </label>
-            <select
-              className="app-input"
-              value={caseStage}
-              onChange={e => setCaseStage(e.target.value)}
-            >
-              <option value="">Select Stage</option>
-              {CASE_STAGES.map(s => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* 4. CC No (6 digits) */}
-          <div className="flex flex-col gap-1.5 sm:col-span-1 lg:col-span-1">
+          {/* 3. CC No (6 digits) */}
+          <div className="flex flex-col gap-1.5 sm:col-span-1 lg:col-span-2">
             <div className="flex items-center justify-between">
               <label className="text-[12.5px] font-bold text-ink-text">
                 CC No
@@ -847,20 +861,6 @@ function CourtCaseFormInner({
               className="app-input font-mono"
               value={ccNo}
               onChange={e => setCcNo(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            />
-          </div>
-
-          {/* 5. IO / Holding IO */}
-          <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-2">
-            <label className="text-[12.5px] font-bold text-ink-text">
-              IO / Holding IO
-            </label>
-            <input
-              type="text"
-              className="app-input"
-              placeholder="Name of Investigating Officer / Holding I.O..."
-              value={ioName}
-              onChange={e => setIoName(e.target.value)}
             />
           </div>
         </div>

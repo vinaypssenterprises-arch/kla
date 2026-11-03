@@ -152,10 +152,16 @@ export default function CourtCaseDetail() {
             <Item label="Complainant Name">{c.complainantName}</Item>
             <Item label="Date of Registration FIR">{formatCaseDate(c.firRegDate)}</Item>
             <Item label="Type of Case">{c.caseType}</Item>
+            <Item label="Stage of the Case">
+              {c.caseStage ? (
+                <span className="font-bold text-[#000E89]">{c.caseStage}</span>
+              ) : null}
+            </Item>
+            <Item label="IO / Holding IO" className="sm:col-span-2 lg:col-span-2">{c.ioName}</Item>
           </div>
         </Section>
 
-        {/* SECTION II: Act & Section Details (Directly after Type of Case) */}
+        {/* SECTION II: Act & Section Details (Directly after Case Details) */}
         <Section numeral="II" title="Act & Section Details" icon={BookOpen}>
           {(c.actSections && c.actSections.length > 0) || c.act || c.section || c.sectionOfLaw ? (
             <div className="overflow-x-auto rounded-xl border border-rule/70 shadow-2xs">
@@ -205,18 +211,12 @@ export default function CourtCaseDetail() {
           )}
         </Section>
 
-        {/* SECTION III: Court & Case Details */}
-        <Section numeral="III" title="Court & Case Details" icon={Landmark}>
+        {/* SECTION III: Court Details */}
+        <Section numeral="III" title="Court Details" icon={Landmark}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
             <Item label="Court Name" className="sm:col-span-2 lg:col-span-2">{c.courtName}</Item>
             <Item label="Name of the Spl PP" className="sm:col-span-2 lg:col-span-2">{c.sppName}</Item>
-            <Item label="Stage of the Case">
-              {c.caseStage ? (
-                <span className="font-bold text-[#000E89]">{c.caseStage}</span>
-              ) : null}
-            </Item>
-            <Item label="CC No" mono>{c.ccNo}</Item>
-            <Item label="IO / Holding IO" className="sm:col-span-2 lg:col-span-2">{c.ioName}</Item>
+            <Item label="CC No" mono className="sm:col-span-1 lg:col-span-2">{c.ccNo}</Item>
           </div>
         </Section>
 
