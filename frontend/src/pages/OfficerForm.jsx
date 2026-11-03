@@ -249,6 +249,17 @@ function OfficerFormInner({
     return (workingDistricts || []).map(wd => ({ value: wd.name, label: wd.name }));
   }, [workingDistricts]);
 
+  const mainDistrictOptions = useMemo(() => {
+    return (districts || []).map(d => ({ value: d.name, label: d.name }));
+  }, [districts]);
+
+  const getMainDistrictOpts = useCallback((val) => {
+    if (val && !mainDistrictOptions.some(o => o.value === val)) {
+      return [{ value: val, label: val }, ...mainDistrictOptions];
+    }
+    return mainDistrictOptions;
+  }, [mainDistrictOptions]);
+
   const getDesignationOpts = useCallback((val) => {
     if (val && !workingDesignationOptions.some(o => o.value === val)) {
       return [{ value: val, label: val }, ...workingDesignationOptions];
@@ -537,8 +548,21 @@ function OfficerFormInner({
           <h4 className="text-[16px] text-ink-text mb-[18px] font-serif font-bold tracking-tight">Training Information</h4>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Training Place</label>
-              <input type="text" className={`app-input ${errors.trainingPlace ? 'input-error' : ''}`} placeholder="e.g. KPA Mysore / PTS" {...register('trainingPlace')} />
+              <label className="text-[12.5px] font-bold text-ink-text">Training District</label>
+              <Controller
+                name="trainingPlace"
+                control={control}
+                render={({ field }) => (
+                  <SearchableSelect
+                    value={field.value || ''}
+                    onChange={field.onChange}
+                    options={getDistrictOpts(field.value)}
+                    label="Select Training District"
+                    placeholder="Select Training District"
+                    error={!!errors.trainingPlace}
+                  />
+                )}
+              />
               {errors.trainingPlace && <span className="text-brick text-xs">{errors.trainingPlace.message}</span>}
             </div>
             <div className="flex flex-col gap-1.5">
@@ -558,8 +582,23 @@ function OfficerFormInner({
           <h4 className="text-[16px] text-ink-text mb-[18px] font-serif font-bold tracking-tight">Address Information</h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="flex flex-col gap-1.5 md:col-span-2">
-              <label className="text-[12.5px] font-bold text-ink-text">Native Place</label>
-              <input type="text" className={`app-input max-w-md ${errors.nativePlace ? 'input-error' : ''}`} placeholder="e.g. Belagavi" {...register('nativePlace')} />
+              <label className="text-[12.5px] font-bold text-ink-text">Native District</label>
+              <div className="max-w-md">
+                <Controller
+                  name="nativePlace"
+                  control={control}
+                  render={({ field }) => (
+                    <SearchableSelect
+                      value={field.value || ''}
+                      onChange={field.onChange}
+                      options={getMainDistrictOpts(field.value)}
+                      label="Select Native District"
+                      placeholder="Select Native District"
+                      error={!!errors.nativePlace}
+                    />
+                  )}
+                />
+              </div>
               {errors.nativePlace && <span className="text-brick text-xs">{errors.nativePlace.message}</span>}
             </div>
             <div className="flex flex-col gap-1.5">
@@ -641,20 +680,13 @@ function OfficerFormInner({
                           />
                         </td>
 
-                        {/* Police Station (existing police station master) */}
+                        {/* Police Station (text field) */}
                         <td className="py-2 px-3">
-                          <Controller
-                            name={`previousPlaces.${index}.policeStation`}
-                            control={control}
-                            render={({ field: subField }) => (
-                              <SearchableSelect
-                                value={subField.value || ''}
-                                onChange={subField.onChange}
-                                options={getPoliceStationOpts(subField.value)}
-                                label="Select Police Station"
-                                placeholder="Select Police Station"
-                              />
-                            )}
+                          <input
+                            type="text"
+                            className="app-input font-medium py-1.5 text-[13px]"
+                            placeholder="Enter Police Station"
+                            {...register(`previousPlaces.${index}.policeStation`)}
                           />
                         </td>
 

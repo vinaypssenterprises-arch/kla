@@ -277,7 +277,7 @@ export default function OfficersList() {
           <input
             type="text"
             className="app-input pl-[38px]"
-            placeholder="Search by name, district, designation, mobile, KGID, native place…"
+            placeholder="Search by name, district, designation, mobile, KGID, native district…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />

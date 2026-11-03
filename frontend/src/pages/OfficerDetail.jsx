@@ -170,7 +170,7 @@ export default function OfficerDetail() {
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-x-5 gap-y-4 text-[13px]">
             <div>
-              <div className="text-[11px] uppercase tracking-[0.05em] font-semibold text-ink-text-soft">Training Place</div>
+              <div className="text-[11px] uppercase tracking-[0.05em] font-semibold text-ink-text-soft">Training District</div>
               <div className="text-ink-text mt-0.5">{officer.trainingPlace || '—'}</div>
             </div>
             <div>
@@ -191,7 +191,7 @@ export default function OfficerDetail() {
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-4 text-[13px]">
             <div className="md:col-span-2">
-              <div className="text-[11px] uppercase tracking-[0.05em] font-semibold text-ink-text-soft">Native Place</div>
+              <div className="text-[11px] uppercase tracking-[0.05em] font-semibold text-ink-text-soft">Native District</div>
               <div className="text-ink-text mt-0.5">{officer.nativePlace || '—'}</div>
             </div>
             <div>
