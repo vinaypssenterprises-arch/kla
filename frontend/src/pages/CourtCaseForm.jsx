@@ -540,7 +540,7 @@ function CourtCaseFormInner({
       <Section
         numeral="I"
         title="Case & FIR Details"
-        subtitle="Basic registration info, jurisdiction district, crime number, applicable laws, and case stage."
+        subtitle="Basic registration info, jurisdiction district, crime number, FIR date, and case type."
         icon={Landmark}
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -653,7 +653,7 @@ function CourtCaseFormInner({
           </div>
 
           {/* 5. Date of Registration FIR */}
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5 sm:col-span-1 lg:col-span-2">
             <label className="text-[12.5px] font-bold text-ink-text">
               Date of Registration FIR
             </label>
@@ -666,7 +666,7 @@ function CourtCaseFormInner({
           </div>
 
           {/* 6. Type of Case */}
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5 sm:col-span-1 lg:col-span-2">
             <label className="text-[12.5px] font-bold text-ink-text">
               Type of Case
             </label>
@@ -681,104 +681,10 @@ function CourtCaseFormInner({
               ))}
             </select>
           </div>
-
-          {/* 7. Court Name (Master - Cascading by District) */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-[12.5px] font-bold text-ink-text">
-                Court Name (Master)
-              </label>
-              {districtId && filteredCourts.length > 0 && (
-                <span className="text-[11px] text-ink-text-faint font-mono">
-                  {filteredCourts.length} {filteredCourts.length === 1 ? 'court' : 'courts'}
-                </span>
-              )}
-            </div>
-            <SearchableSelect
-              value={courtName}
-              onChange={handleCourtChange}
-              options={courtOptions}
-              label="Select Court Name"
-              placeholder={!districtId ? "Select district first..." : "Select court..."}
-              disabled={!districtId}
-            />
-          </div>
-
-          {/* 8. Name of the Spl PP (Master - Cascading by Court) */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-[12.5px] font-bold text-ink-text">
-                Name of the Spl PP (Master)
-              </label>
-              {filteredSppList.length > 1 && (
-                <span className="text-[11px] text-[#000E89] font-medium">
-                  {filteredSppList.length} prosecutors
-                </span>
-              )}
-            </div>
-            <SearchableSelect
-              value={sppName}
-              onChange={setSppName}
-              options={sppOptions}
-              label="Select Spl PP"
-              placeholder={!courtName ? "Select court first..." : "Select Spl PP..."}
-              disabled={!courtName}
-            />
-          </div>
-
-          {/* 9. Stage of the case */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[12.5px] font-bold text-ink-text">
-              Stage of the Case
-            </label>
-            <select
-              className="app-input"
-              value={caseStage}
-              onChange={e => setCaseStage(e.target.value)}
-            >
-              <option value="">Select Stage</option>
-              {CASE_STAGES.map(s => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* 10. CC No (6 digits) */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-[12.5px] font-bold text-ink-text">
-                CC No
-              </label>
-              <span className="text-[11px] text-ink-text-faint font-mono">6 digits</span>
-            </div>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="123456"
-              className="app-input font-mono"
-              value={ccNo}
-              onChange={e => setCcNo(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            />
-          </div>
-
-          {/* 11. IO / Holding IO */}
-          <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-2">
-            <label className="text-[12.5px] font-bold text-ink-text">
-              IO / Holding IO
-            </label>
-            <input
-              type="text"
-              className="app-input"
-              placeholder="Name of Investigating Officer / Holding I.O..."
-              value={ioName}
-              onChange={e => setIoName(e.target.value)}
-            />
-          </div>
         </div>
       </Section>
 
-      {/* SECTION II: Act & Section Details */}
+      {/* SECTION II: Act & Section Details (Directly after Type of Case) */}
       <Section
         numeral="II"
         title="Act & Section Details"
@@ -856,9 +762,113 @@ function CourtCaseFormInner({
         </div>
       </Section>
 
-      {/* SECTION III: Accused Government Officials (AGO Details) */}
+      {/* SECTION III: Court & Case Details */}
       <Section
         numeral="III"
+        title="Court & Case Details"
+        subtitle="Designated trial court, Special Public Prosecutor, case stage, CC number, and Investigating Officer."
+        icon={Landmark}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* 1. Court Name (Master - Cascading by District) */}
+          <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-2">
+            <div className="flex items-center justify-between">
+              <label className="text-[12.5px] font-bold text-ink-text">
+                Court Name (Master)
+              </label>
+              {districtId && filteredCourts.length > 0 && (
+                <span className="text-[11px] text-ink-text-faint font-mono">
+                  {filteredCourts.length} {filteredCourts.length === 1 ? 'court' : 'courts'}
+                </span>
+              )}
+            </div>
+            <SearchableSelect
+              value={courtName}
+              onChange={handleCourtChange}
+              options={courtOptions}
+              label="Select Court Name"
+              placeholder={!districtId ? "Select district first..." : "Select court..."}
+              disabled={!districtId}
+            />
+          </div>
+
+          {/* 2. Name of the Spl PP (Master - Cascading by Court) */}
+          <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-2">
+            <div className="flex items-center justify-between">
+              <label className="text-[12.5px] font-bold text-ink-text">
+                Name of the Spl PP (Master)
+              </label>
+              {filteredSppList.length > 1 && (
+                <span className="text-[11px] text-[#000E89] font-medium">
+                  {filteredSppList.length} prosecutors
+                </span>
+              )}
+            </div>
+            <SearchableSelect
+              value={sppName}
+              onChange={setSppName}
+              options={sppOptions}
+              label="Select Spl PP"
+              placeholder={!courtName ? "Select court first..." : "Select Spl PP..."}
+              disabled={!courtName}
+            />
+          </div>
+
+          {/* 3. Stage of the case */}
+          <div className="flex flex-col gap-1.5 sm:col-span-1 lg:col-span-1">
+            <label className="text-[12.5px] font-bold text-ink-text">
+              Stage of the Case
+            </label>
+            <select
+              className="app-input"
+              value={caseStage}
+              onChange={e => setCaseStage(e.target.value)}
+            >
+              <option value="">Select Stage</option>
+              {CASE_STAGES.map(s => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* 4. CC No (6 digits) */}
+          <div className="flex flex-col gap-1.5 sm:col-span-1 lg:col-span-1">
+            <div className="flex items-center justify-between">
+              <label className="text-[12.5px] font-bold text-ink-text">
+                CC No
+              </label>
+              <span className="text-[11px] text-ink-text-faint font-mono">6 digits</span>
+            </div>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="123456"
+              className="app-input font-mono"
+              value={ccNo}
+              onChange={e => setCcNo(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
+          </div>
+
+          {/* 5. IO / Holding IO */}
+          <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-2">
+            <label className="text-[12.5px] font-bold text-ink-text">
+              IO / Holding IO
+            </label>
+            <input
+              type="text"
+              className="app-input"
+              placeholder="Name of Investigating Officer / Holding I.O..."
+              value={ioName}
+              onChange={e => setIoName(e.target.value)}
+            />
+          </div>
+        </div>
+      </Section>
+
+      {/* SECTION IV: Accused Government Officials (AGO Details) */}
+      <Section
+        numeral="IV"
         title="AGO Details (Accused Government Officials)"
         subtitle="List public servants accused in this case. Add up to 50 officials with department and sub-department mappings."
         icon={Users}
@@ -958,9 +968,9 @@ function CourtCaseFormInner({
         </div>
       </Section>
 
-      {/* SECTION IV: Hon'ble High Court — Stay Details */}
+      {/* SECTION V: Hon'ble High Court — Stay Details */}
       <Section
-        numeral="IV"
+        numeral="V"
         title="Hon'ble High Court — Stay Details"
         subtitle="High Court stay proceedings, bench, petition info, dates, counsel, and CLC opinion."
         icon={Scale}
@@ -1224,9 +1234,9 @@ function CourtCaseFormInner({
         </div>
       </Section>
 
-      {/* SECTION V: Hon'ble Supreme Court Detail */}
+      {/* SECTION VI: Hon'ble Supreme Court Detail */}
       <Section
-        numeral="V"
+        numeral="VI"
         title="Hon'ble Supreme Court Detail"
         subtitle="Special Leave Petition (SLP) or Criminal Diary details, hearings, orders, and counsel."
         icon={Gavel}

@@ -14,9 +14,9 @@ import {
 const formatDateTime = (d) =>
   d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 
-function Item({ label, children, mono, fullWidth }) {
+function Item({ label, children, mono, fullWidth, className = '' }) {
   return (
-    <div className={fullWidth ? 'col-span-full' : ''}>
+    <div className={`${fullWidth ? 'col-span-full' : ''} ${className}`}>
       <div className="text-[11px] uppercase tracking-[0.08em] font-bold text-ink-text-soft">{label}</div>
       <div className={`text-ink-text mt-0.5 text-[14px] font-semibold ${mono ? 'font-mono font-bold' : ''}`}>
         {children || <span className="text-ink-text-faint font-normal">—</span>}
@@ -152,19 +152,10 @@ export default function CourtCaseDetail() {
             <Item label="Complainant Name">{c.complainantName}</Item>
             <Item label="Date of Registration FIR">{formatCaseDate(c.firRegDate)}</Item>
             <Item label="Type of Case">{c.caseType}</Item>
-            <Item label="Court Name">{c.courtName}</Item>
-            <Item label="Name of the Spl PP">{c.sppName}</Item>
-            <Item label="Stage of the Case">
-              {c.caseStage ? (
-                <span className="font-bold text-[#000E89]">{c.caseStage}</span>
-              ) : null}
-            </Item>
-            <Item label="CC No" mono>{c.ccNo}</Item>
-            <Item label="IO / Holding IO">{c.ioName}</Item>
           </div>
         </Section>
 
-        {/* SECTION II: Act & Section Details */}
+        {/* SECTION II: Act & Section Details (Directly after Type of Case) */}
         <Section numeral="II" title="Act & Section Details" icon={BookOpen}>
           {(c.actSections && c.actSections.length > 0) || c.act || c.section || c.sectionOfLaw ? (
             <div className="overflow-x-auto rounded-xl border border-rule/70 shadow-2xs">
@@ -214,8 +205,23 @@ export default function CourtCaseDetail() {
           )}
         </Section>
 
-        {/* SECTION III: Accused Government Officials (AGO Details) */}
-        <Section numeral="III" title="AGO Details (Accused Government Officials)" icon={Users}>
+        {/* SECTION III: Court & Case Details */}
+        <Section numeral="III" title="Court & Case Details" icon={Landmark}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+            <Item label="Court Name" className="sm:col-span-2 lg:col-span-2">{c.courtName}</Item>
+            <Item label="Name of the Spl PP" className="sm:col-span-2 lg:col-span-2">{c.sppName}</Item>
+            <Item label="Stage of the Case">
+              {c.caseStage ? (
+                <span className="font-bold text-[#000E89]">{c.caseStage}</span>
+              ) : null}
+            </Item>
+            <Item label="CC No" mono>{c.ccNo}</Item>
+            <Item label="IO / Holding IO" className="sm:col-span-2 lg:col-span-2">{c.ioName}</Item>
+          </div>
+        </Section>
+
+        {/* SECTION IV: Accused Government Officials (AGO Details) */}
+        <Section numeral="IV" title="AGO Details (Accused Government Officials)" icon={Users}>
           {c.agos && c.agos.length > 0 ? (
             <div className="overflow-x-auto rounded-lg border border-rule/70">
               <table className="w-full border-collapse bg-white">
@@ -268,8 +274,8 @@ export default function CourtCaseDetail() {
           )}
         </Section>
 
-        {/* SECTION IV: Hon'ble High Court — Stay Details */}
-        <Section numeral="IV" title="Hon'ble High Court — Stay Details" icon={Scale}>
+        {/* SECTION V: Hon'ble High Court — Stay Details */}
+        <Section numeral="V" title="Hon'ble High Court — Stay Details" icon={Scale}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
             <Item label="High Court Bench">{c.hcBench}</Item>
             <Item label="Court Hall" mono>{c.hcCourtHall}</Item>
@@ -310,8 +316,8 @@ export default function CourtCaseDetail() {
           )}
         </Section>
 
-        {/* SECTION V: Hon'ble Supreme Court Detail */}
-        <Section numeral="V" title="Hon'ble Supreme Court Detail" icon={Gavel}>
+        {/* SECTION VI: Hon'ble Supreme Court Detail */}
+        <Section numeral="VI" title="Hon'ble Supreme Court Detail" icon={Gavel}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
             <Item label="Petition Type">{c.scPetitionType}</Item>
             <Item label="Petition No. / Diary No." mono>{c.scPetitionNo || c.slpNo}</Item>
@@ -324,8 +330,8 @@ export default function CourtCaseDetail() {
           </div>
         </Section>
 
-        {/* SECTION VI: Audit Information */}
-        <Section numeral="VI" title="Audit Information" icon={Calendar}>
+        {/* SECTION VII: Audit Information */}
+        <Section numeral="VII" title="Audit Information" icon={Calendar}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
             <Item label="Created By">{c.createdBy?.fullName || c.createdBy?.email}</Item>
             <Item label="Created At">{formatDateTime(c.createdAt)}</Item>
