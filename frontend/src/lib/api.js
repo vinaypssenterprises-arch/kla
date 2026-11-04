@@ -1,21 +1,15 @@
 const getBaseUrl = () => {
+  if (typeof window !== 'undefined' && window.location && window.location.hostname) {
+    const currentHost = window.location.hostname;
+    if (currentHost === 'localhost' || currentHost === '127.0.0.1') {
+      return 'http://localhost:5000/api';
+    }
+    if (currentHost !== 'lokayukta.duckdns.org') {
+      return `${window.location.protocol}//${window.location.host}/api`;
+    }
+  }
   const envUrl = import.meta.env.VITE_API_URL;
   if (envUrl) {
-    if (typeof window !== 'undefined' && window.location && window.location.hostname) {
-      const currentHost = window.location.hostname;
-      // If accessed over LAN/network IP but env URL uses localhost, replace with current host
-      if (currentHost !== 'localhost' && currentHost !== '127.0.0.1') {
-        try {
-          const parsed = new URL(envUrl);
-          if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
-            parsed.hostname = currentHost;
-            return parsed.toString().replace(/\/$/, '');
-          }
-        } catch (e) {
-          // ignore parsing error
-        }
-      }
-    }
     return envUrl.replace(/\/$/, '');
   }
   return 'https://lokayukta.duckdns.org/api';
