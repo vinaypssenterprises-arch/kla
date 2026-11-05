@@ -540,7 +540,7 @@ function CourtCaseFormInner({
       <Section
         numeral="I"
         title="Case & FIR Details"
-        subtitle="Basic registration info, jurisdiction district, crime number, FIR date, case type, stage, and investigating officer."
+        subtitle="Basic registration info, jurisdiction district, crime number, FIR date, case type, stage, investigating officer, acts & sections, and accused government officials."
         icon={Landmark}
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -713,89 +713,195 @@ function CourtCaseFormInner({
             />
           </div>
         </div>
-      </Section>
 
-      {/* SECTION II: Act & Section Details (Directly after Case Details) */}
-      <Section
-        numeral="II"
-        title="Act & Section Details"
-        subtitle="Applicable Acts and dependent sections. Add up to 30 entries."
-        icon={BookOpen}
-        aside={
-          <button
-            type="button"
-            onClick={handleAddActSection}
-            disabled={caseActSections.length >= 30}
-            className="btn btn-secondary btn-sm"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add Act & Section ({caseActSections.length}/30)
-          </button>
-        }
-      >
-        <div className="overflow-x-auto rounded-xl border border-rule/70 shadow-2xs">
-          <table className="w-full border-collapse bg-white table-fixed">
-            <thead>
-              <tr className="bg-[#F8F5EE] border-b border-[#E3DAC4]">
-                <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-12 text-center">
-                  #
-                </th>
-                <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[52%]">
-                  Act (Master)
-                </th>
-                <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[40%]">
-                  Section (Master)
-                </th>
-                <th className="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-14">
-                  Action
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EFEAD9]">
-              {caseActSections.map((item, idx) => (
-                <tr key={idx} className="hover:bg-[#F9F6EE]/60 transition-colors">
-                  <td className="py-3 px-3 text-[12px] font-mono text-ink-text-faint text-center">
-                    {idx + 1}
-                  </td>
-                  <td className="py-3 px-3">
-                    <SearchableSelect
-                      className="w-full"
-                      value={item.act}
-                      onChange={val => handleActSectionChange(idx, 'act', val)}
-                      options={[{ value: '', label: 'Select Act' }, ...acts.map(a => ({ value: a.name, label: a.name }))]}
-                      label="Select Act"
-                      placeholder="Select act..."
-                    />
-                  </td>
-                  <td className="py-3 px-3">
-                    <SearchableSelect
-                      className="w-full"
-                      value={item.section}
-                      onChange={val => handleActSectionChange(idx, 'section', val)}
-                      options={[{ value: '', label: 'Select Section' }, ...getSectionsForAct(item.act)]}
-                      label="Select Section"
-                      placeholder={item.act ? 'Select section...' : 'Select act first'}
-                    />
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveActSection(idx)}
-                      title="Remove Act & Section row"
-                      className="p-1.5 rounded-lg text-ink-text-faint hover:text-brick hover:bg-brick-bg/60 transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
+        {/* Sub-block A: Act & Section Details */}
+        <div className="mt-8 pt-6 border-t border-[#E8DFC9]">
+          <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+            <div>
+              <h5 className="text-[14.5px] font-serif font-bold text-ink-text flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#000E89]" /> Act & Section Details
+              </h5>
+              <p className="text-[12px] text-ink-text-faint">Applicable Acts and dependent sections registered in this FIR (Max 30).</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleAddActSection}
+              disabled={caseActSections.length >= 30}
+              className="btn btn-secondary btn-sm"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Act & Section ({caseActSections.length}/30)
+            </button>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-rule/70 shadow-2xs">
+            <table className="w-full border-collapse bg-white table-fixed">
+              <thead>
+                <tr className="bg-[#F8F5EE] border-b border-[#E3DAC4]">
+                  <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-12 text-center">
+                    #
+                  </th>
+                  <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[52%]">
+                    Act (Master)
+                  </th>
+                  <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[40%]">
+                    Section (Master)
+                  </th>
+                  <th className="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-14">
+                    Action
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[#EFEAD9]">
+                {caseActSections.map((item, idx) => (
+                  <tr key={idx} className="hover:bg-[#F9F6EE]/60 transition-colors">
+                    <td className="py-3 px-3 text-[12px] font-mono text-ink-text-faint text-center">
+                      {idx + 1}
+                    </td>
+                    <td className="py-3 px-3">
+                      <SearchableSelect
+                        className="w-full"
+                        value={item.act}
+                        onChange={val => handleActSectionChange(idx, 'act', val)}
+                        options={[{ value: '', label: 'Select Act' }, ...acts.map(a => ({ value: a.name, label: a.name }))]}
+                        label="Select Act"
+                        placeholder="Select act..."
+                      />
+                    </td>
+                    <td className="py-3 px-3">
+                      <SearchableSelect
+                        className="w-full"
+                        value={item.section}
+                        onChange={val => handleActSectionChange(idx, 'section', val)}
+                        options={[{ value: '', label: 'Select Section' }, ...getSectionsForAct(item.act)]}
+                        label="Select Section"
+                        placeholder={item.act ? 'Select section...' : 'Select act first'}
+                      />
+                    </td>
+                    <td className="py-3 px-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveActSection(idx)}
+                        title="Remove Act & Section row"
+                        className="p-1.5 rounded-lg text-ink-text-faint hover:text-brick hover:bg-brick-bg/60 transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Sub-block B: Accused Government Officials (AGO Details) */}
+        <div className="mt-8 pt-6 border-t border-[#E8DFC9]">
+          <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+            <div>
+              <h5 className="text-[14.5px] font-serif font-bold text-ink-text flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#000E89]" /> AGO Details (Accused Government Officials)
+              </h5>
+              <p className="text-[12px] text-ink-text-faint">Public servants accused in this FIR. Add up to 50 officials with department & sub-department mappings.</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleAddAgo}
+              disabled={agos.length >= 50}
+              className="btn btn-secondary btn-sm"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add AGO ({agos.length}/50)
+            </button>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-rule/70 shadow-2xs">
+            <table className="w-full border-collapse bg-white table-fixed">
+              <thead>
+                <tr className="bg-[#F8F5EE] border-b border-[#E3DAC4]">
+                  <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-12 text-center">
+                    #
+                  </th>
+                  <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[25%]">
+                    Name of the AGO
+                  </th>
+                  <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[22%]">
+                    AGO Designation
+                  </th>
+                  <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[25%]">
+                    Department (Master)
+                  </th>
+                  <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[23%]">
+                    Sub Department (Master)
+                  </th>
+                  <th className="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-14">
+                    Action
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFEAD9]">
+                {agos.map((ago, idx) => (
+                  <tr key={idx} className="hover:bg-[#F9F6EE]/60 transition-colors">
+                    <td className="py-3 px-3 text-[12px] font-mono text-ink-text-faint text-center">
+                      {idx + 1}
+                    </td>
+                    <td className="py-3 px-3">
+                      <input
+                        type="text"
+                        className="app-input py-1.5 px-3 text-[13px] w-full"
+                        placeholder="Official's name..."
+                        value={ago.name}
+                        onChange={e => handleAgoChange(idx, 'name', e.target.value)}
+                      />
+                    </td>
+                    <td className="py-3 px-3">
+                      <input
+                        type="text"
+                        className="app-input py-1.5 px-3 text-[13px] w-full"
+                        placeholder="e.g. Village Accountant, AEE..."
+                        value={ago.designation}
+                        onChange={e => handleAgoChange(idx, 'designation', e.target.value)}
+                      />
+                    </td>
+                    <td className="py-3 px-3">
+                      <SearchableSelect
+                        className="w-full"
+                        value={ago.department}
+                        onChange={val => handleAgoChange(idx, 'department', val)}
+                        options={[{ value: '', label: 'Select Department' }, ...departments.map(d => ({ value: d.name, label: d.name }))]}
+                        label="Department"
+                        placeholder="Select department..."
+                      />
+                    </td>
+                    <td className="py-3 px-3">
+                      <SearchableSelect
+                        className="w-full"
+                        value={ago.subDepartment}
+                        onChange={val => handleAgoChange(idx, 'subDepartment', val)}
+                        options={[{ value: '', label: 'Select Sub Dept' }, ...getSubDeptOptions(ago.department)]}
+                        label="Sub Department"
+                        placeholder={ago.department ? 'Select sub department...' : 'Select department first'}
+                      />
+                    </td>
+                    <td className="py-3 px-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAgo(idx)}
+                        title="Remove AGO row"
+                        className="p-1.5 rounded-lg text-ink-text-faint hover:text-brick hover:bg-brick-bg/60 transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </Section>
 
-      {/* SECTION III: Court Details */}
+      {/* SECTION II: Court Details */}
       <Section
-        numeral="III"
+        numeral="II"
         title="Court Details"
         subtitle="Designated trial court, Special Public Prosecutor, and CC number."
         icon={Landmark}
@@ -866,111 +972,9 @@ function CourtCaseFormInner({
         </div>
       </Section>
 
-      {/* SECTION IV: Accused Government Officials (AGO Details) */}
+      {/* SECTION III: Hon'ble High Court — Stay Details */}
       <Section
-        numeral="IV"
-        title="AGO Details (Accused Government Officials)"
-        subtitle="List public servants accused in this case. Add up to 50 officials with department and sub-department mappings."
-        icon={Users}
-        aside={
-          <button
-            type="button"
-            onClick={handleAddAgo}
-            disabled={agos.length >= 50}
-            className="btn btn-secondary btn-sm"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add AGO ({agos.length}/50)
-          </button>
-        }
-      >
-        <div className="overflow-x-auto rounded-xl border border-rule/70 shadow-2xs">
-          <table className="w-full border-collapse bg-white table-fixed">
-            <thead>
-              <tr className="bg-[#F8F5EE] border-b border-[#E3DAC4]">
-                <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-12 text-center">
-                  #
-                </th>
-                <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[25%]">
-                  Name of the AGO
-                </th>
-                <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[22%]">
-                  AGO Designation
-                </th>
-                <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[25%]">
-                  Department (Master)
-                </th>
-                <th className="py-3 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[23%]">
-                  Sub Department (Master)
-                </th>
-                <th className="py-3 px-3 text-center text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-14">
-                  Action
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EFEAD9]">
-              {agos.map((ago, idx) => (
-                <tr key={idx} className="hover:bg-[#F9F6EE]/60 transition-colors">
-                  <td className="py-3 px-3 text-[12px] font-mono text-ink-text-faint text-center">
-                    {idx + 1}
-                  </td>
-                  <td className="py-3 px-3">
-                    <input
-                      type="text"
-                      className="app-input py-1.5 px-3 text-[13px] w-full"
-                      placeholder="Official's name..."
-                      value={ago.name}
-                      onChange={e => handleAgoChange(idx, 'name', e.target.value)}
-                    />
-                  </td>
-                  <td className="py-3 px-3">
-                    <input
-                      type="text"
-                      className="app-input py-1.5 px-3 text-[13px] w-full"
-                      placeholder="e.g. Village Accountant, AEE..."
-                      value={ago.designation}
-                      onChange={e => handleAgoChange(idx, 'designation', e.target.value)}
-                    />
-                  </td>
-                  <td className="py-3 px-3">
-                    <SearchableSelect
-                      className="w-full"
-                      value={ago.department}
-                      onChange={val => handleAgoChange(idx, 'department', val)}
-                      options={[{ value: '', label: 'Select Department' }, ...departments.map(d => ({ value: d.name, label: d.name }))]}
-                      label="Department"
-                      placeholder="Select department..."
-                    />
-                  </td>
-                  <td className="py-3 px-3">
-                    <SearchableSelect
-                      className="w-full"
-                      value={ago.subDepartment}
-                      onChange={val => handleAgoChange(idx, 'subDepartment', val)}
-                      options={[{ value: '', label: 'Select Sub Dept' }, ...getSubDeptOptions(ago.department)]}
-                      label="Sub Department"
-                      placeholder={ago.department ? 'Select sub department...' : 'Select department first'}
-                    />
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveAgo(idx)}
-                      title="Remove AGO row"
-                      className="p-1.5 rounded-lg text-ink-text-faint hover:text-brick hover:bg-brick-bg/60 transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Section>
-
-      {/* SECTION V: Hon'ble High Court — Stay Details */}
-      <Section
-        numeral="V"
+        numeral="III"
         title="Hon'ble High Court — Stay Details"
         subtitle="High Court stay proceedings, bench, petition info, dates, counsel, and CLC opinion."
         icon={Scale}
@@ -1234,9 +1238,9 @@ function CourtCaseFormInner({
         </div>
       </Section>
 
-      {/* SECTION VI: Hon'ble Supreme Court Detail */}
+      {/* SECTION IV: Hon'ble Supreme Court Detail */}
       <Section
-        numeral="VI"
+        numeral="IV"
         title="Hon'ble Supreme Court Detail"
         subtitle="Special Leave Petition (SLP) or Criminal Diary details, hearings, orders, and counsel."
         icon={Gavel}

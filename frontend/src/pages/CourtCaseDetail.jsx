@@ -159,60 +159,120 @@ export default function CourtCaseDetail() {
             </Item>
             <Item label="IO / Holding IO" className="sm:col-span-2 lg:col-span-2">{c.ioName}</Item>
           </div>
-        </Section>
 
-        {/* SECTION II: Act & Section Details (Directly after Case Details) */}
-        <Section numeral="II" title="Act & Section Details" icon={BookOpen}>
-          {(c.actSections && c.actSections.length > 0) || c.act || c.section || c.sectionOfLaw ? (
-            <div className="overflow-x-auto rounded-xl border border-rule/70 shadow-2xs">
-              <table className="w-full border-collapse bg-white table-fixed">
-                <thead>
-                  <tr className="bg-[#F8F5EE] border-b border-[#E3DAC4]">
-                    <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-12 text-center">
-                      #
-                    </th>
-                    <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[55%]">
-                      Act
-                    </th>
-                    <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[40%]">
-                      Section
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EFEAD9]">
-                  {(c.actSections && c.actSections.length > 0) ? (
-                    c.actSections.map((item, idx) => (
-                      <tr key={item.id || idx} className="hover:bg-[#F9F6EE]/60 transition-colors">
+          {/* Sub-block A: Act & Section Details */}
+          <div className="mt-8 pt-6 border-t border-[#E8DFC9]">
+            <h5 className="text-[14px] font-serif font-bold text-ink-text mb-3 flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-[#000E89]" /> Act & Section Details
+            </h5>
+            {(c.actSections && c.actSections.length > 0) || c.act || c.section || c.sectionOfLaw ? (
+              <div className="overflow-x-auto rounded-xl border border-rule/70 shadow-2xs">
+                <table className="w-full border-collapse bg-white table-fixed">
+                  <thead>
+                    <tr className="bg-[#F8F5EE] border-b border-[#E3DAC4]">
+                      <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-12 text-center">
+                        #
+                      </th>
+                      <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[55%]">
+                        Act
+                      </th>
+                      <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-[40%]">
+                        Section
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFEAD9]">
+                    {(c.actSections && c.actSections.length > 0) ? (
+                      c.actSections.map((item, idx) => (
+                        <tr key={item.id || idx} className="hover:bg-[#F9F6EE]/60 transition-colors">
+                          <td className="py-2.5 px-3 text-[12px] font-mono text-ink-text-faint text-center">
+                            {idx + 1}
+                          </td>
+                          <td className="py-2.5 px-3 text-[13px] font-semibold text-ink-text">
+                            {item.act || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-[13px] text-ink-text-soft font-mono">
+                            {item.section || '—'}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr className="hover:bg-[#F9F6EE]/60 transition-colors">
+                        <td className="py-2.5 px-3 text-[12px] font-mono text-ink-text-faint text-center">1</td>
+                        <td className="py-2.5 px-3 text-[13px] font-semibold text-ink-text">{c.act || '—'}</td>
+                        <td className="py-2.5 px-3 text-[13px] text-ink-text-soft font-mono">{c.section || c.sectionOfLaw || '—'}</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="py-4 text-center text-[13px] text-ink-text-faint italic bg-white rounded-lg border border-dashed border-rule">
+                No Acts and Sections recorded for this case.
+              </div>
+            )}
+          </div>
+
+          {/* Sub-block B: Accused Government Officials (AGO Details) */}
+          <div className="mt-8 pt-6 border-t border-[#E8DFC9]">
+            <h5 className="text-[14px] font-serif font-bold text-ink-text mb-3 flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#000E89]" /> AGO Details (Accused Government Officials)
+            </h5>
+            {c.agos && c.agos.length > 0 ? (
+              <div className="overflow-x-auto rounded-lg border border-rule/70">
+                <table className="w-full border-collapse bg-white">
+                  <thead>
+                    <tr className="bg-[#F8F5EE] border-b border-[#E3DAC4]">
+                      <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-12 text-center">
+                        #
+                      </th>
+                      <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
+                        Name of the AGO
+                      </th>
+                      <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
+                        AGO Designation
+                      </th>
+                      <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
+                        Department
+                      </th>
+                      <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
+                        Sub Department
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFEAD9]">
+                    {c.agos.map((ago, idx) => (
+                      <tr key={ago.id || idx} className="hover:bg-[#F9F6EE]/60 transition-colors">
                         <td className="py-2.5 px-3 text-[12px] font-mono text-ink-text-faint text-center">
                           {idx + 1}
                         </td>
                         <td className="py-2.5 px-3 text-[13px] font-semibold text-ink-text">
-                          {item.act || '—'}
+                          {ago.name || '—'}
                         </td>
-                        <td className="py-2.5 px-3 text-[13px] text-ink-text-soft font-mono">
-                          {item.section || '—'}
+                        <td className="py-2.5 px-3 text-[13px] text-ink-text-soft">
+                          {ago.designation || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-[13px] text-ink-text-soft">
+                          {ago.department || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-[13px] text-ink-text-soft">
+                          {ago.subDepartment || '—'}
                         </td>
                       </tr>
-                    ))
-                  ) : (
-                    <tr className="hover:bg-[#F9F6EE]/60 transition-colors">
-                      <td className="py-2.5 px-3 text-[12px] font-mono text-ink-text-faint text-center">1</td>
-                      <td className="py-2.5 px-3 text-[13px] font-semibold text-ink-text">{c.act || '—'}</td>
-                      <td className="py-2.5 px-3 text-[13px] text-ink-text-soft font-mono">{c.section || c.sectionOfLaw || '—'}</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="py-4 text-center text-[13px] text-ink-text-faint italic bg-white rounded-lg border border-dashed border-rule">
-              No Acts and Sections recorded for this case.
-            </div>
-          )}
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="py-4 text-center text-[13px] text-ink-text-faint italic bg-white rounded-lg border border-dashed border-rule">
+                No Accused Government Officials recorded for this case.
+              </div>
+            )}
+          </div>
         </Section>
 
-        {/* SECTION III: Court Details */}
-        <Section numeral="III" title="Court Details" icon={Landmark}>
+        {/* SECTION II: Court Details */}
+        <Section numeral="II" title="Court Details" icon={Landmark}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
             <Item label="Court Name" className="sm:col-span-2 lg:col-span-2">{c.courtName}</Item>
             <Item label="Name of the Spl PP" className="sm:col-span-2 lg:col-span-2">{c.sppName}</Item>
@@ -220,62 +280,8 @@ export default function CourtCaseDetail() {
           </div>
         </Section>
 
-        {/* SECTION IV: Accused Government Officials (AGO Details) */}
-        <Section numeral="IV" title="AGO Details (Accused Government Officials)" icon={Users}>
-          {c.agos && c.agos.length > 0 ? (
-            <div className="overflow-x-auto rounded-lg border border-rule/70">
-              <table className="w-full border-collapse bg-white">
-                <thead>
-                  <tr className="bg-[#F8F5EE] border-b border-[#E3DAC4]">
-                    <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft w-12 text-center">
-                      #
-                    </th>
-                    <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
-                      Name of the AGO
-                    </th>
-                    <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
-                      AGO Designation
-                    </th>
-                    <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
-                      Department
-                    </th>
-                    <th className="py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
-                      Sub Department
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EFEAD9]">
-                  {c.agos.map((ago, idx) => (
-                    <tr key={ago.id || idx} className="hover:bg-[#F9F6EE]/60 transition-colors">
-                      <td className="py-2.5 px-3 text-[12px] font-mono text-ink-text-faint text-center">
-                        {idx + 1}
-                      </td>
-                      <td className="py-2.5 px-3 text-[13px] font-semibold text-ink-text">
-                        {ago.name || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-[13px] text-ink-text-soft">
-                        {ago.designation || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-[13px] text-ink-text-soft">
-                        {ago.department || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-[13px] text-ink-text-soft">
-                        {ago.subDepartment || '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="py-4 text-center text-[13px] text-ink-text-faint italic bg-white rounded-lg border border-dashed border-rule">
-              No Accused Government Officials recorded for this case.
-            </div>
-          )}
-        </Section>
-
-        {/* SECTION V: Hon'ble High Court — Stay Details */}
-        <Section numeral="V" title="Hon'ble High Court — Stay Details" icon={Scale}>
+        {/* SECTION III: Hon'ble High Court — Stay Details */}
+        <Section numeral="III" title="Hon'ble High Court — Stay Details" icon={Scale}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
             <Item label="High Court Bench">{c.hcBench}</Item>
             <Item label="Court Hall" mono>{c.hcCourtHall}</Item>
@@ -316,8 +322,8 @@ export default function CourtCaseDetail() {
           )}
         </Section>
 
-        {/* SECTION VI: Hon'ble Supreme Court Detail */}
-        <Section numeral="VI" title="Hon'ble Supreme Court Detail" icon={Gavel}>
+        {/* SECTION IV: Hon'ble Supreme Court Detail */}
+        <Section numeral="IV" title="Hon'ble Supreme Court Detail" icon={Gavel}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
             <Item label="Petition Type">{c.scPetitionType}</Item>
             <Item label="Petition No. / Diary No." mono>{c.scPetitionNo || c.slpNo}</Item>
@@ -330,8 +336,8 @@ export default function CourtCaseDetail() {
           </div>
         </Section>
 
-        {/* SECTION VII: Audit Information */}
-        <Section numeral="VII" title="Audit Information" icon={Calendar}>
+        {/* SECTION V: Audit Information */}
+        <Section numeral="V" title="Audit Information" icon={Calendar}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
             <Item label="Created By">{c.createdBy?.fullName || c.createdBy?.email}</Item>
             <Item label="Created At">{formatDateTime(c.createdAt)}</Item>
