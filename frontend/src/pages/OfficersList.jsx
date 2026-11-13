@@ -383,7 +383,11 @@ export default function OfficersList() {
                         </div>
                         {o.kgidNumber && <div className="text-[11px] font-mono text-ink-text-soft font-semibold">KGID: {o.kgidNumber}</div>}
                       </td>
-                      <td><span className="stamp stamp-info">{o.designation}</span></td>
+                      <td>
+                        <span className="inline-flex items-center px-2.5 py-1 rounded text-[11px] font-bold tracking-wide uppercase bg-[#E8EEF9] text-[#000E89] border border-[#CBD8EF] font-mono shadow-2xs">
+                          {o.designation}
+                        </span>
+                      </td>
                       <td onClick={e => e.stopPropagation()}>
                         {role === 'admin' ? (
                           <button

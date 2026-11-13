@@ -432,3 +432,322 @@ export function exportPetitionToPdf(petition) {
   const cleanNo = (petition.petitionNo || 'case').replace(/[/\\?%*:|"<>]/g, '-');
   doc.save(`Lokayukta_17A_Case_${cleanNo}.pdf`);
 }
+
+/**
+ * Generate and download an individual Officer Profile & Service Record PDF.
+ * Formatted with Karnataka Lokayukta official branding, letterhead, hero banner,
+ * complete service record, training, address, and previous postings history.
+ *
+ * @param {Object} officer - The officer data object
+ */
+export function exportOfficerProfileToPdf(officer) {
+  if (!officer) return;
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'pt',
+    format: 'a4'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 36;
+  const contentWidth = pageWidth - margin * 2;
+
+  // Colors
+  const NAVY = [0, 14, 137];         // #000E89 Deep Lokayukta Navy
+  const GOLD = [201, 161, 94];        // #C9A15E Brass Gold
+  const DARK_SLATE = [30, 41, 59];    // Primary text
+  const MUTED_GRAY = [100, 116, 139]; // Secondary text
+  const LIGHT_BG = [248, 250, 252];   // Table label cell bg
+  const BORDER_COLOR = [226, 232, 240];
+
+  const sectionHeaderStyles = {
+    fillColor: NAVY,
+    textColor: [255, 255, 255],
+    fontStyle: 'bold',
+    fontSize: 9,
+    cellPadding: 5
+  };
+
+  const defaultTableStyles = {
+    fontSize: 8.5,
+    cellPadding: 4.5,
+    lineColor: BORDER_COLOR,
+    lineWidth: 0.5,
+    textColor: DARK_SLATE
+  };
+
+  // 1. Top Decorative Bar
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, pageWidth, 7, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(0, 7, pageWidth, 3, 'F');
+
+  let y = 28;
+
+  // 2. Official Header Letterhead
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(...NAVY);
+  doc.text('KARNATAKA LOKAYUKTA', pageWidth / 2, y, { align: 'center' });
+
+  y += 14;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(60, 60, 60);
+  doc.text('POLICE WING · OFFICER SERVICE PROFILE & DEPLOYMENT DOSSIER', pageWidth / 2, y, { align: 'center' });
+
+  y += 12;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(...MUTED_GRAY);
+  doc.text('M.S. Building, Dr. B.R. Ambedkar Veedhi, Bengaluru - 560001', pageWidth / 2, y, { align: 'center' });
+
+  y += 8;
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.75);
+  doc.line(margin, y, pageWidth - margin, y);
+
+  // 3. Officer Hero Profile Banner
+  y += 12;
+  doc.setFillColor(...LIGHT_BG);
+  doc.setDrawColor(203, 216, 239);
+  doc.roundedRect(margin, y, contentWidth, 42, 4, 4, 'FD');
+
+  const officerName = officer.name && officer.name.trim() && officer.name.trim().toLowerCase() !== 'vacant'
+    ? officer.name.trim()
+    : 'VACANT POST';
+  const designation = officer.designation || '—';
+  const districtName = officer.district?.name || '—';
+  const status = officer.workingStatus || 'Working';
+  const kgid = officer.kgidNumber ? `KGID: ${officer.kgidNumber}` : '';
+  const cug = officer.mobile ? `CUG: ${officer.mobile}` : '';
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(...NAVY);
+  doc.text(officerName, margin + 12, y + 16);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(112, 43, 30); // maroon
+  doc.text(`${designation} · ${districtName}`, margin + 12, y + 28);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(...MUTED_GRAY);
+  const metaLine = [status, kgid, cug].filter(Boolean).join(' | ');
+  doc.text(metaLine, margin + 12, y + 38);
+
+  // Badge on the right side
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  if (status === 'Working') {
+    doc.setTextColor(30, 105, 53);
+    doc.text('STATUS: WORKING', pageWidth - margin - 12, y + 18, { align: 'right' });
+  } else {
+    doc.setTextColor(154, 103, 0);
+    doc.text('STATUS: VACANT', pageWidth - margin - 12, y + 18, { align: 'right' });
+  }
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...MUTED_GRAY);
+  doc.text(`District Unit: ${districtName}`, pageWidth - margin - 12, y + 30, { align: 'right' });
+
+  y += 50;
+
+  // 4. Section A: Officer Information
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: 'grid',
+    head: [[{ content: 'A. OFFICER INFORMATION', colSpan: 4, styles: sectionHeaderStyles }]],
+    body: [
+      [
+        { content: 'District Unit', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE, width: 100 } },
+        { content: districtName },
+        { content: 'Officer Name', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE, width: 100 } },
+        { content: officerName, styles: { fontStyle: 'bold', textColor: [112, 43, 30] } }
+      ],
+      [
+        { content: 'Designation / Post', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: designation, styles: { fontStyle: 'bold' } },
+        { content: 'Working Status', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: status }
+      ],
+      [
+        { content: 'Govt (CUG) Mobile', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: officer.mobile || '—' },
+        { content: 'KGID Number', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: officer.kgidNumber || '—' }
+      ],
+      [
+        { content: 'Date Joined Dept', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: formatDate(officer.dateOfJoiningDept) },
+        { content: 'Reporting Present Office', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: formatDate(officer.reportingDate) }
+      ],
+      [
+        { content: 'Education & Qualification', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: officer.educationQualification || '—' },
+        { content: 'Personal Mobile', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: officer.personalMobile || '—' }
+      ]
+    ],
+    styles: defaultTableStyles
+  });
+
+  y = doc.lastAutoTable.finalY + 12;
+
+  // 5. Section B: Training Details & Section C: Address Information
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: 'grid',
+    head: [[{ content: 'B. TRAINING INFORMATION & C. ADDRESS DETAILS', colSpan: 4, styles: sectionHeaderStyles }]],
+    body: [
+      [
+        { content: 'Training District', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE, width: 100 } },
+        { content: officer.trainingPlace || '—' },
+        { content: 'Training Period', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE, width: 100 } },
+        { content: `${formatDate(officer.trainingFromDate)} to ${formatDate(officer.trainingToDate)}` }
+      ],
+      [
+        { content: 'Native District', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: officer.nativePlace || '—', colSpan: 3, styles: { fontStyle: 'bold' } }
+      ],
+      [
+        { content: 'Present Residence Address', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: officer.presentAddress || '—', colSpan: 3 }
+      ],
+      [
+        { content: 'Permanent Address', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: officer.permanentAddress || '—', colSpan: 3 }
+      ]
+    ],
+    styles: defaultTableStyles
+  });
+
+  y = doc.lastAutoTable.finalY + 12;
+
+  // 6. Section D: Previous Working Places from Joining to Present
+  const prevRows = (officer.previousPlaces && officer.previousPlaces.length > 0)
+    ? officer.previousPlaces.map((p, idx) => [
+        String(idx + 1),
+        p.designation || p.place || '—',
+        p.policeStation || '—',
+        p.district || '—',
+        p.fromDate ? formatDate(p.fromDate) : (p.fromYear || '—'),
+        p.toDate ? formatDate(p.toDate) : (p.toYear || '—')
+      ])
+    : [['—', 'No previous working places recorded.', '—', '—', '—', '—']];
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: 'grid',
+    head: [
+      [{ content: 'D. PREVIOUS WORKING PLACES FROM JOINING TO PRESENT', colSpan: 6, styles: sectionHeaderStyles }],
+      [
+        { content: 'Sl No', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: DARK_SLATE, width: 36 } },
+        { content: 'Designation / Post', styles: { fillColor: [241, 245, 249], textColor: DARK_SLATE } },
+        { content: 'Police Station / Unit', styles: { fillColor: [241, 245, 249], textColor: DARK_SLATE } },
+        { content: 'District', styles: { fillColor: [241, 245, 249], textColor: DARK_SLATE } },
+        { content: 'From Date', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: DARK_SLATE } },
+        { content: 'To Date', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: DARK_SLATE } }
+      ]
+    ],
+    body: prevRows,
+    styles: defaultTableStyles
+  });
+
+  y = doc.lastAutoTable.finalY + 12;
+
+  // Check if we need a new page for Remarks & Audit
+  if (y > pageHeight - 110) {
+    doc.addPage();
+    y = margin;
+  }
+
+  // 7. Section E: Remarks & F. Audit Information
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: 'grid',
+    head: [[{ content: 'E. REMARKS & F. RECORD AUDIT INFORMATION', colSpan: 4, styles: sectionHeaderStyles }]],
+    body: [
+      [
+        { content: 'Remarks', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE, width: 100 } },
+        { content: officer.remarks || 'No remarks recorded.', colSpan: 3 }
+      ],
+      [
+        { content: 'Created By', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: officer.createdBy?.fullName || officer.createdBy?.email || '—' },
+        { content: 'Created On', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: formatDate(officer.createdAt) }
+      ],
+      [
+        { content: 'Updated By', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: officer.updatedBy?.fullName || officer.updatedBy?.email || '—' },
+        { content: 'Updated On', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: formatDate(officer.updatedAt) }
+      ]
+    ],
+    styles: defaultTableStyles
+  });
+
+  y = doc.lastAutoTable.finalY + 12;
+
+  // 8. Official Record Verification Box
+  if (y > pageHeight - 75) {
+    doc.addPage();
+    y = margin;
+  }
+
+  doc.setDrawColor(203, 216, 239);
+  doc.setFillColor(...LIGHT_BG);
+  doc.roundedRect(margin, y, contentWidth, 44, 4, 4, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...NAVY);
+  doc.text('OFFICIAL RECORD VERIFICATION', margin + 10, y + 13);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...MUTED_GRAY);
+  const printTimestamp = new Date().toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+  doc.text('Official Profile Dossier generated from Karnataka Lokayukta Officers Register Portal.', margin + 10, y + 24);
+  doc.text(`Generated on: ${printTimestamp} IST | Record ID: ${officer.id}`, margin + 10, y + 34);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(60, 60, 60);
+  doc.text('Competent Authority Signature / Seal', pageWidth - margin - 12, y + 34, { align: 'right' });
+
+  // 9. Page numbers
+  const totalPages = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(140, 140, 140);
+    doc.text(
+      `Karnataka Lokayukta · Officers Roster Dossier · ${officerName} (${designation}) · Page ${i} of ${totalPages}`,
+      pageWidth / 2,
+      pageHeight - 12,
+      { align: 'center' }
+    );
+  }
+
+  const cleanName = (officerName || 'Officer').replace(/[/\\?%*:|"<> ]/g, '_');
+  doc.save(`Lokayukta_Officer_${cleanName}.pdf`);
+}

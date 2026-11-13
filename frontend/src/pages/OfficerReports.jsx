@@ -612,7 +612,11 @@ export default function OfficerReports() {
                           <tr key={o.id} onClick={() => navigate(`/officers/${o.id}`)} className={`${idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'} hover:bg-[#F4EEDF] cursor-pointer transition-colors`}>
                             <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
                             <td className={`${tdClass} !text-left font-semibold text-maroon`}>{o.name}</td>
-                            <td className={`${tdClass} !text-left`}><span className="stamp stamp-info">{o.designation}</span></td>
+                            <td className={`${tdClass} !text-left`}>
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[11px] font-bold tracking-wide uppercase bg-[#E8EEF9] text-[#000E89] border border-[#CBD8EF] font-mono shadow-2xs">
+                                {o.designation}
+                              </span>
+                            </td>
                             <td className={`${tdClass} !text-left font-medium text-ink-text`}>{o.district}</td>
                             <td className={`${tdClass} !text-left text-ink-text-soft whitespace-nowrap`}>{formatOfficerDate(o.reportingDate)}</td>
                             <td className={tdClass}><span className={`stamp ${o.years >= 5 ? 'stamp-danger' : 'stamp-warning'}`}>{o.years} yrs</span></td>
