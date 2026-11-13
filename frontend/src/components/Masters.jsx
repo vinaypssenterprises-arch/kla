@@ -103,7 +103,7 @@ const CATEGORIES = [
     singular: 'Working District',
     apiCategory: 'workingDistrict',
     icon: MapPin,
-    description: 'Districts, commissionerates, and units for officer previous working places across Karnataka.'
+    description: 'Districts, commissionerates, and units for officer native district, training district, and previous working places across Karnataka.'
   },
   {
     key: 'acts',

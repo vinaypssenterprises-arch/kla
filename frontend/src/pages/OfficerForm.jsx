@@ -249,17 +249,6 @@ function OfficerFormInner({
     return (workingDistricts || []).map(wd => ({ value: wd.name, label: wd.name }));
   }, [workingDistricts]);
 
-  const mainDistrictOptions = useMemo(() => {
-    return (districts || []).map(d => ({ value: d.name, label: d.name }));
-  }, [districts]);
-
-  const getMainDistrictOpts = useCallback((val) => {
-    if (val && !mainDistrictOptions.some(o => o.value === val)) {
-      return [{ value: val, label: val }, ...mainDistrictOptions];
-    }
-    return mainDistrictOptions;
-  }, [mainDistrictOptions]);
-
   const getDesignationOpts = useCallback((val) => {
     if (val && !workingDesignationOptions.some(o => o.value === val)) {
       return [{ value: val, label: val }, ...workingDesignationOptions];
@@ -591,7 +580,7 @@ function OfficerFormInner({
                     <SearchableSelect
                       value={field.value || ''}
                       onChange={field.onChange}
-                      options={getMainDistrictOpts(field.value)}
+                      options={getDistrictOpts(field.value)}
                       label="Select Native District"
                       placeholder="Select Native District"
                       error={!!errors.nativePlace}
