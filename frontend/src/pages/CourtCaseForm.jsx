@@ -9,13 +9,15 @@ import {
   CASE_TYPES,
   CASE_STAGES,
   HC_PETITION_TYPES,
-  HC_RESPONDENTS,
   HC_COURT_ORDERS,
   CLC_OPINIONS,
   SC_PETITION_TYPES,
   parseCrimeNo,
   formatCrimeNo
 } from '../lib/courtCases';
+
+// Case numbers like 1250/2024 or 101887-2023: letters, digits and / - . ( ) only
+const onlyCaseNo = (v) => v.replace(/[^A-Za-z0-9/\-.() ]/g, '').slice(0, 20);
 
 const toDateInput = (d) => {
   if (!d) return '';
@@ -35,6 +37,7 @@ export default function CourtCaseForm() {
   const [stayTypes, setStayTypes] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [subDepartments, setSubDepartments] = useState([]);
+  const [officers, setOfficers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
@@ -49,6 +52,12 @@ export default function CourtCaseForm() {
       apiFetch('/master-items/stayType').then(r => r.json()).then(d => setStayTypes(activeOnly(d))),
       apiFetch('/master-items/department').then(r => r.json()).then(d => setDepartments(activeOnly(d))),
       apiFetch('/master-items/subDepartment').then(r => r.json()).then(d => setSubDepartments(activeOnly(d))),
+      apiFetch('/officers?all=true&forSelect=true')
+        .then(r => r.json())
+        .then(d => {
+          const list = Array.isArray(d?.data) ? d.data : (Array.isArray(d) ? d : []);
+          setOfficers(list.filter(o => o.isActive));
+        }),
       isEdit
         ? apiFetch(`/court-cases/${id}`).then(r => (r.ok ? r.json() : Promise.reject())).then(setInitialData).catch(() => setNotFound(true))
         : Promise.resolve()
@@ -76,6 +85,7 @@ export default function CourtCaseForm() {
       stayTypes={stayTypes}
       departments={departments}
       subDepartments={subDepartments}
+      officers={officers}
     />
   );
 }
@@ -115,11 +125,11 @@ function Group({ title, hint, action, children }) {
   );
 }
 
-function Field({ label, required, hint, help, className = '', children }) {
+function Field({ label, required, hint, help, className = '', labelClassName = '', children }) {
   return (
     <div className={`flex flex-col gap-1.5 min-w-0 ${className}`}>
       <div className="flex items-baseline justify-between gap-2">
-        <label className="text-[13px] font-semibold text-ink-text">
+        <label className={`text-[13px] font-semibold text-ink-text ${labelClassName}`}>
           {label}
           {required && <span className="text-brick ml-0.5" title="Required">*</span>}
         </label>
@@ -168,7 +178,8 @@ function CourtCaseFormInner({
   sppList,
   stayTypes,
   departments,
-  subDepartments
+  subDepartments,
+  officers = []
 }) {
   const navigate = useNavigate();
   const { showError, showSuccess } = useToast();
@@ -197,9 +208,31 @@ function CourtCaseFormInner({
   const [caseType, setCaseType] = useState(initialData?.caseType || '');
   const [courtName, setCourtName] = useState(initialData?.courtName || '');
   const [sppName, setSppName] = useState(initialData?.sppName || '');
-  const [caseStage, setCaseStage] = useState(initialData?.caseStage || '');
+  const [caseStage, setCaseStage] = useState(
+    initialData?.caseStage === 'Stay' ? '' : (initialData?.caseStage || '')
+  );
+  const [isCaseStay, setIsCaseStay] = useState(() => {
+    if (initialData?.isCaseStay === 'Yes' || initialData?.isCaseStay === 'No') {
+      return initialData.isCaseStay;
+    }
+    if (isEdit) {
+      const hasHcData = !!(
+        initialData?.hcBench ||
+        initialData?.hcPetitionNo ||
+        initialData?.wpCrlpNo ||
+        initialData?.hcStayDate ||
+        initialData?.stayDate ||
+        initialData?.hcStayType ||
+        initialData?.stayType ||
+        initialData?.caseStage === 'Stay'
+      );
+      return hasHcData ? 'Yes' : 'No';
+    }
+    return '';
+  });
   const [ccNo, setCcNo] = useState(initialData?.ccNo || '');
   const [ioName, setIoName] = useState(initialData?.ioName || '');
+  const [ioDesignation, setIoDesignation] = useState(initialData?.ioDesignation || '');
 
   // II. Act & Section Details (Max 30)
   const [caseActSections, setCaseActSections] = useState(() => {
@@ -246,6 +279,24 @@ function CourtCaseFormInner({
   const [hcClcIntimationDate, setHcClcIntimationDate] = useState(toDateInput(initialData?.hcClcIntimationDate));
   const [hcClcOpinion, setHcClcOpinion] = useState(initialData?.hcClcOpinion || '');
   const [hcClcOpinionDate, setHcClcOpinionDate] = useState(toDateInput(initialData?.hcClcOpinionDate));
+  const [petitionerAppealToSc, setPetitionerAppealToSc] = useState(() => {
+    if (initialData?.petitionerAppealToSc === 'Yes' || initialData?.petitionerAppealToSc === 'No') {
+      return initialData.petitionerAppealToSc;
+    }
+    if (isEdit) {
+      const hasScData = !!(
+        initialData?.scPetitionType ||
+        initialData?.scPetitionNo ||
+        initialData?.slpNo ||
+        initialData?.scPetitionDate ||
+        initialData?.scPetitionerName
+      );
+      if (hasScData && initialData?.hcClcOpinion !== 'Fit') {
+        return 'Yes';
+      }
+    }
+    return '';
+  });
 
   // IV. Hon'ble Supreme Court Details
   const [scPetitionType, setScPetitionType] = useState(initialData?.scPetitionType || '');
@@ -335,6 +386,36 @@ function CourtCaseFormInner({
     setDistrictId(newDistrictId);
     setCourtName('');
     setSppName('');
+    setIoName('');
+    setIoDesignation('');
+  };
+
+  // Options for IO / Holding IO Name based on selected District (without Old Officer)
+  const ioOfficerOptions = useMemo(() => {
+    if (!districtId) return [];
+    const matching = officers.filter(o => o.districtId === districtId && o.isActive);
+    const opts = matching.map(o => {
+      const isVacant = !o.name || o.workingStatus === 'Vacant' || o.name.trim().toLowerCase() === 'vacant';
+      return {
+        value: isVacant ? `Vacant (${o.designation})` : o.name,
+        label: isVacant ? `Vacant (${o.designation})` : `${o.name} (${o.designation})`,
+        designation: o.designation
+      };
+    });
+    if (ioName && !opts.some(o => o.value === ioName)) {
+      opts.unshift({ value: ioName, label: ioName, designation: ioDesignation || '' });
+    }
+    return opts;
+  }, [officers, districtId, ioName, ioDesignation]);
+
+  const handleIoOfficerChange = (selectedName) => {
+    setIoName(selectedName);
+    if (!selectedName) {
+      setIoDesignation('');
+      return;
+    }
+    const matched = ioOfficerOptions.find(o => o.value === selectedName);
+    setIoDesignation(matched?.designation || '');
   };
 
   const handleCourtChange = (newCourtName) => {
@@ -430,6 +511,20 @@ function CourtCaseFormInner({
     return subDepartments.filter(sd => sd.parentId === deptObj.id).map(sd => ({ value: sd.name, label: sd.name }));
   };
 
+  // Conditional section visibility rules
+  const showCourtDetails = caseStage === 'PT';
+  const showHighCourt = isCaseStay === 'Yes';
+  const showSupremeCourt = showHighCourt && (hcClcOpinion === 'Fit' || petitionerAppealToSc === 'Yes');
+
+  const sectionSteps = useMemo(() => {
+    const numerals = ['I', 'II', 'III', 'IV'];
+    let idx = 1; // Section I is always Case & FIR Details
+    const court = showCourtDetails ? numerals[idx++] : null;
+    const hc = showHighCourt ? numerals[idx++] : null;
+    const sc = showSupremeCourt ? numerals[idx++] : null;
+    return { fir: 'I', court, hc, sc };
+  }, [showCourtDetails, showHighCourt, showSupremeCourt]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -444,6 +539,10 @@ function CourtCaseFormInner({
     }
     if (!crimeYear || crimeYear.trim().length !== 4) {
       setErrorMsg('4-digit Year is required in YYYY format (e.g. 2026).');
+      return;
+    }
+    if (!isCaseStay) {
+      setErrorMsg('Please select whether the case is Stay (YES / NO).');
       return;
     }
 
@@ -478,11 +577,13 @@ function CourtCaseFormInner({
       act: primaryAct,
       section: allSections,
       caseType: caseType || null,
-      courtName: courtName || null,
-      sppName: sppName || null,
+      courtName: showCourtDetails ? (courtName || null) : null,
+      sppName: showCourtDetails ? (sppName || null) : null,
       caseStage: caseStage || null,
-      ccNo: ccNo.trim() || null,
+      isCaseStay,
+      ccNo: showCourtDetails ? (ccNo.trim() || null) : null,
       ioName: ioName.trim() || null,
+      ioDesignation: ioDesignation.trim() || null,
 
       // Act & Sections
       actSections: validActSections,
@@ -490,34 +591,35 @@ function CourtCaseFormInner({
       // AGOs
       agos: validAgos,
 
-      // High Court
-      hcBench: hcBench || null,
-      hcCourtHall: hcCourtHall.trim() || null,
-      hcPetitionType: hcPetitionType || null,
-      hcPetitionNo: hcPetitionNo.trim() || null,
-      hcPetitionDate: hcPetitionDate || null,
-      hcStayDate: hcStayDate || null,
-      hcStayType: hcStayType || null,
-      hcCounselInformedDate: hcCounselInformedDate || null,
-      hcPetitionerName: hcPetitionerName.trim() || null,
-      hcRespondents: hcRespondents || null,
-      hcParawiseRemarksDate: hcParawiseRemarksDate || null,
-      hcNextHearingDate: hcNextHearingDate || null,
-      hcCourtOrders: hcCourtOrders || null,
-      hcCounselName: hcCounselName.trim() || null,
-      hcClcIntimationDate: hcClcIntimationDate || null,
-      hcClcOpinion: hcClcOpinion || null,
-      hcClcOpinionDate: hcClcOpinionDate || null,
+      // High Court (only when Is the Case is Stay === YES)
+      hcBench: showHighCourt ? (hcBench || null) : null,
+      hcCourtHall: showHighCourt ? (hcCourtHall.trim() || null) : null,
+      hcPetitionType: showHighCourt ? (hcPetitionType || null) : null,
+      hcPetitionNo: showHighCourt ? (hcPetitionNo.trim() || null) : null,
+      hcPetitionDate: showHighCourt ? (hcPetitionDate || null) : null,
+      hcStayDate: showHighCourt ? (hcStayDate || null) : null,
+      hcStayType: showHighCourt ? (hcStayType || null) : null,
+      hcCounselInformedDate: showHighCourt ? (hcCounselInformedDate || null) : null,
+      hcPetitionerName: showHighCourt ? (hcPetitionerName.trim() || null) : null,
+      hcRespondents: showHighCourt ? (hcRespondents || null) : null,
+      hcParawiseRemarksDate: showHighCourt ? (hcParawiseRemarksDate || null) : null,
+      hcNextHearingDate: showHighCourt ? (hcNextHearingDate || null) : null,
+      hcCourtOrders: showHighCourt ? (hcCourtOrders || null) : null,
+      hcCounselName: showHighCourt ? (hcCounselName.trim() || null) : null,
+      hcClcIntimationDate: showHighCourt ? (hcClcIntimationDate || null) : null,
+      hcClcOpinion: showHighCourt ? (hcClcOpinion || null) : null,
+      hcClcOpinionDate: showHighCourt ? (hcClcOpinionDate || null) : null,
+      petitionerAppealToSc: showHighCourt ? (petitionerAppealToSc || null) : null,
 
-      // Supreme Court
-      scPetitionType: scPetitionType || null,
-      scPetitionNo: scPetitionNo.trim() || null,
-      scPetitionDate: scPetitionDate || null,
-      scPetitionerName: scPetitionerName.trim() || null,
-      scRespondents: scRespondents.trim() || null,
-      scHearingDate: scHearingDate || null,
-      scCourtOrders: scCourtOrders.trim() || null,
-      scCounselName: scCounselName.trim() || null
+      // Supreme Court (only when High Court is shown AND (CLC Opinion === Fit OR Petitioner Appeal === YES))
+      scPetitionType: showSupremeCourt ? (scPetitionType || null) : null,
+      scPetitionNo: showSupremeCourt ? (scPetitionNo.trim() || null) : null,
+      scPetitionDate: showSupremeCourt ? (scPetitionDate || null) : null,
+      scPetitionerName: showSupremeCourt ? (scPetitionerName.trim() || null) : null,
+      scRespondents: showSupremeCourt ? (scRespondents.trim() || null) : null,
+      scHearingDate: showSupremeCourt ? (scHearingDate || null) : null,
+      scCourtOrders: showSupremeCourt ? (scCourtOrders.trim() || null) : null,
+      scCounselName: showSupremeCourt ? (scCounselName.trim() || null) : null
     };
 
     setSubmitting(true);
@@ -767,217 +869,278 @@ function CourtCaseFormInner({
           <AddRowButton onClick={handleAddAgo} disabled={agos.length >= 50} label="Add another official" />
         </Group>
 
-        <Group title="Investigation Status" hint="Where the case stands now and who is holding the investigation.">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
-            <Field label="Stage of the Case">
+        <Group title="Investigation Status" hint="Investigating officer, current stage of the case, and stay status.">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+            <Field
+              label="IO / Holding IO (Officer Name)"
+              help={!districtId ? 'Select district above to list officers.' : 'Selecting an officer auto-fills their rank.'}
+            >
+              <SearchableSelect
+                value={ioName}
+                onChange={handleIoOfficerChange}
+                options={ioOfficerOptions}
+                label="Select IO / Holding IO"
+                placeholder={!districtId ? 'Select district first' : (ioOfficerOptions.length === 0 ? 'No officers in district' : 'Select officer name')}
+                disabled={!districtId}
+              />
+            </Field>
+            <Field
+              label="IO / Holding IO (Officer Rank)"
+              help="Auto-filled from selected officer (read-only)."
+            >
+              <input
+                type="text"
+                readOnly
+                tabIndex={-1}
+                value={ioDesignation}
+                placeholder={!districtId ? 'Select district first' : 'Select officer name first'}
+                title={ioDesignation || 'Auto-filled when officer name is selected'}
+                className="app-input bg-[#F3EFE6] text-ink-text font-semibold cursor-not-allowed select-none border-rule/80"
+              />
+            </Field>
+            <Field label="Stage of the Case" help="Select PT to enter trial court details.">
               <select className="app-input" value={caseStage} onChange={e => setCaseStage(e.target.value)}>
                 <option value="">Select stage</option>
                 {CASE_STAGES.map(s => <option key={s} value={s}>{s}</option>)}
+                {caseStage && caseStage !== 'Stay' && !CASE_STAGES.includes(caseStage) && (
+                  <option value={caseStage}>{caseStage} (current)</option>
+                )}
               </select>
             </Field>
-            <Field label="IO / Holding IO" help="Investigating Officer currently holding the case file.">
-              <input type="text" className="app-input" placeholder="Name of the investigating officer" value={ioName} onChange={e => setIoName(e.target.value)} />
-            </Field>
-          </div>
-        </Group>
-      </Section>
-
-      {/* ── II. Court Details ── */}
-      <Section id="cc-court" step="II" title="Court Details" subtitle="Trial court, Special Public Prosecutor and CC number." icon={Landmark}>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-          <Field
-            label="Court Name"
-            className="sm:col-span-2"
-            hint={districtId && filteredCourts.length > 0 ? `${filteredCourts.length} court${filteredCourts.length === 1 ? '' : 's'} in district` : undefined}
-            help={!districtId ? 'Select the district in Section I to see its courts.' : undefined}
-          >
-            <SearchableSelect
-              value={courtName}
-              onChange={handleCourtChange}
-              options={courtOptions}
-              label="Select Court Name"
-              placeholder={!districtId ? 'Select district first' : 'Select court'}
-              disabled={!districtId}
-            />
-          </Field>
-          <Field
-            label="Name of the Spl PP"
-            hint={filteredSppList.length > 1 ? `${filteredSppList.length} prosecutors` : undefined}
-            help={courtName && filteredSppList.length === 1 ? 'Filled automatically — only one Spl PP for this court.' : undefined}
-          >
-            <SearchableSelect
-              value={sppName}
-              onChange={setSppName}
-              options={sppOptions}
-              label="Select Spl PP"
-              placeholder={!courtName ? 'Select court first' : 'Select Spl PP'}
-              disabled={!courtName}
-            />
-          </Field>
-          <Field label="CC No." hint="Up to 6 digits">
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="123456"
-              className="app-input font-mono tracking-wider"
-              value={ccNo}
-              onChange={e => setCcNo(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            />
-          </Field>
-        </div>
-      </Section>
-
-      {/* ── III. Hon'ble High Court ── */}
-      <Section id="cc-hc" step="III" title="Hon'ble High Court — Stay Details" subtitle="Petition, stay, hearings and orders, and the CLC opinion." icon={Scale}>
-        <Group title="Petition">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-            <Field label="High Court Bench">
-              <select className="app-input" value={hcBench} onChange={e => setHcBench(e.target.value)}>
-                <option value="">Select bench</option>
-                {HC_BENCHES.map(b => <option key={b} value={b}>{b}</option>)}
-              </select>
-            </Field>
-            <Field label="Court Hall" hint="Up to 6 digits">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="e.g. 4"
-                className="app-input font-mono tracking-wider"
-                value={hcCourtHall}
-                onChange={e => setHcCourtHall(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              />
-            </Field>
-            <Field label="Petition Type">
-              <select className="app-input" value={hcPetitionType} onChange={e => setHcPetitionType(e.target.value)}>
-                <option value="">Select petition type</option>
-                {HC_PETITION_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </Field>
-            <Field label="Petition No." hint="Up to 6 digits">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="e.g. 12345"
-                className="app-input font-mono tracking-wider"
-                value={hcPetitionNo}
-                onChange={e => setHcPetitionNo(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              />
-            </Field>
-            <Field label="Date of Petition">
-              <input type="date" max={today} className="app-input" value={hcPetitionDate} onChange={e => setHcPetitionDate(e.target.value)} />
-            </Field>
-            <Field label="Petitioner Name" className="sm:col-span-1 lg:col-span-2">
-              <input type="text" className="app-input" placeholder="Name of the petitioner" value={hcPetitionerName} onChange={e => setHcPetitionerName(e.target.value)} />
-            </Field>
-            <Field label="Respondents">
-              <select className="app-input" value={hcRespondents} onChange={e => setHcRespondents(e.target.value)}>
-                <option value="">Select respondent</option>
-                {HC_RESPONDENTS.map(r => <option key={r} value={r}>{r}</option>)}
+            <Field
+              label="Is the Case is Stay"
+              required
+              labelClassName="!font-extrabold text-[13.5px] text-ink-text"
+              help="Select YES to enter Stay & Hon'ble High Court details."
+            >
+              <select
+                className="app-input font-bold"
+                value={isCaseStay}
+                onChange={e => setIsCaseStay(e.target.value)}
+                required
+              >
+                <option value="">Select YES / NO</option>
+                <option value="Yes">YES</option>
+                <option value="No">NO</option>
               </select>
             </Field>
           </div>
-        </Group>
 
-        <Group title="Stay">
+          {showHighCourt && (
+            <div className="mt-5 p-4 lg:p-5 rounded-xl border border-[#DFCE9F] bg-[#FAF6ED]/80">
+              <div className="text-[11.5px] font-semibold uppercase tracking-[0.09em] text-brass mb-3 pb-1.5 border-b border-dashed border-rule/80">
+                Stay Details
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-5 gap-y-4">
+                <Field label="Date of Stay">
+                  <input type="date" max={today} className="app-input bg-white" value={hcStayDate} onChange={e => setHcStayDate(e.target.value)} />
+                </Field>
+                <Field label="Stay Type">
+                  <SearchableSelect
+                    value={hcStayType}
+                    onChange={setHcStayType}
+                    options={[{ value: '', label: 'Select Stay Type' }, ...stayTypes.map(s => ({ value: s.name, label: s.name }))]}
+                    label="Select Stay Type"
+                    placeholder="Select Stay Type"
+                  />
+                </Field>
+                <Field label="Info Given to IO by Counsel" help="Date the counsel informed the IO about the stay.">
+                  <input type="date" max={today} className="app-input bg-white" value={hcCounselInformedDate} onChange={e => setHcCounselInformedDate(e.target.value)} />
+                </Field>
+              </div>
+            </div>
+          )}
+        </Group>
+      </Section>
+
+      {/* ── Court Details (Visible only when Stage of the Case === PT) ── */}
+      {showCourtDetails && (
+        <Section id="cc-court" step={sectionSteps.court} title="Court Details" subtitle="Trial court, Special Public Prosecutor and CC number." icon={Landmark}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-            <Field label="Date of Stay">
-              <input type="date" max={today} className="app-input" value={hcStayDate} onChange={e => setHcStayDate(e.target.value)} />
-            </Field>
-            <Field label="Stay Type">
+            <Field
+              label="Court Name"
+              className="sm:col-span-2"
+              hint={districtId && filteredCourts.length > 0 ? `${filteredCourts.length} court${filteredCourts.length === 1 ? '' : 's'} in district` : undefined}
+              help={!districtId ? 'Select the district in Section I to see its courts.' : undefined}
+            >
               <SearchableSelect
-                value={hcStayType}
-                onChange={setHcStayType}
-                options={[{ value: '', label: 'Select Stay Type' }, ...stayTypes.map(s => ({ value: s.name, label: s.name }))]}
-                label="Select Stay Type"
-                placeholder="Select stay type"
+                value={courtName}
+                onChange={handleCourtChange}
+                options={courtOptions}
+                label="Select Court Name"
+                placeholder={!districtId ? 'Select district first' : 'Select court'}
+                disabled={!districtId}
               />
             </Field>
-            <Field label="Info Given to IO by Counsel" help="Date the counsel informed the IO about the stay.">
-              <input type="date" max={today} className="app-input" value={hcCounselInformedDate} onChange={e => setHcCounselInformedDate(e.target.value)} />
+            <Field
+              label="Name of the Spl PP"
+              hint={filteredSppList.length > 1 ? `${filteredSppList.length} prosecutors` : undefined}
+              help={courtName && filteredSppList.length === 1 ? 'Filled automatically — only one Spl PP for this court.' : undefined}
+            >
+              <SearchableSelect
+                value={sppName}
+                onChange={setSppName}
+                options={sppOptions}
+                label="Select Spl PP"
+                placeholder={!courtName ? 'Select court first' : 'Select Spl PP'}
+                disabled={!courtName}
+              />
+            </Field>
+            <Field label="CC No." hint="e.g. 1250/2024">
+              <input
+                type="text"
+                maxLength={20}
+                placeholder="1250/2024"
+                className="app-input font-mono tracking-wider"
+                value={ccNo}
+                onChange={e => setCcNo(onlyCaseNo(e.target.value))}
+              />
             </Field>
           </div>
-        </Group>
+        </Section>
+      )}
 
-        <Group title="Hearings & Orders">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-            <Field label="Parawise Remarks by IO" help="Date submitted.">
-              <input type="date" max={today} className="app-input" value={hcParawiseRemarksDate} onChange={e => setHcParawiseRemarksDate(e.target.value)} />
-            </Field>
-            <Field label="Next Hearing Date">
-              <input type="date" className="app-input" value={hcNextHearingDate} onChange={e => setHcNextHearingDate(e.target.value)} />
-            </Field>
-            <Field label="Orders of the Court">
-              <select className="app-input" value={hcCourtOrders} onChange={e => setHcCourtOrders(e.target.value)}>
-                <option value="">Pending / stay in force</option>
-                {HC_COURT_ORDERS.map(o => <option key={o} value={o}>{o}</option>)}
-              </select>
-            </Field>
-            <Field label="Name of the Counsel">
-              <input type="text" className="app-input" placeholder="Advocate / counsel" value={hcCounselName} onChange={e => setHcCounselName(e.target.value)} />
-            </Field>
-          </div>
-        </Group>
+      {/* ── Hon'ble High Court (Visible only when Is the Case is Stay === YES) ── */}
+      {showHighCourt && (
+        <Section id="cc-hc" step={sectionSteps.hc} title="Hon'ble High Court — Stay Details" subtitle="Petition, hearings and orders, and the CLC opinion." icon={Scale}>
+          <Group title="Petition">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+              <Field label="High Court Bench">
+                <select className="app-input" value={hcBench} onChange={e => setHcBench(e.target.value)}>
+                  <option value="">Select bench</option>
+                  {HC_BENCHES.map(b => <option key={b} value={b}>{b}</option>)}
+                </select>
+              </Field>
+              <Field label="Court Hall" hint="Up to 6 digits">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="e.g. 4"
+                  className="app-input font-mono tracking-wider"
+                  value={hcCourtHall}
+                  onChange={e => setHcCourtHall(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                />
+              </Field>
+              <Field label="Petition Type">
+                <select className="app-input" value={hcPetitionType} onChange={e => setHcPetitionType(e.target.value)}>
+                  <option value="">Select petition type</option>
+                  {HC_PETITION_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </Field>
+              <Field label="Petition No." hint="e.g. 1250/2024">
+                <input
+                  type="text"
+                  maxLength={20}
+                  placeholder="1250/2024"
+                  className="app-input font-mono tracking-wider"
+                  value={hcPetitionNo}
+                  onChange={e => setHcPetitionNo(onlyCaseNo(e.target.value))}
+                />
+              </Field>
+              <Field label="Date of Petition">
+                <input type="date" max={today} className="app-input" value={hcPetitionDate} onChange={e => setHcPetitionDate(e.target.value)} />
+              </Field>
+              <Field label="Petitioner Name" className="sm:col-span-1 lg:col-span-2">
+                <input type="text" className="app-input" placeholder="Name of the petitioner" value={hcPetitionerName} onChange={e => setHcPetitionerName(e.target.value)} />
+              </Field>
+              <Field label="Respondents">
+                <input type="text" className="app-input" placeholder="e.g. State by Lokayukta Police" value={hcRespondents} onChange={e => setHcRespondents(e.target.value)} />
+              </Field>
+            </div>
+          </Group>
 
-        <Group title="CLC Opinion">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-            <Field label="Intimation to CLC by Counsel" help="Date intimated.">
-              <input type="date" max={today} className="app-input" value={hcClcIntimationDate} onChange={e => setHcClcIntimationDate(e.target.value)} />
-            </Field>
-            <Field label="Opinion of CLC">
-              <select className="app-input" value={hcClcOpinion} onChange={e => setHcClcOpinion(e.target.value)}>
-                <option value="">Select opinion</option>
-                {CLC_OPINIONS.map(op => <option key={op} value={op}>{op}</option>)}
-              </select>
-            </Field>
-            <Field label="Opinion Date">
-              <input type="date" max={today} className="app-input" value={hcClcOpinionDate} onChange={e => setHcClcOpinionDate(e.target.value)} />
-            </Field>
-          </div>
-        </Group>
-      </Section>
+          <Group title="Hearings & Orders">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+              <Field label="Parawise Remarks Submitted by IO" help="Date submitted.">
+                <input type="date" max={today} className="app-input" value={hcParawiseRemarksDate} onChange={e => setHcParawiseRemarksDate(e.target.value)} />
+              </Field>
+              <Field label="Next Hearing Date">
+                <input type="date" className="app-input" value={hcNextHearingDate} onChange={e => setHcNextHearingDate(e.target.value)} />
+              </Field>
+              <Field label="Orders of the Court">
+                <select className="app-input" value={hcCourtOrders} onChange={e => setHcCourtOrders(e.target.value)}>
+                  <option value="">Pending / stay in force</option>
+                  {HC_COURT_ORDERS.map(o => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </Field>
+              <Field label="Name of the Counsel">
+                <input type="text" className="app-input" placeholder="Advocate / counsel" value={hcCounselName} onChange={e => setHcCounselName(e.target.value)} />
+              </Field>
+            </div>
+          </Group>
 
-      {/* ── IV. Hon'ble Supreme Court ── */}
-      <Section id="cc-sc" step="IV" title="Hon'ble Supreme Court" subtitle="Special Leave Petition or diary details — leave blank if not appealed." icon={Gavel}>
-        <Group title="Petition">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-            <Field label="Petition Type">
-              <select className="app-input" value={scPetitionType} onChange={e => setScPetitionType(e.target.value)}>
-                <option value="">Select type</option>
-                {SC_PETITION_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </Field>
-            <Field label="Petition No. / Diary No.">
-              <input type="text" className="app-input font-mono" placeholder="e.g. SLP (Crl) 1234/2026" value={scPetitionNo} onChange={e => setScPetitionNo(e.target.value)} />
-            </Field>
-            <Field label="Date of Petition">
-              <input type="date" max={today} className="app-input" value={scPetitionDate} onChange={e => setScPetitionDate(e.target.value)} />
-            </Field>
-            <Field label="Petitioner Name">
-              <input type="text" className="app-input" placeholder="Name of the petitioner" value={scPetitionerName} onChange={e => setScPetitionerName(e.target.value)} />
-            </Field>
-            <Field label="Respondents" className="sm:col-span-2">
-              <input type="text" className="app-input" placeholder="Respondents" value={scRespondents} onChange={e => setScRespondents(e.target.value)} />
-            </Field>
-          </div>
-        </Group>
+          <Group title="CLC Opinion & Supreme Court Appeal">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+              <Field label="Intimation to CLC by Counsel" help="Date intimated.">
+                <input type="date" max={today} className="app-input" value={hcClcIntimationDate} onChange={e => setHcClcIntimationDate(e.target.value)} />
+              </Field>
+              <Field label="Opinion of CLC" help="Select Fit to open Supreme Court details.">
+                <select className="app-input" value={hcClcOpinion} onChange={e => setHcClcOpinion(e.target.value)}>
+                  <option value="">Select opinion</option>
+                  {CLC_OPINIONS.map(op => <option key={op} value={op}>{op}</option>)}
+                </select>
+              </Field>
+              <Field label="Opinion Date">
+                <input type="date" max={today} className="app-input" value={hcClcOpinionDate} onChange={e => setHcClcOpinionDate(e.target.value)} />
+              </Field>
+              <Field label="Petitioner Appeal to Supreme Court" help="Select YES to open Supreme Court details.">
+                <select
+                  className="app-input font-semibold"
+                  value={petitionerAppealToSc}
+                  onChange={e => setPetitionerAppealToSc(e.target.value)}
+                >
+                  <option value="">Select YES / NO</option>
+                  <option value="Yes">YES</option>
+                  <option value="No">NO</option>
+                </select>
+              </Field>
+            </div>
+          </Group>
+        </Section>
+      )}
 
-        <Group title="Hearing & Orders">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-            <Field label="Hearing Date">
-              <input type="date" className="app-input" value={scHearingDate} onChange={e => setScHearingDate(e.target.value)} />
-            </Field>
-            <Field label="Orders of the Court" className="sm:col-span-1 lg:col-span-2">
-              <input type="text" className="app-input" placeholder="e.g. Notice issued, Dismissed" value={scCourtOrders} onChange={e => setScCourtOrders(e.target.value)} />
-            </Field>
-            <Field label="Name of the Counsel">
-              <input type="text" className="app-input" placeholder="SC advocate / counsel" value={scCounselName} onChange={e => setScCounselName(e.target.value)} />
-            </Field>
-          </div>
-        </Group>
-      </Section>
+      {/* ── Hon'ble Supreme Court (Visible only when HC is open AND (CLC Opinion === Fit OR Petitioner Appeal === YES)) ── */}
+      {showSupremeCourt && (
+        <Section id="cc-sc" step={sectionSteps.sc} title="Hon'ble Supreme Court" subtitle="Special Leave Petition or diary details." icon={Gavel}>
+          <Group title="Petition">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+              <Field label="Petition Type">
+                <select className="app-input" value={scPetitionType} onChange={e => setScPetitionType(e.target.value)}>
+                  <option value="">Select type</option>
+                  {SC_PETITION_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </Field>
+              <Field label="Petition No. / Diary No.">
+                <input type="text" className="app-input font-mono" placeholder="e.g. SLP (Crl) 1234/2026" value={scPetitionNo} onChange={e => setScPetitionNo(e.target.value)} />
+              </Field>
+              <Field label="Date of Petition">
+                <input type="date" max={today} className="app-input" value={scPetitionDate} onChange={e => setScPetitionDate(e.target.value)} />
+              </Field>
+              <Field label="Petitioner Name">
+                <input type="text" className="app-input" placeholder="Name of the petitioner" value={scPetitionerName} onChange={e => setScPetitionerName(e.target.value)} />
+              </Field>
+              <Field label="Respondents" className="sm:col-span-2">
+                <input type="text" className="app-input" placeholder="Respondents" value={scRespondents} onChange={e => setScRespondents(e.target.value)} />
+              </Field>
+            </div>
+          </Group>
+
+          <Group title="Hearing & Orders">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+              <Field label="Hearing Date">
+                <input type="date" className="app-input" value={scHearingDate} onChange={e => setScHearingDate(e.target.value)} />
+              </Field>
+              <Field label="Orders of the Court" className="sm:col-span-1 lg:col-span-2">
+                <input type="text" className="app-input" placeholder="e.g. Notice issued, Dismissed" value={scCourtOrders} onChange={e => setScCourtOrders(e.target.value)} />
+              </Field>
+              <Field label="Name of the Counsel">
+                <input type="text" className="app-input" placeholder="SC advocate / counsel" value={scCounselName} onChange={e => setScCounselName(e.target.value)} />
+              </Field>
+            </div>
+          </Group>
+        </Section>
+      )}
 
       {/* Sticky action bar */}
       <div className="sticky bottom-0 z-30 flex items-center justify-between gap-3 flex-wrap px-5 py-3.5 bg-[#FFFDF7]/95 backdrop-blur-md border border-rule rounded-xl shadow-[0_-4px_16px_rgba(36,30,20,0.06)]">

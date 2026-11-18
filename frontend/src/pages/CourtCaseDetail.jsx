@@ -72,6 +72,20 @@ export default function CourtCaseDetail() {
   const stayDate = c.hcStayDate || c.stayDate;
   const stayDays = status === 'Pending' && stayDate ? daysBetween(stayDate) : null;
 
+  const hasHcData = !!(c.hcBench || c.hcPetitionNo || c.wpCrlpNo || stayDate || c.hcStayType || c.stayType);
+  const isStayCase = c.isCaseStay ? c.isCaseStay === 'Yes' : hasHcData;
+  const showCourtDetails = c.caseStage === 'PT' || !!(c.courtName || c.sppName || c.ccNo);
+  const showHighCourt = isStayCase;
+  const hasScData = !!(c.scPetitionType || c.scPetitionNo || c.slpNo || c.scPetitionDate || c.scPetitionerName);
+  const showSupremeCourt = showHighCourt && (c.hcClcOpinion === 'Fit' || c.petitionerAppealToSc === 'Yes' || hasScData);
+
+  const numerals = ['I', 'II', 'III', 'IV', 'V'];
+  let nIdx = 1;
+  const courtNumeral = showCourtDetails ? numerals[nIdx++] : null;
+  const hcNumeral = showHighCourt ? numerals[nIdx++] : null;
+  const scNumeral = showSupremeCourt ? numerals[nIdx++] : null;
+  const auditNumeral = numerals[nIdx++];
+
   const handleDelete = async () => {
     setDeleting(true);
     try {
@@ -152,13 +166,43 @@ export default function CourtCaseDetail() {
             <Item label="Complainant Name">{c.complainantName}</Item>
             <Item label="Date of Registration FIR">{formatCaseDate(c.firRegDate)}</Item>
             <Item label="Type of Case">{c.caseType}</Item>
+            <Item label="IO / Holding IO (Officer Name)">{c.ioName}</Item>
+            <Item label="IO / Holding IO (Officer Rank)">{c.ioDesignation}</Item>
             <Item label="Stage of the Case">
               {c.caseStage ? (
                 <span className="font-bold text-[#000E89]">{c.caseStage}</span>
               ) : null}
             </Item>
-            <Item label="IO / Holding IO" className="sm:col-span-2 lg:col-span-2">{c.ioName}</Item>
+            <Item label="Is the Case is Stay">
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-bold border ${
+                  isStayCase
+                    ? 'bg-[#FEF6E7] text-[#9A6700] border-[#F2C94C]'
+                    : 'bg-[#F2EFE8] text-ink-text-soft border-rule'
+                }`}
+              >
+                {c.isCaseStay ? c.isCaseStay.toUpperCase() : (isStayCase ? 'YES' : 'NO')}
+              </span>
+            </Item>
           </div>
+
+          {isStayCase && (
+            <div className="mt-5 p-4 rounded-xl border border-[#DFCE9F] bg-[#FAF6ED]/80">
+              <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-brass mb-3 pb-1.5 border-b border-dashed border-rule/80">
+                Stay Details
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-5 gap-y-4">
+                <Item label="Date of Stay">{formatCaseDate(stayDate)}</Item>
+                <Item label="Stay Type">{c.hcStayType || c.stayType}</Item>
+                <Item label="Info Given to IO by Counsel">{formatCaseDate(c.hcCounselInformedDate || c.sppInformedDate)}</Item>
+              </div>
+              {stayDays !== null && (
+                <div className="mt-4 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[12px] font-semibold text-amber-900 inline-flex items-center gap-2">
+                  Stay in force for {formatDuration(stayDays)} (since {formatCaseDate(stayDate)}).
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Sub-block A: Act & Section Details */}
           <div className="mt-8 pt-6 border-t border-[#E8DFC9]">
@@ -271,73 +315,78 @@ export default function CourtCaseDetail() {
           </div>
         </Section>
 
-        {/* SECTION II: Court Details */}
-        <Section numeral="II" title="Court Details" icon={Landmark}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-            <Item label="Court Name" className="sm:col-span-2 lg:col-span-2">{c.courtName}</Item>
-            <Item label="Name of the Spl PP" className="sm:col-span-2 lg:col-span-2">{c.sppName}</Item>
-            <Item label="CC No" mono className="sm:col-span-1 lg:col-span-2">{c.ccNo}</Item>
-          </div>
-        </Section>
-
-        {/* SECTION III: Hon'ble High Court — Stay Details */}
-        <Section numeral="III" title="Hon'ble High Court — Stay Details" icon={Scale}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-            <Item label="High Court Bench">{c.hcBench}</Item>
-            <Item label="Court Hall" mono>{c.hcCourtHall}</Item>
-            <Item label="Petition Type">{c.hcPetitionType}</Item>
-            <Item label="Petition No." mono>{c.hcPetitionNo || c.wpCrlpNo}</Item>
-            <Item label="Date of Petition">{formatCaseDate(c.hcPetitionDate)}</Item>
-            <Item label="Date of Stay">{formatCaseDate(stayDate)}</Item>
-            <Item label="Stay Type">{c.hcStayType || c.stayType}</Item>
-            <Item label="Info Given to IO by Counsel">{formatCaseDate(c.hcCounselInformedDate || c.sppInformedDate)}</Item>
-            <Item label="Petitioner Name">{c.hcPetitionerName}</Item>
-            <Item label="Respondents">{c.hcRespondents}</Item>
-            <Item label="Date of Parawise remarks by IO">{formatCaseDate(c.hcParawiseRemarksDate)}</Item>
-            <Item label="Next Hearing Date">{formatCaseDate(c.hcNextHearingDate)}</Item>
-            <Item label="Orders of the Court">
-              {c.hcCourtOrders || c.hcCaseStatus ? (
-                <span className={`stamp ${STATUS_META[status].stamp}`}>
-                  {c.hcCourtOrders || c.hcCaseStatus}
-                </span>
-              ) : (
-                <span className="text-ink-text-soft">Pending / In Force</span>
-              )}
-            </Item>
-            <Item label="Name of the Counsel">{c.hcCounselName}</Item>
-            <Item label="Intimation to CLC by Counsel">{formatCaseDate(c.hcClcIntimationDate)}</Item>
-            <Item label="Opinion of CLC">
-              {c.hcClcOpinion ? (
-                <span className={`font-bold ${c.hcClcOpinion === 'Fit' ? 'text-forest' : 'text-brick'}`}>
-                  {c.hcClcOpinion}
-                </span>
-              ) : null}
-            </Item>
-            <Item label="Opinion Date">{formatCaseDate(c.hcClcOpinionDate)}</Item>
-          </div>
-          {stayDays !== null && (
-            <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-[12.5px] font-semibold text-amber-900 inline-flex items-center gap-2">
-              Stay in force for {formatDuration(stayDays)} (since {formatCaseDate(stayDate)}).
+        {/* Court Details */}
+        {showCourtDetails && (
+          <Section numeral={courtNumeral} title="Court Details" icon={Landmark}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+              <Item label="Court Name" className="sm:col-span-2 lg:col-span-2">{c.courtName}</Item>
+              <Item label="Name of the Spl PP" className="sm:col-span-2 lg:col-span-2">{c.sppName}</Item>
+              <Item label="CC No" mono className="sm:col-span-1 lg:col-span-2">{c.ccNo}</Item>
             </div>
-          )}
-        </Section>
+          </Section>
+        )}
 
-        {/* SECTION IV: Hon'ble Supreme Court Detail */}
-        <Section numeral="IV" title="Hon'ble Supreme Court Detail" icon={Gavel}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-            <Item label="Petition Type">{c.scPetitionType}</Item>
-            <Item label="Petition No. / Diary No." mono>{c.scPetitionNo || c.slpNo}</Item>
-            <Item label="Date of Petition">{formatCaseDate(c.scPetitionDate)}</Item>
-            <Item label="Petitioner Name">{c.scPetitionerName}</Item>
-            <Item label="Respondents">{c.scRespondents}</Item>
-            <Item label="Hearing Date">{formatCaseDate(c.scHearingDate)}</Item>
-            <Item label="Orders of the Court">{c.scCourtOrders || c.scCaseStatus}</Item>
-            <Item label="Name of the Counsel">{c.scCounselName}</Item>
-          </div>
-        </Section>
+        {/* Hon'ble High Court — Stay Details */}
+        {showHighCourt && (
+          <Section numeral={hcNumeral} title="Hon'ble High Court — Stay Details" icon={Scale}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+              <Item label="High Court Bench">{c.hcBench}</Item>
+              <Item label="Court Hall" mono>{c.hcCourtHall}</Item>
+              <Item label="Petition Type">{c.hcPetitionType}</Item>
+              <Item label="Petition No." mono>{c.hcPetitionNo || c.wpCrlpNo}</Item>
+              <Item label="Date of Petition">{formatCaseDate(c.hcPetitionDate)}</Item>
+              <Item label="Petitioner Name">{c.hcPetitionerName}</Item>
+              <Item label="Respondents">{c.hcRespondents}</Item>
+              <Item label="Date of Parawise Remarks Submitted by IO">{formatCaseDate(c.hcParawiseRemarksDate)}</Item>
+              <Item label="Next Hearing Date">{formatCaseDate(c.hcNextHearingDate)}</Item>
+              <Item label="Orders of the Court">
+                {c.hcCourtOrders || c.hcCaseStatus ? (
+                  <span className={`stamp ${STATUS_META[status].stamp}`}>
+                    {c.hcCourtOrders || c.hcCaseStatus}
+                  </span>
+                ) : (
+                  <span className="text-ink-text-soft">Pending / In Force</span>
+                )}
+              </Item>
+              <Item label="Name of the Counsel">{c.hcCounselName}</Item>
+              <Item label="Intimation to CLC by Counsel">{formatCaseDate(c.hcClcIntimationDate)}</Item>
+              <Item label="Opinion of CLC">
+                {c.hcClcOpinion ? (
+                  <span className={`font-bold ${c.hcClcOpinion === 'Fit' ? 'text-forest' : 'text-brick'}`}>
+                    {c.hcClcOpinion}
+                  </span>
+                ) : null}
+              </Item>
+              <Item label="Opinion Date">{formatCaseDate(c.hcClcOpinionDate)}</Item>
+              <Item label="Petitioner Appeal to Supreme Court">
+                {c.petitionerAppealToSc ? (
+                  <span className={`font-bold ${c.petitionerAppealToSc === 'Yes' ? 'text-[#000E89]' : 'text-ink-text-soft'}`}>
+                    {c.petitionerAppealToSc.toUpperCase()}
+                  </span>
+                ) : null}
+              </Item>
+            </div>
+          </Section>
+        )}
 
-        {/* SECTION V: Audit Information */}
-        <Section numeral="V" title="Audit Information" icon={Calendar}>
+        {/* Hon'ble Supreme Court Detail */}
+        {showSupremeCourt && (
+          <Section numeral={scNumeral} title="Hon'ble Supreme Court Detail" icon={Gavel}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+              <Item label="Petition Type">{c.scPetitionType}</Item>
+              <Item label="Petition No. / Diary No." mono>{c.scPetitionNo || c.slpNo}</Item>
+              <Item label="Date of Petition">{formatCaseDate(c.scPetitionDate)}</Item>
+              <Item label="Petitioner Name">{c.scPetitionerName}</Item>
+              <Item label="Respondents">{c.scRespondents}</Item>
+              <Item label="Hearing Date">{formatCaseDate(c.scHearingDate)}</Item>
+              <Item label="Orders of the Court">{c.scCourtOrders || c.scCaseStatus}</Item>
+              <Item label="Name of the Counsel">{c.scCounselName}</Item>
+            </div>
+          </Section>
+        )}
+
+        {/* Audit Information */}
+        <Section numeral={auditNumeral} title="Audit Information" icon={Calendar}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
             <Item label="Created By">{c.createdBy?.fullName || c.createdBy?.email}</Item>
             <Item label="Created At">{formatDateTime(c.createdAt)}</Item>

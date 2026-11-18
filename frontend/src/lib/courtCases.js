@@ -8,14 +8,11 @@ export const PENDING = 'Pending';
 export const CASE_TYPES = ['Trap', 'DA', 'Criminal Misconduct'];
 export const CASE_STAGES = [
   'Under investigation',
-  'FR Submitted',
   'Final Report Submitted',
-  'Chargesheeted',
-  'Stay',
+  'Charge Sheeted',
   'PT'
 ];
 export const HC_PETITION_TYPES = ['WP', 'Crl.Pet', 'Appeal', 'Others'];
-export const HC_RESPONDENTS = ['Lokayukta', 'ADGP', 'SP', 'DSP', 'PI'];
 export const HC_COURT_ORDERS = ['Vacated', 'Quashed'];
 export const CLC_OPINIONS = ['Fit', 'Not Fit'];
 export const SC_PETITION_TYPES = ['Slp No', 'Crl. Diary No'];

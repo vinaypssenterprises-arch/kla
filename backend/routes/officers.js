@@ -109,11 +109,11 @@ const MOBILE_REGEX = /^[6-9]\d{9}$/;
 // All officer routes require authentication
 router.use(authMiddleware);
 
-// Officers module access. The petition form also lists officers for its SIR / PE officer
-// pickers, so Petitions users may read that list in select mode (minimal fields only).
+// Officers module access. The petition and court case forms also list officers for their
+// officer pickers, so Petitions and Court Cases users may read that list in select mode (minimal fields only).
 const isSelectList = (req) => req.method === 'GET' && req.path === '/' && req.query.forSelect === 'true';
 router.use((req, res, next) =>
-  requireModule(...(isSelectList(req) ? ['officers', 'petitions'] : ['officers']))(req, res, next)
+  requireModule(...(isSelectList(req) ? ['officers', 'petitions', 'courtCases'] : ['officers']))(req, res, next)
 );
 const officerSelectFields = {
   id: true,

@@ -60,8 +60,8 @@ const validatePayload = (data) => {
   const crimeNo = clean(data.crimeNo);
   if (!crimeNo) return 'Crime No is required';
 
-  const ioName = clean(data.ioName);
-  if (ioName && !NAME_REGEX.test(ioName)) return 'Name of the I.O must contain letters only';
+  const isCaseStay = clean(data.isCaseStay);
+  if (!['Yes', 'No'].includes(isCaseStay)) return 'Please select whether the case is Stay (YES / NO)';
 
   const today = new Date();
   today.setHours(23, 59, 59, 999);
@@ -108,8 +108,10 @@ const buildData = (data) => {
     courtName: clean(data.courtName),
     sppName: clean(data.sppName),
     caseStage: clean(data.caseStage),
+    isCaseStay: clean(data.isCaseStay),
     ccNo: clean(data.ccNo),
     ioName: clean(data.ioName),
+    ioDesignation: clean(data.ioDesignation),
 
     // High Court
     hcBench: clean(data.hcBench),
@@ -129,6 +131,7 @@ const buildData = (data) => {
     hcClcIntimationDate: parseDate(data.hcClcIntimationDate) || null,
     hcClcOpinion: clean(data.hcClcOpinion),
     hcClcOpinionDate: parseDate(data.hcClcOpinionDate) || null,
+    petitionerAppealToSc: clean(data.petitionerAppealToSc),
 
     // Supreme Court
     scPetitionType: clean(data.scPetitionType),

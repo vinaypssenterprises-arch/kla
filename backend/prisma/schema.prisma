@@ -256,9 +256,11 @@ model CourtCase {
   caseType              String?        // Trap, DA, Criminal Misconduct
   courtName             String?        // Master
   sppName               String?        // Master
-  caseStage             String?        // Under investigation, FR Submitted, Final Report Submitted, Chargesheeted, Stay, PT
+  caseStage             String?        // Under investigation, Final Report Submitted, Charge Sheeted, PT
+  isCaseStay            String?        // Yes, No
   ccNo                  String?        // 6 digits
-  ioName                String?        // IO / Holding IO
+  ioName                String?        // IO / Holding IO Name
+  ioDesignation         String?        // IO / Holding IO Designation / Rank
 
   // Hon'ble High Court — Stay Details
   hcBench               String?        // Bengaluru, Dharwad, Kalaburagi
@@ -278,6 +280,7 @@ model CourtCase {
   hcClcIntimationDate   DateTime?      // Intimation to CLC by Counsel
   hcClcOpinion          String?        // Fit, Not Fit
   hcClcOpinionDate      DateTime?
+  petitionerAppealToSc  String?        // Yes, No
 
   // Hon'ble Supreme Court Details
   scPetitionType        String?        // Slp No, Crl. Diary No
