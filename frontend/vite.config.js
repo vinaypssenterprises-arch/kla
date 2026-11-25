@@ -8,6 +8,14 @@ export default defineConfig({
     host: true,
     port: 5173,
     allowedHosts: ['lokayukta.duckdns.org'],
+    // When the app is opened by LAN IP / hostname, api.js calls same-origin /api.
+    // Forward those to the backend so login and other calls work in dev too.
+    proxy: {
+      '/api': {
+        target: process.env.VITE_PROXY_TARGET || 'http://localhost:5000',
+        changeOrigin: true,
+      },
+    },
     // Only override the HMR client target when explicitly told to (set via docker-compose
     // for the production container, which sits behind an HTTPS reverse proxy). Left unset,
     // plain local `npm run dev` keeps Vite's normal same-origin ws:// HMR behavior.

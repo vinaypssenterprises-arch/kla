@@ -31,8 +31,12 @@ export default function Login({ onLogin }) {
         body: JSON.stringify({ email: email.trim(), password })
       });
       
-      const data = await response.json();
-      
+      // Server may reply with an empty/non-JSON body (backend down, proxy 404/502)
+      const data = await response.json().catch(() => null);
+      if (!data) {
+        throw new Error('Server is not reachable right now. Please try again in a moment.');
+      }
+
       if (response.ok) {
         if (rememberMe) {
           localStorage.setItem('remembered_login_id', email.trim());
