@@ -448,7 +448,7 @@ export default function OfficerDetail() {
             <CopyableValue value={officer.kgidNumber} mono />
           </Item>
 
-          <Item label="Date of Joined to Department">
+          <Item label="Date of Joined to Department (Appointment to Service)">
             {formatDate(officer.dateOfJoiningDept)}
           </Item>
 

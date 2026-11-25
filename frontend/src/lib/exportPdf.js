@@ -583,7 +583,7 @@ export function exportOfficerProfileToPdf(officer) {
         { content: officer.kgidNumber || '—' }
       ],
       [
-        { content: 'Date Joined Dept', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
+        { content: 'Date Joined Dept (Appointment to Service)', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
         { content: formatDate(officer.dateOfJoiningDept) },
         { content: 'Reporting Present Office', styles: { fontStyle: 'bold', fillColor: LIGHT_BG, textColor: DARK_SLATE } },
         { content: formatDate(officer.reportingDate) }

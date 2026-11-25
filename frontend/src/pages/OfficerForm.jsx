@@ -507,7 +507,7 @@ function OfficerFormInner({
               {errors.kgidNumber && <span className="text-brick text-xs">{errors.kgidNumber.message}</span>}
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Date of Joined to Department</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Date of Joined to Department (Appointment to Service)</label>
               <input type="date" className={`app-input font-bold ${errors.dateOfJoiningDept ? 'input-error' : ''}`} {...register('dateOfJoiningDept')} />
               {errors.dateOfJoiningDept && <span className="text-brick text-xs">{errors.dateOfJoiningDept.message}</span>}
             </div>
