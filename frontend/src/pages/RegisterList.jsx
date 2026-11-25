@@ -64,6 +64,9 @@ export default function RegisterList() {
   const [dateTo, setDateTo] = useState('');
   const [officerFilter, setOfficerFilter] = useState('');
   const [officerRoleFilter, setOfficerRoleFilter] = useState('all'); // 'all' | 'investigating' | 'respondent'
+  const [departmentFilter, setDepartmentFilter] = useState('');
+  const [subDepartmentFilter, setSubDepartmentFilter] = useState('');
+  const [departmentOptions, setDepartmentOptions] = useState([]);
   const [availableOfficers, setAvailableOfficers] = useState([]);
   const [isAdvancedFiltersOpen, setIsAdvancedFiltersOpen] = useState(false);
   const [statusCounts, setStatusCounts] = useState({ total: 0, pePending: 0, fir: 0, de: 0, close: 0 });
@@ -151,7 +154,7 @@ export default function RegisterList() {
   // Reset to page 1 when any filter changes
   useEffect(() => {
     setPage(1);
-  }, [districtFilter, statusFilter, proposalFilter, permissionFilter, typeFilter, sortBy, sortOrder, dateFrom, dateTo, dateField, officerFilter, officerRoleFilter]);
+  }, [districtFilter, statusFilter, proposalFilter, permissionFilter, typeFilter, sortBy, sortOrder, dateFrom, dateTo, dateField, officerFilter, officerRoleFilter, departmentFilter, subDepartmentFilter]);
 
   // Fetch districts (one-time)
   useEffect(() => {
@@ -160,6 +163,27 @@ export default function RegisterList() {
       .then(data => setAllDistricts(data.filter(d => d.isActive)))
       .catch(err => console.error('Districts load error', err));
   }, []);
+
+  // Respondent departments + sub-departments for the filter dropdowns (one-time)
+  useEffect(() => {
+    apiFetch('/petitions/meta/departments')
+      .then(r => r.json())
+      .then(data => { if (Array.isArray(data)) setDepartmentOptions(data); })
+      .catch(err => console.error('Departments meta load error', err));
+  }, []);
+
+  const subDepartmentOptions = React.useMemo(() => {
+    if (departmentFilter) {
+      const d = departmentOptions.find(x => x.name.toLowerCase() === departmentFilter.toLowerCase());
+      return d ? d.subDepartments : [];
+    }
+    const merged = new Map();
+    departmentOptions.forEach(d => d.subDepartments.forEach(sd => {
+      const k = sd.name.toLowerCase();
+      merged.set(k, { name: sd.name, count: (merged.get(k)?.count || 0) + sd.count });
+    }));
+    return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [departmentOptions, departmentFilter]);
 
   // Fetch officers for autocomplete & filter select (one-time)
   useEffect(() => {
@@ -190,6 +214,8 @@ export default function RegisterList() {
         params.set('officer', officerFilter);
         if (officerRoleFilter) params.set('officerRole', officerRoleFilter);
       }
+      if (departmentFilter) params.set('department', departmentFilter);
+      if (subDepartmentFilter) params.set('subDepartment', subDepartmentFilter);
 
       const res = await apiFetch(`/petitions?${params.toString()}`);
       if (res.ok) {
@@ -215,7 +241,7 @@ export default function RegisterList() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, debouncedSearch, districtFilter, statusFilter, proposalFilter, permissionFilter, typeFilter, sortBy, sortOrder, dateFrom, dateTo, dateField, officerFilter, officerRoleFilter]);
+  }, [page, pageSize, debouncedSearch, districtFilter, statusFilter, proposalFilter, permissionFilter, typeFilter, sortBy, sortOrder, dateFrom, dateTo, dateField, officerFilter, officerRoleFilter, departmentFilter, subDepartmentFilter]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -228,6 +254,8 @@ export default function RegisterList() {
       label: `Officer: ${officerFilter} (${officerRoleFilter === 'investigating' ? 'SIR / Investigating' : officerRoleFilter === 'respondent' ? 'Respondent' : 'All Roles'})`,
       clear: () => { setOfficerFilter(''); setOfficerRoleFilter('all'); }
     },
+    departmentFilter && { id: 'department', label: `Department: ${departmentFilter}`, clear: () => { setDepartmentFilter(''); setSubDepartmentFilter(''); } },
+    subDepartmentFilter && { id: 'subDepartment', label: `Sub Dept: ${subDepartmentFilter}`, clear: () => setSubDepartmentFilter('') },
     proposalFilter && { id: 'proposal', label: `Proposal: ${proposalFilter}`, clear: () => setProposalFilter('') },
     permissionFilter && { id: 'permission', label: `Permission: ${permissionFilter === 'Obtain' ? 'Obtained' : permissionFilter}`, clear: () => setPermissionFilter('') },
     typeFilter && { id: 'type', label: `Type: ${typeFilter}`, clear: () => setTypeFilter('') },
@@ -242,6 +270,8 @@ export default function RegisterList() {
     setStatusFilter('');
     setOfficerFilter('');
     setOfficerRoleFilter('all');
+    setDepartmentFilter('');
+    setSubDepartmentFilter('');
     setProposalFilter('');
     setPermissionFilter('');
     setTypeFilter('');
@@ -327,7 +357,9 @@ export default function RegisterList() {
         dateTo,
         dateField,
         officer: officerFilter,
-        officerRole: officerRoleFilter
+        officerRole: officerRoleFilter,
+        department: departmentFilter,
+        subDepartment: subDepartmentFilter
       });
       showSuccess('Petitions exported to Excel successfully.');
     } catch (err) {
@@ -884,6 +916,64 @@ export default function RegisterList() {
                 <option value="peRegDate">PE Registration Date</option>
                 <option value="district">District (A–Z)</option>
               </select>
+            </div>
+
+            {/* Department-Wise Filter Block */}
+            <div className="sm:col-span-2 lg:col-span-4 bg-[#EAF1EC]/70 border border-[#BFD5C6] rounded-xl p-3.5 shadow-2xs">
+              <div className="flex items-center justify-between mb-2.5">
+                <span className="text-[12px] font-bold text-[#1F5E3A] uppercase tracking-wider flex items-center gap-1.5 font-serif">
+                  <Building2 className="w-3.5 h-3.5 text-brass" />
+                  Department-Wise Filter (ಇಲಾಖಾವಾರು ಫಿಲ್ಟರ್)
+                </span>
+                {(departmentFilter || subDepartmentFilter) && (
+                  <button
+                    type="button"
+                    onClick={() => { setDepartmentFilter(''); setSubDepartmentFilter(''); }}
+                    className="text-[11px] font-semibold text-maroon hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                    Clear Department Filter
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-ink-text-soft uppercase tracking-wider mb-1">
+                    Respondent Department
+                  </label>
+                  <select
+                    aria-label="Filter by respondent department"
+                    className="app-input py-1.5 px-2.5 text-[12.5px] bg-white w-full"
+                    value={departmentFilter}
+                    onChange={e => { setDepartmentFilter(e.target.value); setSubDepartmentFilter(''); }}
+                  >
+                    <option value="">All Departments</option>
+                    {departmentOptions.map(d => (
+                      <option key={d.name} value={d.name}>{d.name} ({d.count})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-ink-text-soft uppercase tracking-wider mb-1">
+                    Sub Department
+                  </label>
+                  <select
+                    aria-label="Filter by respondent sub department"
+                    className="app-input py-1.5 px-2.5 text-[12.5px] bg-white w-full"
+                    value={subDepartmentFilter}
+                    onChange={e => setSubDepartmentFilter(e.target.value)}
+                    disabled={subDepartmentOptions.length === 0}
+                  >
+                    <option value="">{subDepartmentOptions.length ? 'All Sub Departments' : 'No sub departments'}</option>
+                    {subDepartmentOptions.map(sd => (
+                      <option key={sd.name} value={sd.name}>{sd.name} ({sd.count})</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <p className="mt-2 text-[11px] text-ink-text-soft">
+                Shows petitions having at least one respondent from the selected department. Export Excel lists only those respondents.
+              </p>
             </div>
 
             {/* Officer-Wise Filter Block */}

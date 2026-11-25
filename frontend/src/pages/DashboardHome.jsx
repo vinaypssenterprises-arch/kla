@@ -16,8 +16,12 @@ import {
   Clock,
   Send,
   AlertTriangle,
-  RotateCcw
+  RotateCcw,
+  FileSpreadsheet,
+  Loader2
 } from 'lucide-react';
+import { exportPetitionsDepartmentWise } from '../lib/exportExcel';
+import { useToast } from '../components/ui/ToastProvider';
 import StatCards from '../components/dashboard/StatCards';
 import PipelineFunnel from '../components/dashboard/PipelineFunnel';
 import AnalyticsCharts from '../components/dashboard/AnalyticsCharts';
@@ -40,6 +44,8 @@ export default function DashboardHome() {
   const [selectedDistrict, setSelectedDistrict] = useState(isGlobalUser ? 'ALL' : (userDistrict || 'ALL'));
   const [timeframe, setTimeframe] = useState('all');
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [exportingDept, setExportingDept] = useState(false);
+  const { showError, showSuccess } = useToast();
 
   // Clock update
   useEffect(() => {
@@ -83,6 +89,22 @@ export default function DashboardHome() {
   useEffect(() => {
     fetchAnalytics();
   }, [fetchAnalytics]);
+
+  const handleDepartmentExport = async () => {
+    setExportingDept(true);
+    try {
+      const { petitions } = await exportPetitionsDepartmentWise({
+        district: selectedDistrict && selectedDistrict !== 'ALL' ? selectedDistrict : '',
+        timeframe
+      });
+      showSuccess(`Department-wise Excel downloaded (${petitions} petitions).`);
+    } catch (err) {
+      console.error('Department-wise export failed:', err);
+      showError('Failed to export department-wise Excel.');
+    } finally {
+      setExportingDept(false);
+    }
+  };
 
   const handlePrint = () => {
     window.print();
@@ -185,6 +207,18 @@ export default function DashboardHome() {
             >
               <RotateCw className={`w-3.5 h-3.5 text-brass ${refreshing ? 'animate-spin' : ''}`} />
               <span>{refreshing ? 'Syncing...' : 'Refresh'}</span>
+            </button>
+
+            <button
+              onClick={handleDepartmentExport}
+              disabled={exportingDept}
+              title="Download all petitions grouped department-wise (follows the district & timeframe filters)"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1F7A45] border border-[#1F7A45] text-white hover:bg-[#186438] transition-all shadow-xs disabled:opacity-60"
+            >
+              {exportingDept
+                ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                : <FileSpreadsheet className="w-3.5 h-3.5" />}
+              <span>{exportingDept ? 'Preparing...' : 'Department-wise Excel'}</span>
             </button>
 
             <button

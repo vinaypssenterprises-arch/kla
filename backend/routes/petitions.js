@@ -29,7 +29,8 @@ const invalidateCaches = async () => {
   try {
     await Promise.all([
       redisClient.delPattern('petitions:'),
-      redisClient.delPattern('analytics:')
+      redisClient.delPattern('analytics:'),
+      redisClient.del('meta:departments')
     ]);
   } catch (e) {
     // ignore
@@ -55,6 +56,8 @@ router.get('/', async (req, res) => {
     const dateField = req.query.dateField || 'createdAt';
     const officerFilter = (req.query.officer || '').trim();
     const officerRole = (req.query.officerRole || 'all').trim();
+    const departmentFilter = (req.query.department || '').trim();
+    const subDepartmentFilter = (req.query.subDepartment || '').trim();
 
     const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
     const userDistrictName = req.user.districtName;
@@ -120,6 +123,18 @@ router.get('/', async (req, res) => {
       }
     }
 
+    // Respondent department / sub-department (both must match on the same respondent)
+    if (departmentFilter || subDepartmentFilter) {
+      andConditions.push({
+        respondents: {
+          some: {
+            ...(departmentFilter ? { department: { equals: departmentFilter, mode: 'insensitive' } } : {}),
+            ...(subDepartmentFilter ? { subDepartment: { equals: subDepartmentFilter, mode: 'insensitive' } } : {})
+          }
+        }
+      });
+    }
+
     if (search) {
       andConditions.push({
         OR: [
@@ -149,7 +164,7 @@ router.get('/', async (req, res) => {
     // Try cache only for global user with no filters
     const isUnfiltered = isGlobalUser && !search && !districtFilter && !statusFilter &&
       !proposalStatusFilter && !permissionStatusFilter && !typeFilter && !dateFrom && !dateTo &&
-      !officerFilter && sortBy === 'createdAt' && sortOrder === 'desc' && page === 1 && !isAll;
+      !officerFilter && !departmentFilter && !subDepartmentFilter && sortBy === 'createdAt' && sortOrder === 'desc' && page === 1 && !isAll;
 
     const cacheKey = `petitions:${isGlobalUser ? 'all' : effectiveDistrict}:p${page}:ps${pageSize}`;
     if (isUnfiltered) {
@@ -218,6 +233,42 @@ router.get('/', async (req, res) => {
 });
 
 // Distinct officers for filter autocomplete & select (cached for 2 minutes)
+// Distinct respondent departments with their sub-departments (for the register filters)
+router.get('/meta/departments', async (req, res) => {
+  try {
+    const cached = await redisClient.get('meta:departments');
+    if (cached) return res.json(JSON.parse(cached));
+    const rows = await prisma.respondent.groupBy({
+      by: ['department', 'subDepartment'],
+      where: { department: { not: '' } },
+      _count: { _all: true }
+    });
+    const map = new Map();
+    rows.forEach((r) => {
+      const name = (r.department || '').trim();
+      if (!name) return;
+      const key = name.toLowerCase();
+      if (!map.has(key)) map.set(key, { name, count: 0, subs: new Map() });
+      const d = map.get(key);
+      d.count += r._count._all;
+      const sub = (r.subDepartment || '').trim();
+      if (sub) d.subs.set(sub.toLowerCase(), { name: sub, count: (d.subs.get(sub.toLowerCase())?.count || 0) + r._count._all });
+    });
+    const result = [...map.values()]
+      .map((d) => ({
+        name: d.name,
+        count: d.count,
+        subDepartments: [...d.subs.values()].sort((a, b) => a.name.localeCompare(b.name))
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    await redisClient.setEx('meta:departments', 300, JSON.stringify(result));
+    res.json(result);
+  } catch (error) {
+    console.error('Departments meta error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 router.get('/meta/officers', async (req, res) => {
   try {
     const cached = await redisClient.get('meta:officers');

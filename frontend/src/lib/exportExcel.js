@@ -218,6 +218,8 @@ const pxFilterText = (f) => {
     parts.push(`${dateLabels[f.dateField] || 'Registered On'}: ${f.dateFrom || '…'} to ${f.dateTo || '…'}`);
   }
   if (f.officer) parts.push(`Officer (${f.officerRole || 'all'}): ${f.officer}`);
+  if (f.department) parts.push(`Department: ${f.department}`);
+  if (f.subDepartment) parts.push(`Sub Department: ${f.subDepartment}`);
   return parts.length ? `Filters: ${parts.join('  |  ')}` : 'All petitions (no filters applied)';
 };
 
@@ -735,9 +737,13 @@ export async function exportPetitionsToExcel({
   dateTo = '',
   dateField = '',
   officer = '',
-  officerRole = ''
+  officerRole = '',
+  department = '',
+  subDepartment = ''
 } = {}) {
   const params = new URLSearchParams({ all: 'true' });
+  if (department) params.set('department', department);
+  if (subDepartment) params.set('subDepartment', subDepartment);
   if (search) params.set('search', search);
   if (district) params.set('district', district);
   if (status) params.set('status', status);
@@ -755,18 +761,342 @@ export async function exportPetitionsToExcel({
   const res = await apiFetch(`/petitions?${params.toString()}`);
   if (!res.ok) throw new Error('Failed to fetch petitions');
   const resData = await res.json();
-  const petitions = Array.isArray(resData) ? resData : (resData.data || []);
+  let petitions = Array.isArray(resData) ? resData : (resData.data || []);
+
+  // Department filter: keep only that department's respondents in the report
+  if (department || subDepartment) {
+    const norm = (v) => pxTxt(v).replace(/s+/g, ' ').toLowerCase();
+    const dep = norm(department);
+    const sub = norm(subDepartment);
+    petitions = petitions
+      .map((p) => ({
+        ...p,
+        respondents: (p.respondents || []).filter((r) =>
+          (!dep || norm(r.department) === dep) && (!sub || norm(r.subDepartment) === sub))
+      }))
+      .filter((p) => p.respondents.length > 0);
+  }
 
   const workbook = buildPetitionWorkbook(
     ExcelJS,
     petitions,
-    { search, district, status, proposalStatus, permissionStatus, type, dateFrom, dateTo, dateField, officer, officerRole },
+    { search, district, status, proposalStatus, permissionStatus, type, dateFrom, dateTo, dateField, officer, officerRole, department, subDepartment },
     localStorage.getItem('fullName') || ''
   );
 
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-  saveAs(blob, `17-A_Proposals_Status_Register_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  const deptTag = [department, subDepartment].filter(Boolean).map((v) => v.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40)).join('_');
+  saveAs(blob, `17-A_Proposals_Status_Register${deptTag ? `_${deptTag}` : ''}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+/* ===========================================================================
+ *  Department-wise petition export
+ *
+ *   1. Department Summary  – one row per respondent department with counts; each name links
+ *                            to that department's sheet.
+ *   2. One sheet per department – the full petition register, showing only the respondents
+ *                            who belong to that department.
+ *   3. All Respondents (Filterable) – every respondent row, sorted by department.
+ *
+ *  Department is a respondent-level field, so a petition with respondents from two departments
+ *  appears under both (department petition counts can add up to more than the total).
+ * ======================================================================== */
+const DEPT_UNSPECIFIED = 'Department Not Specified';
+
+const deptName = (v) => pxTxt(v).replace(/\s+/g, ' ') || DEPT_UNSPECIFIED;
+
+function groupPetitionsByDepartment(petitions) {
+  const groups = new Map(); // lower-case key -> { name, petitions: [] }
+  petitions.forEach((p) => {
+    const respondents = p.respondents || [];
+    const buckets = new Map();
+    if (respondents.length === 0) buckets.set(DEPT_UNSPECIFIED.toLowerCase(), { name: DEPT_UNSPECIFIED, list: [] });
+    respondents.forEach((r) => {
+      const name = deptName(r.department);
+      const key = name.toLowerCase();
+      if (!buckets.has(key)) buckets.set(key, { name, list: [] });
+      buckets.get(key).list.push(r);
+    });
+    buckets.forEach(({ name, list }, key) => {
+      if (!groups.has(key)) groups.set(key, { name, petitions: [] });
+      groups.get(key).petitions.push({ ...p, respondents: list });
+    });
+  });
+
+  return [...groups.values()]
+    .map((g) => {
+      const respondents = g.petitions.flatMap((p) => p.respondents);
+      const perm = (word) => respondents.filter((r) => pxLower(r.permissionStatus).includes(word)).length;
+      return {
+        ...g,
+        stats: {
+          petitions: g.petitions.length,
+          respondents: respondents.length,
+          accepted: g.petitions.filter((p) => pxLower(p.proposalStatus).includes('accept')).length,
+          sentToCa: respondents.filter((r) => r.permissionSentDate).length,
+          obtained: perm('obtain'),
+          pending: perm('pend'),
+          rejected: perm('reject'),
+          fir: g.petitions.filter((p) => pxLower(p.peStatus).includes('fir')).length,
+          closed: g.petitions.filter((p) => pxLower(p.peStatus).includes('close')).length
+        }
+      };
+    })
+    .sort((a, b) => {
+      // "Not specified" always last; otherwise busiest department first
+      if (a.name === DEPT_UNSPECIFIED) return 1;
+      if (b.name === DEPT_UNSPECIFIED) return -1;
+      return b.stats.respondents - a.stats.respondents || a.name.localeCompare(b.name);
+    });
+}
+
+// Excel sheet names: max 31 chars, no \ / ? * [ ] :, unique (case-insensitive)
+function deptSheetName(name, index, used) {
+  const clean = name.replace(/[\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').replace(/^'+|'+$/g, '').trim();
+  let base = `${String(index + 1).padStart(2, '0')} ${clean}`.slice(0, 31).trim();
+  let candidate = base;
+  let n = 2;
+  while (used.has(candidate.toLowerCase())) {
+    const suffix = ` (${n})`;
+    candidate = base.slice(0, 31 - suffix.length).trim() + suffix;
+    n += 1;
+  }
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
+const DEPT_SUMMARY_COLUMNS = [
+  { header: 'Sl No', width: 7, key: null },
+  { header: 'Department', width: 56, key: null },
+  { header: 'Petitions', width: 12, key: 'petitions' },
+  { header: 'Respondents', width: 13, key: 'respondents' },
+  { header: 'Proposals Accepted', width: 13, key: 'accepted' },
+  { header: 'Sent to CA', width: 12, key: 'sentToCa' },
+  { header: 'Permission Obtained', width: 13, key: 'obtained', tone: 'success' },
+  { header: 'Permission Pending', width: 13, key: 'pending', tone: 'warning' },
+  { header: 'Permission Rejected', width: 13, key: 'rejected', tone: 'danger' },
+  { header: 'FIR Registered', width: 12, key: 'fir' },
+  { header: 'PE Closed', width: 12, key: 'closed' }
+];
+
+function deptBuildSummarySheet(workbook, groups, totals, info) {
+  const cols = DEPT_SUMMARY_COLUMNS;
+  const last = cols.length;
+  const ws = workbook.addWorksheet('Department Summary', {
+    properties: { tabColor: { argb: PX.navy } },
+    views: [{ state: 'frozen', ySplit: 4, topLeftCell: 'A5', activeCell: 'A5', showGridLines: false }],
+    pageSetup: pxPageSetup(9, 'landscape', { printTitlesRow: '4:4' }),
+    headerFooter: PX_FOOTER
+  });
+  cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.width; });
+
+  pxBanner(ws, 1, last, '17-A PETITIONS — DEPARTMENT-WISE REPORT', { size: 16, height: 32, solid: PX.navy, color: PX.white });
+  pxBanner(ws, 2, last, info.subtitle, { size: 10, height: 40, solid: 'FFE8EEF7', color: PX.navy, bold: false, wrap: true });
+  pxBanner(ws, 3, last,
+    `${totals.petitions} petitions  •  ${totals.respondents} respondents  •  ${groups.length} departments   —   Click a department name to open its sheet.`,
+    { size: 10, height: 22, solid: PX.white, color: PX.soft, bold: false, italic: true });
+
+  cols.forEach((c, i) => {
+    const cell = ws.getCell(4, i + 1);
+    cell.value = c.header;
+    cell.font = { name: PX.font, size: 10, bold: true, color: { argb: PX.white } };
+    cell.fill = pxFill(PX.navy);
+    cell.alignment = { vertical: 'middle', horizontal: i === 1 ? 'left' : 'center', wrapText: true, ...(i === 1 ? { indent: 1 } : {}) };
+    cell.border = { left: pxEdge('thin', PX.white), right: pxEdge('thin', PX.white) };
+  });
+  ws.getRow(4).height = 34;
+
+  const style = (cell, { align = 'center', bold = false, fill = PX.white, fg = PX.ink, underline = false } = {}) => {
+    cell.font = { name: PX.font, size: 10, bold, underline, color: { argb: fg } };
+    cell.fill = pxFill(fill);
+    cell.alignment = { vertical: 'middle', horizontal: align, wrapText: true, ...(align === 'left' ? { indent: 1 } : {}) };
+    cell.border = { left: pxEdge('thin', PX.grid), right: pxEdge('thin', PX.grid), top: pxEdge('hair', PX.grid), bottom: pxEdge('hair', PX.grid) };
+  };
+
+  let r = 5;
+  groups.forEach((g, i) => {
+    const fill = i % 2 === 1 ? PX.zebra : PX.white;
+    style(ws.getCell(r, 1), { fill }); ws.getCell(r, 1).value = i + 1;
+    const nameCell = ws.getCell(r, 2);
+    nameCell.value = { text: g.name, hyperlink: `#'${g.sheetName}'!A1` };
+    style(nameCell, { align: 'left', bold: true, fill, fg: PX.navy, underline: true });
+    cols.slice(2).forEach((c, k) => {
+      const cell = ws.getCell(r, 3 + k);
+      const v = g.stats[c.key];
+      const tone = c.tone && v > 0 ? PX_TONES[c.tone] : null;
+      cell.value = v;
+      cell.numFmt = '#,##0';
+      style(cell, { fill: tone ? tone.bg : fill, fg: tone ? tone.fg : (v ? PX.ink : PX.muted), bold: c.key === 'respondents' });
+    });
+    ws.getRow(r).height = Math.max(20, pxLines(g.name, cols[1].width) * PX_LINE + 7);
+    r += 1;
+  });
+
+  if (groups.length > 0) {
+    const end = r - 1;
+    style(ws.getCell(r, 1), { bold: true, fill: 'FFD9E5F3' });
+    style(ws.getCell(r, 2), { align: 'left', bold: true, fill: 'FFD9E5F3' });
+    ws.getCell(r, 2).value = 'Total (all departments)';
+    cols.slice(2).forEach((c, k) => {
+      const col = 3 + k;
+      const letter = String.fromCharCode(64 + col);
+      const cell = ws.getCell(r, col);
+      cell.value = { formula: `SUM(${letter}5:${letter}${end})`, result: groups.reduce((n, g) => n + g.stats[c.key], 0) };
+      cell.numFmt = '#,##0';
+      style(cell, { bold: true, fill: 'FFD9E5F3' });
+    });
+    ws.getRow(r).height = 22;
+    r += 2;
+    ws.mergeCells(r, 1, r, last);
+    const note = ws.getCell(r, 1);
+    note.value = 'Note: Department is recorded per respondent. A petition with respondents from more than one department is counted under each of those departments, so the Petitions column can add up to more than the total number of petitions.';
+    note.font = { name: PX.font, size: 9, italic: true, color: { argb: PX.soft } };
+    note.alignment = { vertical: 'top', horizontal: 'left', wrapText: true, indent: 1 };
+    ws.getRow(r).height = 30;
+  } else {
+    ws.mergeCells(5, 1, 5, last);
+    const cell = ws.getCell(5, 1);
+    cell.value = 'No petition records match the selected filters.';
+    cell.font = { name: PX.font, size: 12, italic: true, color: { argb: PX.soft } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    ws.getRow(5).height = 40;
+  }
+  return ws;
+}
+
+function deptBuildDepartmentSheet(workbook, g, info) {
+  const lastCol = PX_COLUMNS.length;
+  const ws = workbook.addWorksheet(g.sheetName, {
+    properties: { tabColor: { argb: 'FF2E6F8E' } },
+    views: [{ state: 'frozen', xSplit: 3, ySplit: 4, topLeftCell: 'D5', activeCell: 'A1' }],
+    pageSetup: pxPageSetup(8, 'landscape', { printTitlesRow: '3:4' }),
+    headerFooter: PX_FOOTER
+  });
+  pxApplyWidths(ws, PX_COLUMNS);
+
+  pxBanner(ws, 1, lastCol, g.name.toUpperCase(), { size: 16, height: 32, solid: PX.navy, color: PX.white });
+  const s = g.stats;
+  pxBanner(ws, 2, lastCol,
+    `${s.petitions} petition${s.petitions === 1 ? '' : 's'}  •  ${s.respondents} respondent${s.respondents === 1 ? '' : 's'}  •  ` +
+    `Permission: ${s.obtained} obtained, ${s.pending} pending, ${s.rejected} rejected  •  ${info.filterText}  •  Generated ${info.stamp}`,
+    { size: 10, height: 24, solid: 'FFE8EEF7', color: PX.navy, bold: false, wrap: true });
+  // Back-link to the summary in the top-left banner cell's neighbour would be hidden by the merge,
+  // so put it in the banner itself.
+  ws.getCell(1, 1).value = { text: `${g.name.toUpperCase()}      ‹ Back to Department Summary`, hyperlink: "#'Department Summary'!A1" };
+  pxSectionBand(ws, 3);
+  pxColumnHeaders(ws, 4);
+
+  let row = 5;
+  g.petitions.forEach((p, i) => { row = pxWritePetition(ws, row, p, i, { merge: true, blankDash: true }); });
+  return ws;
+}
+
+function deptBuildFlatSheet(workbook, groups) {
+  const cols = [{ header: 'Department (Group)', width: 34 }, ...PX_COLUMNS];
+  const ws = workbook.addWorksheet('All Respondents (Filterable)', {
+    properties: { tabColor: { argb: 'FF3B7D4F' } },
+    views: [{ state: 'frozen', xSplit: 1, ySplit: 1, topLeftCell: 'B2', activeCell: 'A2' }],
+    pageSetup: pxPageSetup(8, 'landscape', { printTitlesRow: '1:1' }),
+    headerFooter: PX_FOOTER
+  });
+  cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.width; });
+  cols.forEach((c, i) => {
+    const cell = ws.getCell(1, i + 1);
+    cell.value = c.header;
+    cell.font = { name: PX.font, size: 10, bold: true, color: { argb: i === 0 ? PX.white : PX.ink } };
+    cell.fill = pxFill(i === 0 ? PX.navy : PX_SECTIONS[c.section].tint);
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    cell.border = { left: pxEdge('thin', PX.grid), right: pxEdge('thin', PX.grid), bottom: pxEdge('medium', PX.edge) };
+  });
+  ws.getRow(1).height = 36;
+
+  let row = 2;
+  let sl = 0;
+  groups.forEach((g) => {
+    g.petitions.forEach((p) => {
+      const respondents = p.respondents.length ? p.respondents : [null];
+      sl += 1;
+      respondents.forEach((r, j) => {
+        const ctx = { index: sl, respIndex: j, blankDash: false };
+        const values = [g.name, ...PX_COLUMNS.map((c) => c.get(p, r, ctx))];
+        values.forEach((v, i) => {
+          const cell = ws.getCell(row, i + 1);
+          const empty = v === null || v === undefined || v === '';
+          cell.value = empty ? null : v;
+          if (i > 0 && cols[i].kind === 'date' && !empty) cell.numFmt = 'dd-mmm-yyyy';
+          cell.font = { name: PX.font, size: 10, bold: i === 0 };
+          cell.alignment = { vertical: 'top', horizontal: cols[i].align || 'left', wrapText: true };
+          cell.border = { left: pxEdge('thin', PX.grid), right: pxEdge('thin', PX.grid), bottom: pxEdge('hair', PX.grid) };
+        });
+        row += 1;
+      });
+    });
+  });
+  if (row > 2) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
+  return ws;
+}
+
+export function buildDepartmentWiseWorkbook(ExcelJSLib, petitions, filters = {}, generatedBy = '') {
+  const now = new Date();
+  const stamp = `${now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, ${now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
+  const filterText = pxFilterText(filters);
+  const groups = groupPetitionsByDepartment(petitions);
+  const used = new Set(['department summary', 'all respondents (filterable)']);
+  groups.forEach((g, i) => { g.sheetName = deptSheetName(g.name, i, used); });
+
+  const totals = {
+    petitions: petitions.length,
+    respondents: petitions.reduce((n, p) => n + (p.respondents || []).length, 0)
+  };
+  const info = {
+    stamp,
+    filterText,
+    subtitle: `Department-wise petition report   •   ${filterText}   •   Generated ${stamp}${generatedBy ? ` by ${generatedBy}` : ''}`
+  };
+
+  const workbook = new ExcelJSLib.Workbook();
+  workbook.creator = generatedBy || '17-A Proposals & Status Register';
+  workbook.lastModifiedBy = workbook.creator;
+  workbook.created = now;
+  workbook.modified = now;
+  workbook.title = '17-A Petitions — Department-wise Report';
+
+  deptBuildSummarySheet(workbook, groups, totals, info);
+  groups.forEach((g) => deptBuildDepartmentSheet(workbook, g, info));
+  if (groups.length) deptBuildFlatSheet(workbook, groups);
+  workbook.views = [{ activeTab: 0 }];
+  return workbook;
+}
+
+/** Department-wise Excel for the petitions dashboard. `district` = name or ''; `timeframe` = all|30d|90d|1y */
+export async function exportPetitionsDepartmentWise({ district = '', timeframe = 'all' } = {}) {
+  const params = new URLSearchParams({ all: 'true' });
+  if (district) params.set('district', district);
+  let dateFrom = '';
+  const days = { '30d': 30, '90d': 90, '1y': 365 }[timeframe];
+  if (days) {
+    dateFrom = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    params.set('dateFrom', dateFrom);
+    params.set('dateField', 'createdAt');
+  }
+
+  const res = await apiFetch(`/petitions?${params.toString()}`);
+  if (!res.ok) throw new Error('Failed to fetch petitions');
+  const resData = await res.json();
+  const petitions = Array.isArray(resData) ? resData : (resData.data || []);
+
+  const workbook = buildDepartmentWiseWorkbook(
+    ExcelJS,
+    petitions,
+    { district, dateFrom, dateField: 'createdAt' },
+    localStorage.getItem('fullName') || ''
+  );
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const scope = district ? `_${district.replace(/[^A-Za-z0-9]+/g, '_')}` : '';
+  saveAs(blob, `17-A_Petitions_Department_Wise${scope}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  return { petitions: petitions.length };
 }
 
 export async function exportOfficersToExcel({ search = '', districtId = '', designation = '', rank = '', postStatus = '' } = {}) {
@@ -850,7 +1180,7 @@ export async function exportOfficersToExcel({ search = '', districtId = '', desi
     { header: 'Designation', key: 'designation', width: 25 },
     { header: 'Govt (CUG) Mobile', key: 'mobile', width: 22 },
     { header: 'KGID Number', key: 'kgidNumber', width: 16 },
-    { header: 'Date of Joined to Dept', key: 'dateOfJoiningDept', width: 22 },
+    { header: 'Date of Joined to Dept (Appointment to Service)', key: 'dateOfJoiningDept', width: 26 },
     { header: 'Training District', key: 'trainingPlace', width: 22 },
     { header: 'Training Period', key: 'trainingPeriod', width: 24 },
     { header: 'Native District', key: 'nativePlace', width: 18 },
@@ -1643,7 +1973,7 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       { header: 'Info Given to IO by Counsel', key: 'hcCounselInformedDate', width: 16 },
       { header: 'Petitioner Name', key: 'hcPetitionerName', width: 20, align: 'left' },
       { header: 'Respondents', key: 'hcRespondents', width: 16 },
-      { header: 'Date of Parawise Remarks by IO', key: 'hcParawiseRemarksDate', width: 16 },
+      { header: 'Date of Parawise Remarks Submitted by IO', key: 'hcParawiseRemarksDate', width: 16 },
       { header: 'Next Hearing Date', key: 'hcNextHearingDate', width: 14 },
       { header: 'Orders of the Court (HC)', key: 'hcCourtOrders', width: 16, bold: true },
       { header: 'Name of the Counsel (HC)', key: 'hcCounselName', width: 20, align: 'left' },
