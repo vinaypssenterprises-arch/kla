@@ -44,15 +44,31 @@ export const formatCrimeNo = ({ districtCode, number, year }) => {
   return `KLA/${districtCode || '___'}/${numPadded || '___'}/${year || '____'}`;
 };
 
+export const hasCaseStay = (c) => {
+  if (!c) return false;
+  if (c.isCaseStay === 'No') return false;
+  if (c.isCaseStay === 'Yes') return true;
+  return Boolean(
+    c.hcBench || c.hcPetitionNo || c.wpCrlpNo ||
+    c.hcStayDate || c.stayDate || c.hcStayType || c.stayType ||
+    c.hcCourtOrders || c.hcCaseStatus
+  );
+};
+
 // Status of the stay in the High Court. Amber / blue / red was validated for colour-blind
 // separation (a red-green pair failed), and every use also carries the text label.
 export const STATUS_META = {
   Pending: { label: 'Stay in Force', stamp: 'stamp-warning', color: '#C98A10' },
   Vacated: { label: 'Vacated', stamp: 'stamp-info', color: '#1D6FA8' },
-  Quash: { label: 'Quashed', stamp: 'stamp-danger', color: '#B3261E' }
+  Quash: { label: 'Quashed', stamp: 'stamp-danger', color: '#B3261E' },
+  Quashed: { label: 'Quashed', stamp: 'stamp-danger', color: '#B3261E' }
 };
 
-export const statusOf = (value) => (CASE_STATUSES.includes(value) ? value : PENDING);
+export const statusOf = (value, caseObj = null) => {
+  if (caseObj && !hasCaseStay(caseObj)) return null;
+  if (value === 'Quashed') return 'Quash';
+  return CASE_STATUSES.includes(value) ? value : PENDING;
+};
 
 // One-hue ramp for stay aging (light → dark = older stay); "not recorded" stays neutral
 export const AGING_COLORS = {

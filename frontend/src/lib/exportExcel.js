@@ -1,4 +1,5 @@
 import { apiFetch } from '../lib/api';
+import { hasCaseStay } from '../lib/courtCases';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 
@@ -1961,6 +1962,7 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       { header: 'Stage of the Case', key: 'caseStage', width: 18, bold: true },
       { header: 'CC No', key: 'ccNo', width: 12 },
       { header: 'IO / Holding IO', key: 'ioName', width: 20, align: 'left' },
+      { header: 'Is Stay?', key: 'isCaseStay', width: 10 },
 
       // High Court
       { header: 'High Court Bench', key: 'hcBench', width: 15 },
@@ -2010,21 +2012,22 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       caseStage: c.caseStage || '',
       ccNo: c.ccNo || '',
       ioName: c.ioName || '',
+      isCaseStay: c.isCaseStay || (hasCaseStay(c) ? 'Yes' : 'No'),
 
       // High Court
-      hcBench: c.hcBench || '',
-      hcCourtHall: c.hcCourtHall || '',
-      hcPetitionType: c.hcPetitionType || '',
-      hcPetitionNo: c.hcPetitionNo || c.wpCrlpNo || '',
-      hcPetitionDate: fmt(c.hcPetitionDate),
-      hcStayDate: fmt(c.hcStayDate || c.stayDate),
-      hcStayType: c.hcStayType || c.stayType || '',
-      hcCounselInformedDate: fmt(c.hcCounselInformedDate || c.sppInformedDate),
-      hcPetitionerName: c.hcPetitionerName || '',
-      hcRespondents: c.hcRespondents || '',
-      hcParawiseRemarksDate: fmt(c.hcParawiseRemarksDate),
-      hcNextHearingDate: fmt(c.hcNextHearingDate),
-      hcCourtOrders: c.hcCourtOrders || c.hcCaseStatus || 'Pending',
+      hcBench: hasCaseStay(c) ? (c.hcBench || '') : '',
+      hcCourtHall: hasCaseStay(c) ? (c.hcCourtHall || '') : '',
+      hcPetitionType: hasCaseStay(c) ? (c.hcPetitionType || '') : '',
+      hcPetitionNo: hasCaseStay(c) ? (c.hcPetitionNo || c.wpCrlpNo || '') : '',
+      hcPetitionDate: hasCaseStay(c) ? fmt(c.hcPetitionDate) : '',
+      hcStayDate: hasCaseStay(c) ? fmt(c.hcStayDate || c.stayDate) : '',
+      hcStayType: hasCaseStay(c) ? (c.hcStayType || c.stayType || '') : '',
+      hcCounselInformedDate: hasCaseStay(c) ? fmt(c.hcCounselInformedDate || c.sppInformedDate) : '',
+      hcPetitionerName: hasCaseStay(c) ? (c.hcPetitionerName || '') : '',
+      hcRespondents: hasCaseStay(c) ? (c.hcRespondents || '') : '',
+      hcParawiseRemarksDate: hasCaseStay(c) ? fmt(c.hcParawiseRemarksDate) : '',
+      hcNextHearingDate: hasCaseStay(c) ? fmt(c.hcNextHearingDate) : '',
+      hcCourtOrders: hasCaseStay(c) ? (c.hcCourtOrders || c.hcCaseStatus || 'Stay in Force') : '',
       hcCounselName: c.hcCounselName || '',
       hcClcIntimationDate: fmt(c.hcClcIntimationDate),
       hcClcOpinion: c.hcClcOpinion || '',

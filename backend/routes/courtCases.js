@@ -8,8 +8,39 @@ const { requireModule } = require('../modulePermissions');
 // The three benches of the Hon'ble High Court of Karnataka
 const HC_BENCHES = ['Bengaluru', 'Kalaburagi', 'Dharwad'];
 // Outcome of the stay; null means the matter is still pending (stay in force)
-const CASE_STATUSES = ['Vacated', 'Quash'];
+const CASE_STATUSES = ['Vacated', 'Quash', 'Quashed'];
 const PENDING = 'Pending';
+
+const STAY_CASE_FILTER = {
+  OR: [
+    { isCaseStay: 'Yes' },
+    {
+      isCaseStay: null,
+      OR: [
+        { hcBench: { not: null } },
+        { hcPetitionNo: { not: null } },
+        { wpCrlpNo: { not: null } },
+        { hcStayDate: { not: null } },
+        { stayDate: { not: null } },
+        { hcStayType: { not: null } },
+        { stayType: { not: null } },
+        { hcCourtOrders: { not: null } },
+        { hcCaseStatus: { not: null } }
+      ]
+    }
+  ]
+};
+
+const hasStayDetails = (c) => Boolean(
+  c.hcBench || c.hcPetitionNo || c.wpCrlpNo || c.hcStayDate || c.stayDate ||
+  c.hcStayType || c.stayType || c.hcCourtOrders || c.hcCaseStatus
+);
+
+const isStayCase = (c) => {
+  if (c.isCaseStay === 'No') return false;
+  if (c.isCaseStay === 'Yes') return true;
+  return hasStayDetails(c);
+};
 
 const DIGITS_REGEX = /^\d+$/;
 // "Number and alphabetic" fields — case numbers and law sections like "Crl.P 1234/2023", "7(a), 13(1)(b)"
@@ -198,20 +229,31 @@ router.get('/', async (req, res) => {
     const stage = req.query.caseStage || undefined;
     const caseType = req.query.caseType || undefined;
 
-    const where = {
-      isActive: true,
-      ...(districtId ? { districtId } : {}),
-      ...(stage ? { caseStage: stage } : {}),
-      ...(caseType ? { caseType } : {}),
-      ...(req.query.act ? { act: req.query.act } : {}),
-      ...(req.query.courtName ? { courtName: req.query.courtName } : {}),
-      ...(req.query.hcBench ? { hcBench: req.query.hcBench } : {}),
-      ...(hcStatus === PENDING ? { OR: [{ hcCourtOrders: null }, { hcCaseStatus: null }] } : hcStatus ? { OR: [{ hcCourtOrders: hcStatus }, { hcCaseStatus: hcStatus }] } : {}),
-      ...(req.query.scStatus === 'filed' ? { OR: [{ scPetitionNo: { not: null } }, { slpNo: { not: null } }] } : req.query.scStatus ? { OR: [{ scCourtOrders: req.query.scStatus }, { scCaseStatus: req.query.scStatus }] } : {}),
-      ...(req.query.sppName === '__none' ? { sppName: null } : req.query.sppName ? { sppName: req.query.sppName } : {}),
-      ...(req.query.stayType ? { OR: [{ hcStayType: req.query.stayType }, { stayType: req.query.stayType }] } : {}),
-      ...(req.query.attention === 'sppNotInformed' ? { hcCaseStatus: null, sppInformedDate: null } : {}),
-      ...(search ? {
+    const andClauses = [];
+    if (hcStatus === PENDING) {
+      andClauses.push(STAY_CASE_FILTER, { hcCourtOrders: null, hcCaseStatus: null });
+    } else if (hcStatus === 'Quash' || hcStatus === 'Quashed') {
+      andClauses.push(STAY_CASE_FILTER, { OR: [{ hcCourtOrders: { in: ['Quash', 'Quashed'] } }, { hcCaseStatus: { in: ['Quash', 'Quashed'] } }] });
+    } else if (hcStatus) {
+      andClauses.push(STAY_CASE_FILTER, { OR: [{ hcCourtOrders: hcStatus }, { hcCaseStatus: hcStatus }] });
+    }
+
+    if (req.query.scStatus === 'filed') {
+      andClauses.push({ OR: [{ scPetitionNo: { not: null } }, { slpNo: { not: null } }] });
+    } else if (req.query.scStatus) {
+      andClauses.push({ OR: [{ scCourtOrders: req.query.scStatus }, { scCaseStatus: req.query.scStatus }] });
+    }
+
+    if (req.query.stayType) {
+      andClauses.push(STAY_CASE_FILTER, { OR: [{ hcStayType: req.query.stayType }, { stayType: req.query.stayType }] });
+    }
+
+    if (req.query.attention === 'sppNotInformed') {
+      andClauses.push(STAY_CASE_FILTER, { hcCourtOrders: null, hcCaseStatus: null, sppInformedDate: null, hcCounselInformedDate: null });
+    }
+
+    if (search) {
+      andClauses.push({
         OR: [
           { crimeNo: { contains: search, mode: 'insensitive' } },
           { complainantName: { contains: search, mode: 'insensitive' } },
@@ -245,7 +287,19 @@ router.get('/', async (req, res) => {
             { subDepartment: { contains: search, mode: 'insensitive' } }
           ] } } }
         ]
-      } : {})
+      });
+    }
+
+    const where = {
+      isActive: true,
+      ...(districtId ? { districtId } : {}),
+      ...(stage ? { caseStage: stage } : {}),
+      ...(caseType ? { caseType } : {}),
+      ...(req.query.act ? { act: req.query.act } : {}),
+      ...(req.query.courtName ? { courtName: req.query.courtName } : {}),
+      ...(req.query.hcBench ? { hcBench: req.query.hcBench } : {}),
+      ...(req.query.sppName === '__none' ? { sppName: null } : req.query.sppName ? { sppName: req.query.sppName } : {}),
+      ...(andClauses.length ? { AND: andClauses } : {})
     };
 
     const sortable = ['createdAt', 'stayDate', 'crimeNo'];
@@ -302,7 +356,13 @@ router.get('/meta/analytics', async (req, res) => {
     const nowMs = Date.now();
     const emptyStatus = () => ({ total: 0, pending: 0, vacated: 0, quash: 0 });
     const emptyAging = () => Object.fromEntries(STAY_AGING_BUCKETS.map(b => [b.key, 0]));
-    const statusKey = (c) => (c.hcCaseStatus === 'Vacated' ? 'vacated' : c.hcCaseStatus === 'Quash' ? 'quash' : 'pending');
+    const statusKey = (c) => {
+      if (!isStayCase(c)) return null;
+      const order = c.hcCourtOrders || c.hcCaseStatus;
+      if (order === 'Vacated') return 'vacated';
+      if (order === 'Quash' || order === 'Quashed') return 'quash';
+      return 'pending';
+    };
 
     const districtMap = new Map();
     const ensureDistrict = (id, name) => {
@@ -336,43 +396,60 @@ router.get('/meta/analytics', async (req, res) => {
     const summarize = (c, extra = {}) => ({
       id: c.id,
       crimeNo: c.crimeNo,
-      wpCrlpNo: c.wpCrlpNo,
+      wpCrlpNo: c.hcPetitionNo || c.wpCrlpNo,
       hcBench: c.hcBench,
       district: c.district?.name || '—',
       sppName: c.sppName,
-      stayDate: c.stayDate,
-      stayType: c.stayType,
+      stayDate: c.hcStayDate || c.stayDate,
+      stayType: c.hcStayType || c.stayType,
       ...extra
     });
 
     cases.forEach(c => {
       const key = statusKey(c);
       const row = ensureDistrict(c.districtId, c.district?.name);
-      row.total++; row[key]++;
-      totals.total++; totals[key]++;
+      row.total++;
+      totals.total++;
+      if (key) {
+        row[key]++;
+        totals[key]++;
+      }
 
-      const bench = benchMap[c.hcBench] || benchUnset;
-      bench.total++; bench[key]++;
+      if (key) {
+        const bench = benchMap[c.hcBench] || benchUnset;
+        bench.total++; bench[key]++;
+      }
 
-      const sppLabel = c.sppName || 'Not assigned';
-      if (!sppMap.has(sppLabel)) sppMap.set(sppLabel, { spp: sppLabel, assigned: !!c.sppName, ...emptyStatus(), notInformed: 0, lagTotal: 0, lagCount: 0 });
-      const spp = sppMap.get(sppLabel);
-      spp.total++; spp[key]++;
+      let spp = null;
+      if (key || c.sppName) {
+        const sppLabel = c.sppName || 'Not assigned';
+        if (!sppMap.has(sppLabel)) sppMap.set(sppLabel, { spp: sppLabel, assigned: !!c.sppName, ...emptyStatus(), notInformed: 0, lagTotal: 0, lagCount: 0 });
+        spp = sppMap.get(sppLabel);
+        spp.total++;
+        if (key) spp[key]++;
+      }
 
-      if (c.stayType) stayTypeCounts[c.stayType] = (stayTypeCounts[c.stayType] || 0) + 1;
+      const stayTypeVal = key ? (c.hcStayType || c.stayType) : null;
+      if (stayTypeVal) stayTypeCounts[stayTypeVal] = (stayTypeCounts[stayTypeVal] || 0) + 1;
 
-      if (c.slpNo) {
+      const slpVal = c.scPetitionNo || c.slpNo;
+      if (slpVal) {
         totals.slpFiled++; row.slp++;
-        if (c.scCaseStatus === 'Vacated') totals.scVacated++;
-        else if (c.scCaseStatus === 'Quash') totals.scQuash++;
+        const scOrder = c.scCourtOrders || c.scCaseStatus;
+        if (scOrder === 'Vacated') totals.scVacated++;
+        else if (scOrder === 'Quash' || scOrder === 'Quashed') totals.scQuash++;
         else totals.scPending++;
       }
 
-      const stayMs = c.stayDate ? new Date(c.stayDate).getTime() : null;
-      if (stayMs !== null && c.sppInformedDate) {
-        const lag = Math.round((new Date(c.sppInformedDate).getTime() - stayMs) / MS_PER_DAY);
+      const stayDateVal = key ? (c.hcStayDate || c.stayDate) : null;
+      const informedDateVal = key ? (c.hcCounselInformedDate || c.sppInformedDate) : null;
+      const stayMs = stayDateVal ? new Date(stayDateVal).getTime() : null;
+      if (stayMs !== null && informedDateVal) {
+        const lag = Math.round((new Date(informedDateVal).getTime() - stayMs) / MS_PER_DAY);
         lagDays.push(lag);
-        spp.lagTotal += lag; spp.lagCount++;
+        if (spp) {
+          spp.lagTotal += lag; spp.lagCount++;
+        }
       }
       if (stayMs !== null) {
         const d = new Date(stayMs);
@@ -385,8 +462,9 @@ router.get('/meta/analytics', async (req, res) => {
         const bucket = days === null ? 'na' : STAY_AGING_BUCKETS.find(b => b.maxDays && days < b.maxDays).key;
         row.aging[bucket]++; agingTotals[bucket]++;
         if (days !== null) watchlist.push(summarize(c, { days }));
-        if (!c.sppInformedDate) {
-          totals.sppNotInformed++; row.sppNotInformed++; spp.notInformed++;
+        if (!informedDateVal) {
+          totals.sppNotInformed++; row.sppNotInformed++;
+          if (spp) spp.notInformed++;
           sppNotInformedList.push(summarize(c, { days }));
         }
       }

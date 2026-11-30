@@ -8,7 +8,7 @@ import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
 import {
-  STATUS_META, statusOf, daysBetween, formatDuration, formatCaseDate
+  STATUS_META, statusOf, hasCaseStay, daysBetween, formatDuration, formatCaseDate
 } from '../lib/courtCases';
 
 const formatDateTime = (d) =>
@@ -67,13 +67,12 @@ export default function CourtCaseDetail() {
   if (!courtCase) return <div className="min-h-[300px] flex items-center justify-center text-ink-text-soft">Court case not found.</div>;
 
   const c = courtCase;
-  const status = statusOf(c.hcCourtOrders || c.hcCaseStatus);
-  const canEdit = localStorage.getItem('role') === 'admin' || c.createdById === localStorage.getItem('userId');
   const stayDate = c.hcStayDate || c.stayDate;
-  const stayDays = status === 'Pending' && stayDate ? daysBetween(stayDate) : null;
+  const isStayCase = hasCaseStay(c);
+  const status = isStayCase ? statusOf(c.hcCourtOrders || c.hcCaseStatus) : null;
+  const canEdit = localStorage.getItem('role') === 'admin' || c.createdById === localStorage.getItem('userId');
+  const stayDays = isStayCase && status === 'Pending' && stayDate ? daysBetween(stayDate) : null;
 
-  const hasHcData = !!(c.hcBench || c.hcPetitionNo || c.wpCrlpNo || stayDate || c.hcStayType || c.stayType);
-  const isStayCase = c.isCaseStay ? c.isCaseStay === 'Yes' : hasHcData;
   const showCourtDetails = c.caseStage === 'PT' || !!(c.courtName || c.sppName || c.ccNo);
   const showHighCourt = isStayCase;
   const hasScData = !!(c.scPetitionType || c.scPetitionNo || c.slpNo || c.scPetitionDate || c.scPetitionerName);
@@ -124,9 +123,11 @@ export default function CourtCaseDetail() {
                 {c.caseStage}
               </span>
             )}
-            <span className={`stamp ${STATUS_META[status].stamp}`}>
-              {c.hcCourtOrders || STATUS_META[status].label}
-            </span>
+            {isStayCase && status && (
+              <span className={`stamp ${STATUS_META[status].stamp}`}>
+                {c.hcCourtOrders || STATUS_META[status].label}
+              </span>
+            )}
           </div>
           <p className="text-[13.5px] text-ink-text-soft mt-1">
             {c.district?.name}

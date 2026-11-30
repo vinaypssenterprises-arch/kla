@@ -6,7 +6,7 @@ import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
 import { exportCourtCasesToExcel } from '../lib/exportExcel';
 import {
-  HC_BENCHES, STATUS_META, PENDING, statusOf, daysBetween, formatDuration, formatCaseDate, fetchCourtCaseAnalytics,
+  HC_BENCHES, STATUS_META, PENDING, statusOf, hasCaseStay, daysBetween, formatDuration, formatCaseDate, fetchCourtCaseAnalytics,
   CASE_TYPES, CASE_STAGES
 } from '../lib/courtCases';
 
@@ -265,9 +265,10 @@ export default function CourtCasesList() {
                 </thead>
                 <tbody>
                   {cases.map((c, idx) => {
-                    const status = statusOf(c.hcCourtOrders || c.hcCaseStatus);
-                    const stayDate = c.hcStayDate || c.stayDate;
-                    const stayDays = status === PENDING && stayDate ? daysBetween(stayDate) : null;
+                    const isStay = hasCaseStay(c);
+                    const status = isStay ? statusOf(c.hcCourtOrders || c.hcCaseStatus) : null;
+                    const stayDate = isStay ? (c.hcStayDate || c.stayDate) : null;
+                    const stayDays = isStay && status === PENDING && stayDate ? daysBetween(stayDate) : null;
                     const canEdit = role === 'admin' || c.createdById === currentUserId;
                     const petitionNo = c.hcPetitionNo || c.wpCrlpNo;
                     const slpNo = c.scPetitionNo || c.slpNo;
@@ -319,22 +320,36 @@ export default function CourtCasesList() {
                           {c.ccNo && <div className="text-[11px] font-mono text-ink-text-soft">CC: {c.ccNo}</div>}
                         </td>
                         <td>
-                          <div className="font-mono text-[12.5px] font-semibold text-ink-text whitespace-nowrap">
-                            {c.hcPetitionType ? `${c.hcPetitionType} ` : ''}{petitionNo || '—'}
-                          </div>
-                          <div className="text-[11px] text-ink-text-soft">{c.hcBench ? `${c.hcBench} Bench` : 'Bench not recorded'}</div>
+                          {isStay || petitionNo || c.hcBench ? (
+                            <>
+                              <div className="font-mono text-[12.5px] font-semibold text-ink-text whitespace-nowrap">
+                                {c.hcPetitionType ? `${c.hcPetitionType} ` : ''}{petitionNo || '—'}
+                              </div>
+                              <div className="text-[11px] text-ink-text-soft">{c.hcBench ? `${c.hcBench} Bench` : 'Bench not recorded'}</div>
+                            </>
+                          ) : (
+                            <span className="text-ink-text-faint">—</span>
+                          )}
                         </td>
                         <td>
-                          <span className={`stamp ${STATUS_META[status].stamp}`}>
-                            {c.hcCourtOrders || STATUS_META[status].label}
-                          </span>
-                          <div className="text-[11px] text-ink-text-soft mt-0.5 whitespace-nowrap">
-                            {formatCaseDate(stayDate)}
-                          </div>
-                          {stayDays !== null && (
-                            <div className={`text-[10.5px] font-bold mt-0.5 ${stayDays >= 365 ? 'text-brick' : 'text-rust'}`}>
-                              {formatDuration(stayDays)}
-                            </div>
+                          {isStay && status ? (
+                            <>
+                              <span className={`stamp ${STATUS_META[status].stamp}`}>
+                                {c.hcCourtOrders || STATUS_META[status].label}
+                              </span>
+                              {stayDate && (
+                                <div className="text-[11px] text-ink-text-soft mt-0.5 whitespace-nowrap">
+                                  {formatCaseDate(stayDate)}
+                                </div>
+                              )}
+                              {stayDays !== null && (
+                                <div className={`text-[10.5px] font-bold mt-0.5 ${stayDays >= 365 ? 'text-brick' : 'text-rust'}`}>
+                                  {formatDuration(stayDays)}
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-ink-text-faint">—</span>
                           )}
                         </td>
                         <td className="text-[12px]">
