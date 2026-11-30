@@ -7,7 +7,7 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
-    allowedHosts: ['lokayukta.duckdns.org'],
+    allowedHosts: ['lokayuktact.in', 'www.lokayuktact.in', 'lokayukta.duckdns.org', 'all'],
     // When the app is opened by LAN IP / hostname, api.js calls same-origin /api.
     // Forward those to the backend so login and other calls work in dev too.
     proxy: {

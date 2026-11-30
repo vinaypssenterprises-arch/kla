@@ -4,15 +4,13 @@ const getBaseUrl = () => {
     if (currentHost === 'localhost' || currentHost === '127.0.0.1') {
       return 'http://localhost:5000/api';
     }
-    if (currentHost !== 'lokayukta.duckdns.org') {
-      return `${window.location.protocol}//${window.location.host}/api`;
-    }
+    return `${window.location.protocol}//${window.location.host}/api`;
   }
   const envUrl = import.meta.env.VITE_API_URL;
   if (envUrl) {
     return envUrl.replace(/\/$/, '');
   }
-  return 'https://lokayukta.duckdns.org/api';
+  return 'https://lokayuktact.in/api';
 };
 
 export const BASE_URL = getBaseUrl();

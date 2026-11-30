@@ -36,6 +36,10 @@ app.use('/api', limiter);
 
 // Core middleware — allow frontend on AWS, local dev, and LAN network IPs
 const allowedOrigins = [
+  'https://lokayuktact.in',
+  'http://lokayuktact.in',
+  'https://www.lokayuktact.in',
+  'http://www.lokayuktact.in',
   'https://lokayukta.duckdns.org',
   'http://lokayukta.duckdns.org',
   'http://13.233.160.230',
