@@ -125,7 +125,7 @@ export default function CourtCaseDetail() {
             )}
             {isStayCase && status && (
               <span className={`stamp ${STATUS_META[status].stamp}`}>
-                {c.hcCourtOrders || STATUS_META[status].label}
+                {c.hcCourtOrders || c.hcCaseStatus || c.hcStayType || c.stayType || STATUS_META[status].label}
               </span>
             )}
           </div>

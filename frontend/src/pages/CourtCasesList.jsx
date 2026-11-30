@@ -266,7 +266,9 @@ export default function CourtCasesList() {
                 <tbody>
                   {cases.map((c, idx) => {
                     const isStay = hasCaseStay(c);
-                    const status = isStay ? statusOf(c.hcCourtOrders || c.hcCaseStatus) : null;
+                    const hcOrder = isStay ? (c.hcCourtOrders || c.hcCaseStatus) : null;
+                    const stayType = isStay ? (c.hcStayType || c.stayType) : null;
+                    const status = isStay ? statusOf(hcOrder) : null;
                     const stayDate = isStay ? (c.hcStayDate || c.stayDate) : null;
                     const stayDays = isStay && status === PENDING && stayDate ? daysBetween(stayDate) : null;
                     const canEdit = role === 'admin' || c.createdById === currentUserId;
@@ -333,21 +335,31 @@ export default function CourtCasesList() {
                         </td>
                         <td>
                           {isStay && status ? (
-                            <>
-                              <span className={`stamp ${STATUS_META[status].stamp}`}>
-                                {c.hcCourtOrders || STATUS_META[status].label}
+                            <div className="space-y-0.5">
+                              <span className={`stamp ${STATUS_META[status].stamp} !whitespace-normal leading-tight text-left`}>
+                                {hcOrder || stayType || STATUS_META[status].label}
                               </span>
+                              {hcOrder && stayType && (
+                                <div className="text-[11.5px] font-semibold text-ink-text mt-1">
+                                  {stayType}
+                                </div>
+                              )}
+                              {!hcOrder && stayType && (
+                                <div className="text-[10.5px] font-semibold text-rust/90 mt-0.5">
+                                  {STATUS_META[status].label}
+                                </div>
+                              )}
                               {stayDate && (
-                                <div className="text-[11px] text-ink-text-soft mt-0.5 whitespace-nowrap">
+                                <div className="text-[11px] text-ink-text-soft whitespace-nowrap">
                                   {formatCaseDate(stayDate)}
                                 </div>
                               )}
                               {stayDays !== null && (
-                                <div className={`text-[10.5px] font-bold mt-0.5 ${stayDays >= 365 ? 'text-brick' : 'text-rust'}`}>
+                                <div className={`text-[10.5px] font-bold ${stayDays >= 365 ? 'text-brick' : 'text-rust'}`}>
                                   {formatDuration(stayDays)}
                                 </div>
                               )}
-                            </>
+                            </div>
                           ) : (
                             <span className="text-ink-text-faint">—</span>
                           )}
