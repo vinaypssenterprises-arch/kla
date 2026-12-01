@@ -262,7 +262,9 @@ model CourtCase {
   ioName                String?        // IO / Holding IO Name
   ioDesignation         String?        // IO / Holding IO Designation / Rank
 
-  // Hon'ble High Court — Stay Details
+  // LEGACY (single-petition era) — the hc*/sc* columns and the aliases below are a frozen
+  // backup. High Court / Supreme Court data now lives in CourtCasePetition (one row per
+  // petition) and is no longer read from or written to these columns.
   hcBench               String?        // Bengaluru, Dharwad, Kalaburagi
   hcCourtHall           String?        // 6 digits
   hcPetitionType        String?        // WP, Crl.Pet, Appeal, Others
@@ -313,6 +315,7 @@ model CourtCase {
   updatedBy             User?          @relation("CourtCaseUpdatedBy", fields: [updatedById], references: [id])
   agos                  CourtCaseAgo[]
   actSections           CourtCaseActSection[]
+  petitions             CourtCasePetition[]
 
   @@index([districtId])
   @@index([hcBench])
@@ -326,15 +329,71 @@ model CourtCase {
 model CourtCaseAgo {
   id            String    @id @default(uuid())
   caseId        String
+  sortOrder     Int       @default(0)
   name          String
   designation   String?
   department    String?
   subDepartment String?
+  // Where this AGO stands: "Under investigation" | "Charge Sheeted" | "Stay"
+  status        String?
+  // The High Court petition this AGO filed — set exactly when status is "Stay".
+  // AGOs who filed together share one petition.
+  petitionId    String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
-  courtCase     CourtCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  courtCase     CourtCase          @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  petition      CourtCasePetition? @relation(fields: [petitionId], references: [id], onDelete: SetNull)
 
   @@index([caseId])
+  @@index([petitionId])
+}
+
+// One High Court petition filed against a court case. The petitioners are the AGOs whose
+// status is "Stay" (CourtCaseAgo.petitionId); AGOs may file together, separately, or not at
+// all, so a case can have several petitions. Supreme Court details follow the petition.
+model CourtCasePetition {
+  id                    String    @id @default(uuid())
+  caseId                String
+  sortOrder             Int       @default(0)
+
+  // Hon'ble High Court
+  hcBench               String?
+  hcCourtHall           String?
+  hcPetitionType        String?   // WP, Crl.Pet, Appeal, Others
+  hcPetitionNo          String?
+  hcPetitionDate        DateTime?
+  hcStayDate            DateTime?
+  hcStayType            String?   // Master
+  hcCounselInformedDate DateTime? // Info given to IO by Counsel
+  hcRespondents         String?
+  hcParawiseRemarksDate DateTime?
+  hcNextHearingDate     DateTime?
+  hcCourtOrders         String?   // null = pending / stay in force, Vacated, Quashed
+  hcCounselName         String?
+  hcClcIntimationDate   DateTime?
+  hcClcOpinion          String?   // Fit, Not Fit
+  hcClcOpinionDate      DateTime?
+  petitionerAppealToSc  String?   // Yes, No
+
+  // Hon'ble Supreme Court (appeal arising from this petition)
+  scPetitionType        String?
+  scPetitionNo          String?
+  scPetitionDate        DateTime?
+  scPetitionerName      String?
+  scRespondents         String?
+  scHearingDate         DateTime?
+  scCourtOrders         String?
+  scCounselName         String?
+
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  courtCase             CourtCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  agos                  CourtCaseAgo[]
+
+  @@index([caseId])
+  @@index([hcBench])
+  @@index([hcCourtOrders])
+  @@index([hcStayDate])
 }
 
 model CourtCaseActSection {

@@ -39,21 +39,36 @@ export const parseCrimeNo = (crimeNo) => {
   return { districtCode: '', number: '', year: defaultYear };
 };
 
+// Case numbers like 1250/2024 or 101887-2023: letters, digits and / - . ( ) only
+export const onlyCaseNo = (v) => v.replace(/[^A-Za-z0-9/\-.() ]/g, '').slice(0, 20);
+
 export const formatCrimeNo = ({ districtCode, number, year }) => {
   const numPadded = number ? String(number).padStart(3, '0') : '';
   return `KLA/${districtCode || '___'}/${numPadded || '___'}/${year || '____'}`;
 };
 
-export const hasCaseStay = (c) => {
-  if (!c) return false;
-  if (c.isCaseStay === 'No') return false;
-  if (c.isCaseStay === 'Yes') return true;
-  return Boolean(
-    c.hcBench || c.hcPetitionNo || c.wpCrlpNo ||
-    c.hcStayDate || c.stayDate || c.hcStayType || c.stayType ||
-    c.hcCourtOrders || c.hcCaseStatus
-  );
-};
+/* ── AGO status and High Court stay details ───────────────────────────────────────────
+ * Every AGO has a status. Only an AGO on "Stay" has stay details: the High Court petition they
+ * filed (ago.petitionId). AGOs who filed together share one petition, so a case can have
+ * several petitions; Supreme Court details belong to the petition they arise from.
+ * Must match backend/routes/courtCases.js. */
+export const AGO_STATUSES = ['Under investigation', 'Charge Sheeted', 'Stay'];
+export const AGO_STAY = 'Stay';
+
+export const PETITION_TEXT_FIELDS = [
+  'hcBench', 'hcCourtHall', 'hcPetitionType', 'hcPetitionNo', 'hcStayType', 'hcRespondents',
+  'hcCourtOrders', 'hcCounselName', 'hcClcOpinion', 'petitionerAppealToSc',
+  'scPetitionType', 'scPetitionNo', 'scPetitionerName', 'scRespondents', 'scCourtOrders', 'scCounselName'
+];
+export const PETITION_DATE_FIELDS = [
+  'hcPetitionDate', 'hcStayDate', 'hcCounselInformedDate', 'hcParawiseRemarksDate', 'hcNextHearingDate',
+  'hcClcIntimationDate', 'hcClcOpinionDate', 'scPetitionDate', 'scHearingDate'
+];
+
+export const blankPetition = (key) => ({
+  key,
+  ...Object.fromEntries([...PETITION_TEXT_FIELDS, ...PETITION_DATE_FIELDS].map(f => [f, '']))
+});
 
 // Status of the stay in the High Court. Amber / blue / red was validated for colour-blind
 // separation (a red-green pair failed), and every use also carries the text label.
@@ -64,11 +79,51 @@ export const STATUS_META = {
   Quashed: { label: 'Quashed', stamp: 'stamp-danger', color: '#B3261E' }
 };
 
-export const statusOf = (value, caseObj = null) => {
-  if (caseObj && !hasCaseStay(caseObj)) return null;
+export const statusOf = (value) => {
   if (value === 'Quashed') return 'Quash';
   return CASE_STATUSES.includes(value) ? value : PENDING;
 };
+
+// 'Pending' (no order yet — stay in force) | 'Vacated' | 'Quash'
+export const petitionStatus = (p) => statusOf(p?.hcCourtOrders);
+
+// "WP 1250/2024" — numbers typed with their own prefix ("Crl.P 1234/2023") are left as they are
+export const petitionLabel = (p) => {
+  if (!p?.hcPetitionNo) return '';
+  return /^[A-Za-z]/.test(p.hcPetitionNo) || !p.hcPetitionType ? p.hcPetitionNo : `${p.hcPetitionType} ${p.hcPetitionNo}`;
+};
+
+export const petitionersOf = (petition, agos = []) => agos.filter(a => a.petitionId === petition.id);
+
+export const petitionerNames = (petition, agos = []) =>
+  petitionersOf(petition, agos).map(a => a.name).filter(Boolean).join(', ');
+
+/* Stay position of one AGO — that of the petition they filed. `status` is 'Pending' (stay in
+ * force) | 'Vacated' | 'Quash', or null when the AGO is not on stay. */
+export const agoStayStatus = (ago, petitions = []) => {
+  const petition = ago.petitionId ? petitions.find(p => p.id === ago.petitionId) : null;
+  return { status: petition ? petitionStatus(petition) : null, petition: petition || null };
+};
+
+/* Stay position of a whole case: per-petition counts, one row per AGO, and how much of the
+ * case a stay in force covers — 'none', 'partial' (some AGOs) or 'full' (all of them). */
+export const caseStaySummary = (c) => {
+  const petitions = c?.petitions || [];
+  const agos = c?.agos || [];
+  const counts = { Pending: 0, Vacated: 0, Quash: 0 };
+  petitions.forEach(p => { counts[petitionStatus(p)]++; });
+  const agoRows = agos.map(ago => ({ ago, ...agoStayStatus(ago, petitions) }));
+  const agoUnderStay = agoRows.filter(r => r.status === PENDING).length;
+  let level = 'none';
+  if (counts.Pending > 0) level = agos.length === 0 || agoUnderStay === agos.length ? 'full' : 'partial';
+  // Headline status: a stay in force outranks a vacated one, which outranks a quashed one
+  const overall = counts.Pending ? PENDING : counts.Vacated ? 'Vacated' : counts.Quash ? 'Quash' : null;
+  return { petitions, counts, agoRows, agoTotal: agos.length, agoUnderStay, level, overall };
+};
+
+// "Stay: 2 of 4 AGOs" — only worth saying when the stay does not cover everyone
+export const stayCoverageLabel = (summary) =>
+  summary.level === 'partial' ? `Stay: ${summary.agoUnderStay} of ${summary.agoTotal} AGOs` : '';
 
 // One-hue ramp for stay aging (light → dark = older stay); "not recorded" stays neutral
 export const AGING_COLORS = {
@@ -102,12 +157,6 @@ export const formatDuration = (days) => {
   const years = Math.floor(days / 365);
   const months = Math.floor((days % 365) / 30);
   return `${years} yr${years === 1 ? '' : 's'}${months ? ` ${months} mo` : ''}`;
-};
-
-// Petition numbers are usually typed with their own prefix ("Crl.P 1234/2023"); only add one to bare numbers
-export const formatWpNo = (value) => {
-  if (!value) return 'WP/Crl.P —';
-  return /^[A-Za-z]/.test(value) ? value : `WP/Crl.P ${value}`;
 };
 
 export const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);

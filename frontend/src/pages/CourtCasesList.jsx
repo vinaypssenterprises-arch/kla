@@ -4,10 +4,10 @@ import { Search, Plus, Eye, Pencil, Download, RotateCcw, MapPin, Landmark, Alert
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
-import { exportCourtCasesToExcel } from '../lib/exportExcel';
+import { exportCourtCasesToExcel } from '../lib/exports';
 import {
-  HC_BENCHES, STATUS_META, PENDING, statusOf, hasCaseStay, daysBetween, formatDuration, formatCaseDate, fetchCourtCaseAnalytics,
-  CASE_TYPES, CASE_STAGES
+  HC_BENCHES, STATUS_META, PENDING, AGO_STATUSES, caseStaySummary, stayCoverageLabel, petitionStatus, petitionLabel,
+  daysBetween, formatDuration, formatCaseDate, fetchCourtCaseAnalytics, CASE_TYPES, CASE_STAGES
 } from '../lib/courtCases';
 
 const PAGE_SIZE = 15;
@@ -90,11 +90,12 @@ export default function CourtCasesList() {
     }
   };
 
+  // Tabs filter the case list, so they count cases that have a petition with that status
   const statusTabs = [
     { value: '', label: 'All Cases', count: counts?.total },
-    { value: PENDING, label: STATUS_META.Pending.label, count: counts?.pending, dot: STATUS_META.Pending.color },
-    { value: 'Vacated', label: STATUS_META.Vacated.label, count: counts?.vacated, dot: STATUS_META.Vacated.color },
-    { value: 'Quash', label: STATUS_META.Quash.label, count: counts?.quash, dot: STATUS_META.Quash.color }
+    { value: PENDING, label: STATUS_META.Pending.label, count: counts?.casesPending, dot: STATUS_META.Pending.color },
+    { value: 'Vacated', label: STATUS_META.Vacated.label, count: counts?.casesVacated, dot: STATUS_META.Vacated.color },
+    { value: 'Quash', label: STATUS_META.Quash.label, count: counts?.casesQuash, dot: STATUS_META.Quash.color }
   ];
   const hasFilters = search || Object.values(filters).some(Boolean);
 
@@ -265,16 +266,23 @@ export default function CourtCasesList() {
                 </thead>
                 <tbody>
                   {cases.map((c, idx) => {
-                    const isStay = hasCaseStay(c);
-                    const hcOrder = isStay ? (c.hcCourtOrders || c.hcCaseStatus) : null;
-                    const stayType = isStay ? (c.hcStayType || c.stayType) : null;
-                    const status = isStay ? statusOf(hcOrder) : null;
-                    const stayDate = isStay ? (c.hcStayDate || c.stayDate) : null;
-                    const stayDays = isStay && status === PENDING && stayDate ? daysBetween(stayDate) : null;
+                    // A case can have several High Court petitions; the row leads with the first
+                    const stay = caseStaySummary(c);
+                    const petitions = stay.petitions;
+                    const first = petitions[0];
+                    const coverage = stayCoverageLabel(stay);
+                    const hcOrder = first?.hcCourtOrders || null;
+                    const stayType = first?.hcStayType || null;
+                    const status = first ? petitionStatus(first) : null;
+                    const stayDate = first?.hcStayDate || null;
+                    const stayDays = status === PENDING && stayDate ? daysBetween(stayDate) : null;
+                    const scPetitions = petitions.filter(p => p.scPetitionNo);
                     const canEdit = role === 'admin' || c.createdById === currentUserId;
-                    const petitionNo = c.hcPetitionNo || c.wpCrlpNo;
-                    const slpNo = c.scPetitionNo || c.slpNo;
                     const agoCount = c.agos?.length || 0;
+                    // "2 Stay · 1 Charge Sheeted · 1 Under investigation"
+                    const agoStatusText = AGO_STATUSES
+                      .map(s => { const n = (c.agos || []).filter(a => a.status === s).length; return n ? `${n} ${s}` : null; })
+                      .filter(Boolean).join(' · ');
 
                     return (
                       <tr key={c.id} onClick={() => navigate(`/court-cases/${c.id}`)}>
@@ -290,6 +298,7 @@ export default function CourtCasesList() {
                               {agoCount} AGO{agoCount === 1 ? '' : 's'} ({c.agos[0]?.name}{agoCount > 1 ? ` +${agoCount - 1}` : ''})
                             </div>
                           )}
+                          {agoStatusText && <div className="text-[10.5px] text-ink-text-soft mt-0.5">{agoStatusText}</div>}
                         </td>
                         <td className="max-w-[210px]">
                           {c.caseType && (
@@ -322,19 +331,27 @@ export default function CourtCasesList() {
                           {c.ccNo && <div className="text-[11px] font-mono text-ink-text-soft">CC: {c.ccNo}</div>}
                         </td>
                         <td>
-                          {isStay || petitionNo || c.hcBench ? (
+                          {first ? (
                             <>
                               <div className="font-mono text-[12.5px] font-semibold text-ink-text whitespace-nowrap">
-                                {c.hcPetitionType ? `${c.hcPetitionType} ` : ''}{petitionNo || '—'}
+                                {petitionLabel(first) || '—'}
                               </div>
-                              <div className="text-[11px] text-ink-text-soft">{c.hcBench ? `${c.hcBench} Bench` : 'Bench not recorded'}</div>
+                              <div className="text-[11px] text-ink-text-soft">{first.hcBench ? `${first.hcBench} Bench` : 'Bench not recorded'}</div>
+                              {petitions.length > 1 && (
+                                <div
+                                  className="text-[11px] font-bold text-[#000E89] mt-0.5 whitespace-nowrap"
+                                  title={petitions.slice(1).map(p => `${petitionLabel(p) || 'No. not entered'}${p.hcBench ? ` · ${p.hcBench} Bench` : ''}`).join('\n')}
+                                >
+                                  +{petitions.length - 1} more petition{petitions.length === 2 ? '' : 's'}
+                                </div>
+                              )}
                             </>
                           ) : (
                             <span className="text-ink-text-faint">—</span>
                           )}
                         </td>
                         <td>
-                          {isStay && status ? (
+                          {petitions.length === 1 ? (
                             <div className="space-y-0.5">
                               <span className={`stamp ${STATUS_META[status].stamp} !whitespace-normal leading-tight text-left`}>
                                 {hcOrder || stayType || STATUS_META[status].label}
@@ -360,15 +377,31 @@ export default function CourtCasesList() {
                                 </div>
                               )}
                             </div>
+                          ) : petitions.length > 1 ? (
+                            <div className="flex flex-col items-start gap-1">
+                              {[PENDING, 'Vacated', 'Quash'].filter(s => stay.counts[s] > 0).map(s => (
+                                <span key={s} className={`stamp ${STATUS_META[s].stamp} whitespace-nowrap`}>
+                                  {stay.counts[s]} {STATUS_META[s].label}
+                                </span>
+                              ))}
+                            </div>
                           ) : (
                             <span className="text-ink-text-faint">—</span>
                           )}
+                          {coverage && (
+                            <div className="text-[10.5px] font-bold text-[#9A6700] mt-1 whitespace-nowrap" title="AGOs not covered by a stay remain under investigation">
+                              {coverage}
+                            </div>
+                          )}
                         </td>
                         <td className="text-[12px]">
-                          {slpNo ? (
+                          {scPetitions.length > 0 ? (
                             <>
-                              <div className="font-mono font-semibold text-ink-text">{slpNo}</div>
-                              <div className="text-[11px] text-ink-text-soft">{c.scCourtOrders || c.scCaseStatus || 'Pending'}</div>
+                              <div className="font-mono font-semibold text-ink-text">{scPetitions[0].scPetitionNo}</div>
+                              <div className="text-[11px] text-ink-text-soft">{scPetitions[0].scCourtOrders || 'Pending'}</div>
+                              {scPetitions.length > 1 && (
+                                <div className="text-[11px] font-bold text-[#000E89]">+{scPetitions.length - 1} more</div>
+                              )}
                             </>
                           ) : <span className="text-ink-text-faint">—</span>}
                         </td>

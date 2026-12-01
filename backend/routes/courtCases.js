@@ -5,48 +5,57 @@ const redisClient = require('../redisClient');
 const { authMiddleware } = require('./auth');
 const { requireModule } = require('../modulePermissions');
 
-// The three benches of the Hon'ble High Court of Karnataka
-const HC_BENCHES = ['Bengaluru', 'Kalaburagi', 'Dharwad'];
-// Outcome of the stay; null means the matter is still pending (stay in force)
-const CASE_STATUSES = ['Vacated', 'Quash', 'Quashed'];
+// Benches of the Hon'ble High Court of Karnataka, spelt as the form saves them
+const HC_BENCHES = ['Bengaluru', 'Dharwad', 'Kalburgi'];
+// Older records may carry another spelling of the same bench
+const BENCH_ALIASES = { Kalburgi: ['Kalburgi', 'Kalaburagi', 'Kalaburgi'] };
+const canonicalBench = (bench) => {
+  if (!bench) return null;
+  const hit = Object.entries(BENCH_ALIASES).find(([, list]) => list.some(b => b.toLowerCase() === bench.toLowerCase()));
+  return hit ? hit[0] : bench;
+};
+const benchFilterValues = (bench) => BENCH_ALIASES[canonicalBench(bench)] || [bench];
+
+// Outcome of a petition (Vacated / Quashed); no order yet means it is pending — stay in force
+const QUASH_VALUES = ['Quash', 'Quashed'];
 const PENDING = 'Pending';
+// Where each AGO stands. Only an AGO on "Stay" has a High Court petition.
+const AGO_STATUSES = ['Under investigation', 'Charge Sheeted', 'Stay'];
+const AGO_STAY = 'Stay';
+// Every AGO (max 50) can be on Stay with a petition of their own
+const MAX_PETITIONS = 50;
 
-const STAY_CASE_FILTER = {
-  OR: [
-    { isCaseStay: 'Yes' },
-    {
-      isCaseStay: null,
-      OR: [
-        { hcBench: { not: null } },
-        { hcPetitionNo: { not: null } },
-        { wpCrlpNo: { not: null } },
-        { hcStayDate: { not: null } },
-        { stayDate: { not: null } },
-        { hcStayType: { not: null } },
-        { stayType: { not: null } },
-        { hcCourtOrders: { not: null } },
-        { hcCaseStatus: { not: null } }
-      ]
-    }
-  ]
+/* The petitioners of a High Court petition are the AGOs whose status is "Stay". AGOs may file
+ * together (one shared petition), separately, or not at all, so a case can have several
+ * petitions, each with its own outcome. */
+const petitionStatus = (p) => {
+  if (p.hcCourtOrders === 'Vacated') return 'vacated';
+  if (QUASH_VALUES.includes(p.hcCourtOrders)) return 'quash';
+  return 'pending';
 };
 
-const hasStayDetails = (c) => Boolean(
-  c.hcBench || c.hcPetitionNo || c.wpCrlpNo || c.hcStayDate || c.stayDate ||
-  c.hcStayType || c.stayType || c.hcCourtOrders || c.hcCaseStatus
-);
-
-const isStayCase = (c) => {
-  if (c.isCaseStay === 'No') return false;
-  if (c.isCaseStay === 'Yes') return true;
-  return hasStayDetails(c);
+// An AGO's stay position is that of the petition they filed
+const agoStayStatus = (ago, petitions) => {
+  const petition = ago.petitionId ? petitions.find(p => p.id === ago.petitionId) : null;
+  return petition ? { status: petitionStatus(petition), petition } : { status: 'none', petition: null };
 };
 
-const DIGITS_REGEX = /^\d+$/;
-// "Number and alphabetic" fields — case numbers and law sections like "Crl.P 1234/2023", "7(a), 13(1)(b)"
-const CASE_REF_REGEX = /^[A-Za-z0-9\s().,/&:-]+$/;
-// "Alphabetic" — person names, allowing initials and Kannada script
-const NAME_REGEX = /^[\p{L}\p{M}\s.'-]+$/u;
+// How much of the case is under a stay in force: none, some AGOs (partial) or all of them (full)
+const stayCoverage = (c) => {
+  const petitions = c.petitions || [];
+  const agos = c.agos || [];
+  const hasStayInForce = petitions.some(p => petitionStatus(p) === 'pending');
+  const agoUnderStay = agos.filter(a => agoStayStatus(a, petitions).status === 'pending').length;
+  let level = 'none';
+  if (hasStayInForce) level = agos.length === 0 || agoUnderStay === agos.length ? 'full' : 'partial';
+  return { agoTotal: agos.length, agoUnderStay, level };
+};
+
+// "WP 1250/2024" — numbers typed with their own prefix ("Crl.P 1234/2023") are left as they are
+const petitionLabel = (p) => {
+  if (!p || !p.hcPetitionNo) return null;
+  return /^[A-Za-z]/.test(p.hcPetitionNo) || !p.hcPetitionType ? p.hcPetitionNo : `${p.hcPetitionType} ${p.hcPetitionNo}`;
+};
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const STAY_AGING_BUCKETS = [
@@ -86,129 +95,181 @@ const parseDate = (v) => {
   return isNaN(d.getTime()) ? undefined : d;
 };
 
-const validatePayload = (data) => {
-  if (!clean(data.districtId)) return 'District is required';
-  const crimeNo = clean(data.crimeNo);
-  if (!crimeNo) return 'Crime No is required';
+const PETITION_TEXT_FIELDS = [
+  'hcBench', 'hcCourtHall', 'hcPetitionType', 'hcPetitionNo', 'hcStayType', 'hcRespondents',
+  'hcCourtOrders', 'hcCounselName', 'hcClcOpinion', 'petitionerAppealToSc',
+  'scPetitionType', 'scPetitionNo', 'scPetitionerName', 'scRespondents', 'scCourtOrders', 'scCounselName'
+];
+const PETITION_DATE_FIELDS = [
+  ['hcPetitionDate', 'Date of Petition'],
+  ['hcStayDate', 'Date of Stay'],
+  ['hcCounselInformedDate', 'Info Given to IO by Counsel'],
+  ['hcParawiseRemarksDate', 'Parawise Remarks Submitted by IO'],
+  ['hcNextHearingDate', 'Next Hearing Date'],
+  ['hcClcIntimationDate', 'Intimation to CLC by Counsel'],
+  ['hcClcOpinionDate', 'Opinion Date of CLC'],
+  ['scPetitionDate', 'Date of Petition (Supreme Court)'],
+  ['scHearingDate', 'Hearing Date (Supreme Court)']
+];
 
-  const isCaseStay = clean(data.isCaseStay);
-  if (!['Yes', 'No'].includes(isCaseStay)) return 'Please select whether the case is Stay (YES / NO)';
+const parseAgos = (raw) => {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 50)
+    .map(a => ({
+      name: clean(a?.name) || '',
+      designation: clean(a?.designation),
+      department: clean(a?.department),
+      subDepartment: clean(a?.subDepartment),
+      status: clean(a?.status),
+      // Only an AGO on Stay belongs to a petition
+      petitionKey: clean(a?.status) === AGO_STAY ? clean(a?.petitionKey) : null
+    }))
+    .filter(a => a.name || a.designation || a.department || a.subDepartment);
+};
 
-  const today = new Date();
-  today.setHours(23, 59, 59, 999);
-  
-  const dateFields = [
-    ['firRegDate', 'Date of Registration FIR'],
-    ['hcPetitionDate', 'Date of Petition (High Court)'],
-    ['hcStayDate', 'Date of Stay'],
-    ['hcCounselInformedDate', 'Date of information given to IO by Counsel'],
-    ['hcParawiseRemarksDate', 'Date of Parawise remarks by IO'],
-    ['hcClcIntimationDate', 'Date of intimation to CLC by Counsel'],
-    ['hcClcOpinionDate', 'Opinion Date of CLC'],
-    ['scPetitionDate', 'Date of Petition (Supreme Court)']
-  ];
+const parseActSections = (raw) => {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 30)
+    .map(a => ({
+      act: clean(a?.act) || '',
+      section: clean(a?.section)
+    }))
+    .filter(a => a.act || a.section);
+};
 
-  for (const [field, label] of dateFields) {
-    const val = data[field];
-    if (val) {
-      const d = parseDate(val);
-      if (d === undefined) return `${label} is not a valid date`;
+// Each petition keeps the client's key so AGOs can point at it before it has a database id
+const parsePetitions = (raw) => {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((p, i) => {
+    const data = {};
+    PETITION_TEXT_FIELDS.forEach(field => { data[field] = clean(p?.[field]); });
+    PETITION_DATE_FIELDS.forEach(([field]) => { data[field] = parseDate(p?.[field]) || null; });
+    return { key: clean(p?.key) || `petition-${i}`, raw: p || {}, data };
+  });
+};
+
+const samePetition = (a, b) =>
+  Boolean(a.hcBench && b.hcBench && a.hcPetitionNo && b.hcPetitionNo) &&
+  canonicalBench(a.hcBench) === canonicalBench(b.hcBench) &&
+  a.hcPetitionNo.toLowerCase() === b.hcPetitionNo.toLowerCase() &&
+  // WP 100/2025 and Crl.P 100/2025 are different petitions
+  (!a.hcPetitionType || !b.hcPetitionType || a.hcPetitionType === b.hcPetitionType);
+
+// `petitions` are the ones at least one AGO on Stay points at (see readCasePayload)
+const validatePayload = (body, agos, petitions) => {
+  if (!clean(body.districtId)) return 'District is required';
+  if (!clean(body.crimeNo)) return 'Crime No is required';
+
+  if (body.firRegDate && parseDate(body.firRegDate) === undefined) return 'Date of Registration FIR is not a valid date';
+
+  for (let i = 0; i < agos.length; i++) {
+    const ago = agos[i];
+    const who = `AGO ${i + 1}${ago.name ? ` (${ago.name})` : ''}`;
+    if (!AGO_STATUSES.includes(ago.status)) return `${who}: select the status (${AGO_STATUSES.join(' / ')})`;
+    if (ago.status === AGO_STAY) {
+      if (!ago.name) return `${who}: enter the name of the AGO who is on stay`;
+      if (!petitions.some(p => p.key === ago.petitionKey)) return `${who}: the stay details are missing. Please refresh the page and try again.`;
+    }
+  }
+
+  if (petitions.length > MAX_PETITIONS) return `A court case can have at most ${MAX_PETITIONS} High Court petitions`;
+
+  for (let i = 0; i < petitions.length; i++) {
+    const p = petitions[i];
+    const name = `Petition ${i + 1}`;
+
+    for (const [field, label] of PETITION_DATE_FIELDS) {
+      if (p.raw[field] && parseDate(p.raw[field]) === undefined) return `${name}: ${label} is not a valid date`;
+    }
+
+    const twin = petitions.findIndex((other, j) => j < i && samePetition(other.data, p.data));
+    if (twin >= 0) {
+      return `${name} has the same bench and petition number as Petition ${twin + 1}. ` +
+        'If these AGOs filed one petition together, choose "Same petition as…" under the AGO\'s status.';
     }
   }
 
   return null;
 };
 
+// Case-level columns only. The legacy hc*/sc* columns are deliberately not written;
+// isCaseStay is derived from the AGO statuses by the caller.
 const buildData = (data) => {
-  const stayDateVal = parseDate(data.hcStayDate || data.stayDate) || null;
-  const stayTypeVal = clean(data.hcStayType || data.stayType);
-  const wpNoVal = clean(data.hcPetitionNo || data.wpCrlpNo);
-  const slpNoVal = clean(data.scPetitionNo || data.slpNo);
-  const hcStatusVal = clean(data.hcCourtOrders || data.hcCaseStatus);
-  const scStatusVal = clean(data.scCourtOrders || data.scCaseStatus);
-  const sppInformedVal = parseDate(data.hcCounselInformedDate || data.sppInformedDate) || null;
   const sectionVal = clean(data.section || data.sectionOfLaw);
-
   return {
     crimeNo: clean(data.crimeNo),
     complainantName: clean(data.complainantName),
     firRegDate: parseDate(data.firRegDate) || null,
     act: clean(data.act),
     section: sectionVal,
+    sectionOfLaw: sectionVal,
     caseType: clean(data.caseType),
     courtName: clean(data.courtName),
     sppName: clean(data.sppName),
     caseStage: clean(data.caseStage),
-    isCaseStay: clean(data.isCaseStay),
     ccNo: clean(data.ccNo),
     ioName: clean(data.ioName),
-    ioDesignation: clean(data.ioDesignation),
-
-    // High Court
-    hcBench: clean(data.hcBench),
-    hcCourtHall: clean(data.hcCourtHall),
-    hcPetitionType: clean(data.hcPetitionType),
-    hcPetitionNo: wpNoVal,
-    hcPetitionDate: parseDate(data.hcPetitionDate) || null,
-    hcStayDate: stayDateVal,
-    hcStayType: stayTypeVal,
-    hcCounselInformedDate: sppInformedVal,
-    hcPetitionerName: clean(data.hcPetitionerName),
-    hcRespondents: clean(data.hcRespondents),
-    hcParawiseRemarksDate: parseDate(data.hcParawiseRemarksDate) || null,
-    hcNextHearingDate: parseDate(data.hcNextHearingDate) || null,
-    hcCourtOrders: hcStatusVal,
-    hcCounselName: clean(data.hcCounselName),
-    hcClcIntimationDate: parseDate(data.hcClcIntimationDate) || null,
-    hcClcOpinion: clean(data.hcClcOpinion),
-    hcClcOpinionDate: parseDate(data.hcClcOpinionDate) || null,
-    petitionerAppealToSc: clean(data.petitionerAppealToSc),
-
-    // Supreme Court
-    scPetitionType: clean(data.scPetitionType),
-    scPetitionNo: slpNoVal,
-    scPetitionDate: parseDate(data.scPetitionDate) || null,
-    scPetitionerName: clean(data.scPetitionerName),
-    scRespondents: clean(data.scRespondents),
-    scHearingDate: parseDate(data.scHearingDate) || null,
-    scCourtOrders: scStatusVal,
-    scCounselName: clean(data.scCounselName),
-
-    // Backward compatibility
-    sectionOfLaw: sectionVal,
-    wpCrlpNo: wpNoVal,
-    stayDate: stayDateVal,
-    stayType: stayTypeVal,
-    sppInformedDate: sppInformedVal,
-    hcCaseStatus: hcStatusVal,
-    slpNo: slpNoVal,
-    scCaseStatus: scStatusVal
+    ioDesignation: clean(data.ioDesignation)
   };
 };
 
-// A WP/Crl.P number is unique within a High Court bench
-const findDuplicate = async ({ hcBench, wpCrlpNo }, excludeId) => {
-  if (!hcBench || !wpCrlpNo) return null;
-  return prisma.courtCase.findFirst({
-    where: {
-      isActive: true,
-      hcBench,
-      OR: [
-        { wpCrlpNo: { equals: wpCrlpNo, mode: 'insensitive' } },
-        { hcPetitionNo: { equals: wpCrlpNo, mode: 'insensitive' } }
-      ],
-      ...(excludeId ? { NOT: { id: excludeId } } : {})
-    },
-    select: { id: true, crimeNo: true, district: { select: { name: true } } }
-  });
+// A petition number is unique within a High Court bench across all active court cases
+const findDuplicatePetition = async (petitions, excludeCaseId) => {
+  for (const p of petitions) {
+    const { hcBench, hcPetitionNo, hcPetitionType } = p.data;
+    if (!hcBench || !hcPetitionNo) continue;
+    const matches = await prisma.courtCasePetition.findMany({
+      where: {
+        hcBench: { in: benchFilterValues(hcBench) },
+        hcPetitionNo: { equals: hcPetitionNo, mode: 'insensitive' },
+        courtCase: { isActive: true, ...(excludeCaseId ? { NOT: { id: excludeCaseId } } : {}) }
+      },
+      select: { hcPetitionType: true, courtCase: { select: { crimeNo: true, district: { select: { name: true } } } } }
+    });
+    const hit = matches.find(m => !m.hcPetitionType || !hcPetitionType || m.hcPetitionType === hcPetitionType);
+    if (hit) {
+      return `${petitionLabel(p.data)} (${hcBench} bench) is already registered against Crime No ${hit.courtCase.crimeNo}, ${hit.courtCase.district?.name}`;
+    }
+  }
+  return null;
 };
 
+const listOrder = [{ sortOrder: 'asc' }, { createdAt: 'asc' }];
 const caseInclude = {
   district: { select: { id: true, name: true, shortName: true } },
   createdBy: { select: { id: true, fullName: true, email: true } },
-  agos: { orderBy: { createdAt: 'asc' } },
-  actSections: { orderBy: { createdAt: 'asc' } }
+  agos: { orderBy: listOrder },
+  actSections: { orderBy: { createdAt: 'asc' } },
+  petitions: { orderBy: listOrder }
 };
+
+// Replaces the case's petitions and AGOs in one go, then links each AGO to its petition
+const savePetitionsAndAgos = async (tx, caseId, petitions, agos) => {
+  await tx.courtCaseAgo.deleteMany({ where: { caseId } });
+  await tx.courtCasePetition.deleteMany({ where: { caseId } });
+
+  const petitionIds = new Map();
+  for (let i = 0; i < petitions.length; i++) {
+    const created = await tx.courtCasePetition.create({ data: { ...petitions[i].data, caseId, sortOrder: i } });
+    petitionIds.set(petitions[i].key, created.id);
+  }
+
+  if (agos.length > 0) {
+    await tx.courtCaseAgo.createMany({
+      data: agos.map(({ petitionKey, ...ago }, i) => ({
+        ...ago,
+        caseId,
+        sortOrder: i,
+        petitionId: (petitionKey && petitionIds.get(petitionKey)) || null
+      }))
+    });
+  }
+};
+
+// The form always sends both lists; an older cached copy of the page does not
+const OUTDATED_PAGE = 'This page is out of date. Please refresh it (Ctrl + F5) and try again.';
 
 // List — search, filters, server-side pagination; ?all=true returns every match for export
 router.get('/', async (req, res) => {
@@ -229,62 +290,48 @@ router.get('/', async (req, res) => {
     const stage = req.query.caseStage || undefined;
     const caseType = req.query.caseType || undefined;
 
+    // Petition-level filters must all hold for the same petition of the case
+    const petitionWhere = [];
+    if (hcStatus === PENDING) petitionWhere.push({ hcCourtOrders: null });
+    else if (QUASH_VALUES.includes(hcStatus)) petitionWhere.push({ hcCourtOrders: { in: QUASH_VALUES } });
+    else if (hcStatus) petitionWhere.push({ hcCourtOrders: hcStatus });
+
+    if (req.query.scStatus === 'filed') petitionWhere.push({ scPetitionNo: { not: null } });
+    else if (QUASH_VALUES.includes(req.query.scStatus)) petitionWhere.push({ scCourtOrders: { in: QUASH_VALUES } });
+    else if (req.query.scStatus) petitionWhere.push({ scCourtOrders: req.query.scStatus });
+
+    if (req.query.stayType) petitionWhere.push({ hcStayType: req.query.stayType });
+    if (req.query.hcBench) petitionWhere.push({ hcBench: { in: benchFilterValues(req.query.hcBench) } });
+    if (req.query.attention === 'sppNotInformed') petitionWhere.push({ hcCourtOrders: null, hcCounselInformedDate: null });
+
     const andClauses = [];
-    if (hcStatus === PENDING) {
-      andClauses.push(STAY_CASE_FILTER, { hcCourtOrders: null, hcCaseStatus: null });
-    } else if (hcStatus === 'Quash' || hcStatus === 'Quashed') {
-      andClauses.push(STAY_CASE_FILTER, { OR: [{ hcCourtOrders: { in: ['Quash', 'Quashed'] } }, { hcCaseStatus: { in: ['Quash', 'Quashed'] } }] });
-    } else if (hcStatus) {
-      andClauses.push(STAY_CASE_FILTER, { OR: [{ hcCourtOrders: hcStatus }, { hcCaseStatus: hcStatus }] });
-    }
-
-    if (req.query.scStatus === 'filed') {
-      andClauses.push({ OR: [{ scPetitionNo: { not: null } }, { slpNo: { not: null } }] });
-    } else if (req.query.scStatus) {
-      andClauses.push({ OR: [{ scCourtOrders: req.query.scStatus }, { scCaseStatus: req.query.scStatus }] });
-    }
-
-    if (req.query.stayType) {
-      andClauses.push(STAY_CASE_FILTER, { OR: [{ hcStayType: req.query.stayType }, { stayType: req.query.stayType }] });
-    }
-
-    if (req.query.attention === 'sppNotInformed') {
-      andClauses.push(STAY_CASE_FILTER, { hcCourtOrders: null, hcCaseStatus: null, sppInformedDate: null, hcCounselInformedDate: null });
-    }
+    if (petitionWhere.length) andClauses.push({ petitions: { some: { AND: petitionWhere } } });
 
     if (search) {
+      const has = { contains: search, mode: 'insensitive' };
       andClauses.push({
         OR: [
-          { crimeNo: { contains: search, mode: 'insensitive' } },
-          { complainantName: { contains: search, mode: 'insensitive' } },
-          { act: { contains: search, mode: 'insensitive' } },
-          { section: { contains: search, mode: 'insensitive' } },
-          { sectionOfLaw: { contains: search, mode: 'insensitive' } },
-          { caseType: { contains: search, mode: 'insensitive' } },
-          { courtName: { contains: search, mode: 'insensitive' } },
-          { caseStage: { contains: search, mode: 'insensitive' } },
-          { ccNo: { contains: search, mode: 'insensitive' } },
-          { wpCrlpNo: { contains: search, mode: 'insensitive' } },
-          { hcPetitionNo: { contains: search, mode: 'insensitive' } },
-          { hcPetitionerName: { contains: search, mode: 'insensitive' } },
-          { hcRespondents: { contains: search, mode: 'insensitive' } },
-          { hcCounselName: { contains: search, mode: 'insensitive' } },
-          { slpNo: { contains: search, mode: 'insensitive' } },
-          { scPetitionNo: { contains: search, mode: 'insensitive' } },
-          { scPetitionerName: { contains: search, mode: 'insensitive' } },
-          { scRespondents: { contains: search, mode: 'insensitive' } },
-          { sppName: { contains: search, mode: 'insensitive' } },
-          { ioName: { contains: search, mode: 'insensitive' } },
-          { district: { name: { contains: search, mode: 'insensitive' } } },
-          { actSections: { some: { OR: [
-            { act: { contains: search, mode: 'insensitive' } },
-            { section: { contains: search, mode: 'insensitive' } }
-          ] } } },
-          { agos: { some: { OR: [
-            { name: { contains: search, mode: 'insensitive' } },
-            { designation: { contains: search, mode: 'insensitive' } },
-            { department: { contains: search, mode: 'insensitive' } },
-            { subDepartment: { contains: search, mode: 'insensitive' } }
+          { crimeNo: has },
+          { complainantName: has },
+          { act: has },
+          { section: has },
+          { sectionOfLaw: has },
+          { caseType: has },
+          { courtName: has },
+          { caseStage: has },
+          { ccNo: has },
+          { sppName: has },
+          { ioName: has },
+          { district: { name: has } },
+          { actSections: { some: { OR: [{ act: has }, { section: has }] } } },
+          { agos: { some: { OR: [{ name: has }, { designation: has }, { department: has }, { subDepartment: has }] } } },
+          { petitions: { some: { OR: [
+            { hcPetitionNo: has },
+            { hcRespondents: has },
+            { hcCounselName: has },
+            { scPetitionNo: has },
+            { scPetitionerName: has },
+            { scRespondents: has }
           ] } } }
         ]
       });
@@ -297,12 +344,11 @@ router.get('/', async (req, res) => {
       ...(caseType ? { caseType } : {}),
       ...(req.query.act ? { act: req.query.act } : {}),
       ...(req.query.courtName ? { courtName: req.query.courtName } : {}),
-      ...(req.query.hcBench ? { hcBench: req.query.hcBench } : {}),
       ...(req.query.sppName === '__none' ? { sppName: null } : req.query.sppName ? { sppName: req.query.sppName } : {}),
       ...(andClauses.length ? { AND: andClauses } : {})
     };
 
-    const sortable = ['createdAt', 'stayDate', 'crimeNo'];
+    const sortable = ['createdAt', 'crimeNo'];
     const sortBy = sortable.includes(req.query.sortBy) ? req.query.sortBy : 'createdAt';
     const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
     const exportAll = req.query.all === 'true';
@@ -325,7 +371,9 @@ router.get('/', async (req, res) => {
   }
 });
 
-// Dashboard / reports analytics
+// Dashboard / reports analytics.
+// `total` counts court cases; pending / vacated / quash count High Court petitions, because each
+// petition is its own matter before the court. The cases* totals count cases having such a petition.
 router.get('/meta/analytics', async (req, res) => {
   try {
     let scopeDistrictId = req.query.districtId || null;
@@ -343,7 +391,11 @@ router.get('/meta/analytics', async (req, res) => {
     const [cases, districts] = await Promise.all([
       prisma.courtCase.findMany({
         where: { isActive: true, ...(scopeDistrictId ? { districtId: scopeDistrictId } : {}) },
-        include: { district: { select: { id: true, name: true } } },
+        include: {
+          district: { select: { id: true, name: true } },
+          petitions: { orderBy: listOrder },
+          agos: { select: { id: true, name: true, status: true, petitionId: true }, orderBy: listOrder }
+        },
         orderBy: { createdAt: 'desc' }
       }),
       prisma.district.findMany({
@@ -356,29 +408,39 @@ router.get('/meta/analytics', async (req, res) => {
     const nowMs = Date.now();
     const emptyStatus = () => ({ total: 0, pending: 0, vacated: 0, quash: 0 });
     const emptyAging = () => Object.fromEntries(STAY_AGING_BUCKETS.map(b => [b.key, 0]));
-    const statusKey = (c) => {
-      if (!isStayCase(c)) return null;
-      const order = c.hcCourtOrders || c.hcCaseStatus;
-      if (order === 'Vacated') return 'vacated';
-      if (order === 'Quash' || order === 'Quashed') return 'quash';
-      return 'pending';
-    };
 
     const districtMap = new Map();
     const ensureDistrict = (id, name) => {
       if (!districtMap.has(id)) {
-        districtMap.set(id, { districtId: id, district: name || 'Unassigned', ...emptyStatus(), slp: 0, sppNotInformed: 0, aging: emptyAging() });
+        districtMap.set(id, {
+          districtId: id, district: name || 'Unassigned', ...emptyStatus(),
+          petitions: 0, stayCases: 0, partialStay: 0, slp: 0, sppNotInformed: 0, aging: emptyAging()
+        });
       }
       return districtMap.get(id);
     };
     districts.forEach(d => ensureDistrict(d.id, d.name));
 
-    const benchMap = Object.fromEntries(HC_BENCHES.map(b => [b, { bench: b, ...emptyStatus() }]));
-    const benchUnset = { bench: 'Not recorded', ...emptyStatus() };
+    // Bench rows count petitions; unknown spellings get their own row rather than vanishing
+    const NO_BENCH = 'Not recorded';
+    const benchMap = new Map(HC_BENCHES.map(b => [b, { bench: b, ...emptyStatus() }]));
+    const ensureBench = (bench) => {
+      const label = bench || NO_BENCH;
+      if (!benchMap.has(label)) benchMap.set(label, { bench: label, ...emptyStatus() });
+      return benchMap.get(label);
+    };
+
     const sppMap = new Map();
     const stayTypeCounts = {};
     const agingTotals = emptyAging();
-    const totals = { ...emptyStatus(), slpFiled: 0, scPending: 0, scVacated: 0, scQuash: 0, sppNotInformed: 0 };
+    const totals = {
+      ...emptyStatus(),
+      petitions: 0, stayCases: 0, casesPending: 0, casesVacated: 0, casesQuash: 0,
+      fullStayCases: 0, partialStayCases: 0, agosUnderStay: 0, agosOutsideStay: 0,
+      // AGOs by the status recorded against them
+      agos: 0, agosUnderInvestigation: 0, agosChargeSheeted: 0, agosOnStay: 0,
+      slpFiled: 0, scPending: 0, scVacated: 0, scQuash: 0, sppNotInformed: 0
+    };
     const lagDays = [];
     const watchlist = [];
     const sppNotInformedList = [];
@@ -393,81 +455,105 @@ router.get('/meta/analytics', async (req, res) => {
     }
     const monthIndex = Object.fromEntries(monthly.map((m, i) => [m.key, i]));
 
-    const summarize = (c, extra = {}) => ({
+    const petitionerNames = (c, p) => c.agos.filter(a => a.petitionId === p.id).map(a => a.name).filter(Boolean).join(', ');
+    const summarize = (c, p, extra = {}) => ({
       id: c.id,
+      petitionId: p.id,
       crimeNo: c.crimeNo,
-      wpCrlpNo: c.hcPetitionNo || c.wpCrlpNo,
-      hcBench: c.hcBench,
+      wpCrlpNo: petitionLabel(p),
+      hcBench: canonicalBench(p.hcBench),
       district: c.district?.name || '—',
       sppName: c.sppName,
-      stayDate: c.hcStayDate || c.stayDate,
-      stayType: c.hcStayType || c.stayType,
+      stayDate: p.hcStayDate,
+      stayType: p.hcStayType,
+      petitioners: petitionerNames(c, p),
       ...extra
     });
 
     cases.forEach(c => {
-      const key = statusKey(c);
       const row = ensureDistrict(c.districtId, c.district?.name);
       row.total++;
       totals.total++;
-      if (key) {
-        row[key]++;
-        totals[key]++;
-      }
 
-      if (key) {
-        const bench = benchMap[c.hcBench] || benchUnset;
-        bench.total++; bench[key]++;
-      }
+      const petitions = c.petitions;
 
+      c.agos.forEach(a => {
+        totals.agos++;
+        if (a.status === AGO_STAY) totals.agosOnStay++;
+        else if (a.status === 'Charge Sheeted') totals.agosChargeSheeted++;
+        else if (a.status === 'Under investigation') totals.agosUnderInvestigation++;
+      });
+
+      // SPP rows count cases; their status columns count the petitions in those cases
       let spp = null;
-      if (key || c.sppName) {
+      if (petitions.length > 0 || c.sppName) {
         const sppLabel = c.sppName || 'Not assigned';
         if (!sppMap.has(sppLabel)) sppMap.set(sppLabel, { spp: sppLabel, assigned: !!c.sppName, ...emptyStatus(), notInformed: 0, lagTotal: 0, lagCount: 0 });
         spp = sppMap.get(sppLabel);
         spp.total++;
-        if (key) spp[key]++;
       }
 
-      const stayTypeVal = key ? (c.hcStayType || c.stayType) : null;
-      if (stayTypeVal) stayTypeCounts[stayTypeVal] = (stayTypeCounts[stayTypeVal] || 0) + 1;
-
-      const slpVal = c.scPetitionNo || c.slpNo;
-      if (slpVal) {
-        totals.slpFiled++; row.slp++;
-        const scOrder = c.scCourtOrders || c.scCaseStatus;
-        if (scOrder === 'Vacated') totals.scVacated++;
-        else if (scOrder === 'Quash' || scOrder === 'Quashed') totals.scQuash++;
-        else totals.scPending++;
-      }
-
-      const stayDateVal = key ? (c.hcStayDate || c.stayDate) : null;
-      const informedDateVal = key ? (c.hcCounselInformedDate || c.sppInformedDate) : null;
-      const stayMs = stayDateVal ? new Date(stayDateVal).getTime() : null;
-      if (stayMs !== null && informedDateVal) {
-        const lag = Math.round((new Date(informedDateVal).getTime() - stayMs) / MS_PER_DAY);
-        lagDays.push(lag);
-        if (spp) {
-          spp.lagTotal += lag; spp.lagCount++;
+      if (petitions.length > 0) {
+        totals.stayCases++;
+        row.stayCases++;
+        const coverage = stayCoverage(c);
+        totals.agosUnderStay += coverage.agoUnderStay;
+        if (coverage.level === 'full') totals.fullStayCases++;
+        if (coverage.level === 'partial') {
+          totals.partialStayCases++;
+          row.partialStay++;
+          totals.agosOutsideStay += coverage.agoTotal - coverage.agoUnderStay;
         }
       }
-      if (stayMs !== null) {
-        const d = new Date(stayMs);
-        const idx = monthIndex[`${d.getFullYear()}-${d.getMonth()}`];
-        if (idx !== undefined) monthly[idx].count++;
-      }
 
-      if (key === 'pending') {
-        const days = stayMs !== null ? Math.max(0, Math.floor((nowMs - stayMs) / MS_PER_DAY)) : null;
-        const bucket = days === null ? 'na' : STAY_AGING_BUCKETS.find(b => b.maxDays && days < b.maxDays).key;
-        row.aging[bucket]++; agingTotals[bucket]++;
-        if (days !== null) watchlist.push(summarize(c, { days }));
-        if (!informedDateVal) {
-          totals.sppNotInformed++; row.sppNotInformed++;
-          if (spp) spp.notInformed++;
-          sppNotInformedList.push(summarize(c, { days }));
+      const statusesInCase = new Set();
+      petitions.forEach(p => {
+        const key = petitionStatus(p);
+        statusesInCase.add(key);
+        totals.petitions++; row.petitions++;
+        totals[key]++; row[key]++;
+        if (spp) spp[key]++;
+
+        const bench = ensureBench(canonicalBench(p.hcBench));
+        bench.total++; bench[key]++;
+
+        if (p.hcStayType) stayTypeCounts[p.hcStayType] = (stayTypeCounts[p.hcStayType] || 0) + 1;
+
+        if (p.scPetitionNo) {
+          totals.slpFiled++; row.slp++;
+          if (p.scCourtOrders === 'Vacated') totals.scVacated++;
+          else if (QUASH_VALUES.includes(p.scCourtOrders)) totals.scQuash++;
+          else totals.scPending++;
         }
-      }
+
+        const stayMs = p.hcStayDate ? new Date(p.hcStayDate).getTime() : null;
+        if (stayMs !== null && p.hcCounselInformedDate) {
+          const lag = Math.round((new Date(p.hcCounselInformedDate).getTime() - stayMs) / MS_PER_DAY);
+          lagDays.push(lag);
+          if (spp) { spp.lagTotal += lag; spp.lagCount++; }
+        }
+        if (stayMs !== null) {
+          const d = new Date(stayMs);
+          const idx = monthIndex[`${d.getFullYear()}-${d.getMonth()}`];
+          if (idx !== undefined) monthly[idx].count++;
+        }
+
+        if (key === 'pending') {
+          const days = stayMs !== null ? Math.max(0, Math.floor((nowMs - stayMs) / MS_PER_DAY)) : null;
+          const bucket = days === null ? 'na' : STAY_AGING_BUCKETS.find(b => b.maxDays && days < b.maxDays).key;
+          row.aging[bucket]++; agingTotals[bucket]++;
+          if (days !== null) watchlist.push(summarize(c, p, { days }));
+          if (!p.hcCounselInformedDate) {
+            totals.sppNotInformed++; row.sppNotInformed++;
+            if (spp) spp.notInformed++;
+            sppNotInformedList.push(summarize(c, p, { days }));
+          }
+        }
+      });
+
+      if (statusesInCase.has('pending')) totals.casesPending++;
+      if (statusesInCase.has('vacated')) totals.casesVacated++;
+      if (statusesInCase.has('quash')) totals.casesQuash++;
     });
 
     watchlist.sort((a, b) => b.days - a.days);
@@ -477,11 +563,13 @@ router.get('/meta/analytics', async (req, res) => {
     const bySpp = Array.from(sppMap.values())
       .map(({ lagTotal, lagCount, ...s }) => ({ ...s, avgLagDays: lagCount ? Math.round(lagTotal / lagCount) : null }))
       .sort((a, b) => (a.assigned === b.assigned ? b.total - a.total : a.assigned ? -1 : 1));
+    // Known benches first, then any other spelling found, then "Not recorded" last
+    const byBench = Array.from(benchMap.values())
+      .filter(b => HC_BENCHES.includes(b.bench) || b.total > 0)
+      .sort((a, b) => (a.bench === NO_BENCH) - (b.bench === NO_BENCH));
 
     const result = {
       generatedAt: new Date(nowMs).toISOString(),
-      benches: HC_BENCHES,
-      caseStatuses: CASE_STATUSES,
       agingBuckets: STAY_AGING_BUCKETS.map(({ key, label }) => ({ key, label })),
       totals: {
         ...totals,
@@ -491,14 +579,13 @@ router.get('/meta/analytics', async (req, res) => {
         avgSppLagDays: lagDays.length ? Math.round(lagDays.reduce((s, v) => s + v, 0) / lagDays.length) : null
       },
       byDistrict,
-      byBench: [...HC_BENCHES.map(b => benchMap[b]), ...(benchUnset.total ? [benchUnset] : [])],
+      byBench,
       bySpp,
       byStayType: Object.entries(stayTypeCounts).map(([stayType, count]) => ({ stayType, count })).sort((a, b) => b.count - a.count),
       aging: STAY_AGING_BUCKETS.map(b => ({ key: b.key, label: b.label, count: agingTotals[b.key] })),
       monthlyStays: monthly.map(({ month, count }) => ({ month, count })),
       watchlist,
-      sppNotInformed: sppNotInformedList,
-      recentCases: cases.slice(0, 6).map(c => summarize(c, { hcCaseStatus: c.hcCaseStatus, createdAt: c.createdAt }))
+      sppNotInformed: sppNotInformedList
     };
 
     await redisClient.setEx(cacheKey, 60, JSON.stringify(result));
@@ -530,45 +617,32 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-const parseAgos = (raw) => {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .slice(0, 50)
-    .map(a => ({
-      name: clean(a?.name) || '',
-      designation: clean(a?.designation),
-      department: clean(a?.department),
-      subDepartment: clean(a?.subDepartment)
-    }))
-    .filter(a => a.name || a.designation || a.department || a.subDepartment);
-};
+// Reads the AGO and petition lists from a create / update request and validates them together
+const readCasePayload = async (body, excludeCaseId) => {
+  if (!Array.isArray(body.agos) || !Array.isArray(body.petitions)) return { status: 400, error: OUTDATED_PAGE };
 
-const parseActSections = (raw) => {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .slice(0, 30)
-    .map(a => ({
-      act: clean(a?.act) || '',
-      section: clean(a?.section)
-    }))
-    .filter(a => a.act || a.section);
+  const agos = parseAgos(body.agos);
+  // A petition exists only through its petitioners — the AGOs on Stay who point at it
+  const petitions = parsePetitions(body.petitions).filter(p => agos.some(a => a.petitionKey === p.key));
+
+  const validationError = validatePayload(body, agos, petitions);
+  if (validationError) return { status: 400, error: validationError };
+
+  const duplicate = await findDuplicatePetition(petitions, excludeCaseId);
+  if (duplicate) return { status: 409, error: duplicate };
+
+  // The case counts as stayed while any of its AGOs is on Stay
+  return { agos, petitions, isCaseStay: agos.some(a => a.status === AGO_STAY) ? 'Yes' : 'No' };
 };
 
 router.post('/', canWrite, async (req, res) => {
   try {
-    const validationError = validatePayload(req.body);
-    if (validationError) return res.status(400).json({ error: validationError });
+    const payload = await readCasePayload(req.body);
+    if (payload.error) return res.status(payload.status).json({ error: payload.error });
 
     // Admin & Head Office can file for any district; district users stay locked to theirs
     const districtId = isGlobalUser(req.user) ? req.body.districtId : (req.user.districtId || req.body.districtId);
-    const data = buildData(req.body);
-
-    const duplicate = await findDuplicate(data);
-    if (duplicate) {
-      return res.status(409).json({ error: `WP/Crl.P No ${data.wpCrlpNo} (${data.hcBench} bench) is already registered against Crime No ${duplicate.crimeNo}, ${duplicate.district?.name}` });
-    }
-
-    const agosList = parseAgos(req.body.agos);
+    const data = { ...buildData(req.body), isCaseStay: payload.isCaseStay };
     const actSectionsList = parseActSections(req.body.actSections);
 
     if (actSectionsList.length > 0) {
@@ -577,17 +651,20 @@ router.post('/', canWrite, async (req, res) => {
       data.sectionOfLaw = data.section;
     }
 
-    const courtCase = await prisma.courtCase.create({
-      data: {
-        ...data,
-        districtId,
-        createdById: req.user.userId,
-        updatedById: req.user.userId,
-        ...(agosList.length > 0 ? { agos: { create: agosList } } : {}),
-        ...(actSectionsList.length > 0 ? { actSections: { create: actSectionsList } } : {})
-      },
-      include: caseInclude
+    const courtCase = await prisma.$transaction(async (tx) => {
+      const created = await tx.courtCase.create({
+        data: {
+          ...data,
+          districtId,
+          createdById: req.user.userId,
+          updatedById: req.user.userId,
+          ...(actSectionsList.length > 0 ? { actSections: { create: actSectionsList } } : {})
+        }
+      });
+      await savePetitionsAndAgos(tx, created.id, payload.petitions, payload.agos);
+      return tx.courtCase.findUnique({ where: { id: created.id }, include: caseInclude });
     });
+
     await invalidateCourtCaseCaches();
     res.status(201).json(courtCase);
   } catch (error) {
@@ -605,19 +682,11 @@ router.put('/:id', canWrite, async (req, res) => {
       return res.status(403).json({ error: 'Access denied: You can only edit court cases in your assigned district' });
     }
 
-    const validationError = validatePayload(req.body);
-    if (validationError) return res.status(400).json({ error: validationError });
+    const payload = await readCasePayload(req.body, existing.id);
+    if (payload.error) return res.status(payload.status).json({ error: payload.error });
 
     const districtId = isGlobalUser(req.user) ? req.body.districtId : existing.districtId;
-    const data = buildData(req.body);
-
-    const duplicate = await findDuplicate(data, existing.id);
-    if (duplicate) {
-      return res.status(409).json({ error: `WP/Crl.P No ${data.wpCrlpNo} (${data.hcBench} bench) is already registered against Crime No ${duplicate.crimeNo}, ${duplicate.district?.name}` });
-    }
-
-    const shouldUpdateAgos = req.body.agos !== undefined;
-    const agosList = shouldUpdateAgos ? parseAgos(req.body.agos) : [];
+    const data = { ...buildData(req.body), isCaseStay: payload.isCaseStay };
 
     const shouldUpdateActSections = req.body.actSections !== undefined;
     const actSectionsList = shouldUpdateActSections ? parseActSections(req.body.actSections) : [];
@@ -629,14 +698,7 @@ router.put('/:id', canWrite, async (req, res) => {
     }
 
     const courtCase = await prisma.$transaction(async (tx) => {
-      if (shouldUpdateAgos) {
-        await tx.courtCaseAgo.deleteMany({ where: { caseId: existing.id } });
-        if (agosList.length > 0) {
-          await tx.courtCaseAgo.createMany({
-            data: agosList.map(a => ({ ...a, caseId: existing.id }))
-          });
-        }
-      }
+      await savePetitionsAndAgos(tx, existing.id, payload.petitions, payload.agos);
       if (shouldUpdateActSections) {
         await tx.courtCaseActSection.deleteMany({ where: { caseId: existing.id } });
         if (actSectionsList.length > 0) {

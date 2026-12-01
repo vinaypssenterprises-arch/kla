@@ -30,7 +30,7 @@ export const MODULES = {
     key: 'courtCases',
     label: 'Court Cases',
     kannada: 'ನ್ಯಾಯಾಲಯ ಪ್ರಕರಣಗಳು',
-    title: 'High Court Stay & Court Cases Register',
+    title: 'Court Case Details',
     home: '/court-cases/dashboard',
     icon: Landmark,
     color: '#7E2A34',
@@ -55,8 +55,6 @@ export function getAllowedModules() {
     return [];
   }
 }
-
-export const canAccessModule = (key) => getAllowedModules().includes(key);
 
 // Sessions started before module permissions existed have no stored list yet
 export const hasAccessSnapshot = () =>

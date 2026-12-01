@@ -1,23 +1,140 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { memo, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Save, AlertCircle, Landmark, Plus, Trash2, Scale, Gavel } from 'lucide-react';
+import { ArrowLeft, Save, AlertCircle, Landmark } from 'lucide-react';
 import SearchableSelect from '../components/ui/SearchableSelect';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { useToast } from '../components/ui/ToastProvider';
+import StayDetailsEditor from '../components/courtCases/StayDetailsEditor';
+import { Section, Group, Field, RowNumber, RemoveRowButton, AddRowButton, thClass } from '../components/courtCases/FormParts';
 import { apiFetch } from '../lib/api';
 import {
-  HC_BENCHES,
   CASE_TYPES,
   CASE_STAGES,
-  HC_PETITION_TYPES,
-  HC_COURT_ORDERS,
-  CLC_OPINIONS,
-  SC_PETITION_TYPES,
+  AGO_STATUSES,
+  AGO_STAY,
+  PETITION_TEXT_FIELDS,
+  PETITION_DATE_FIELDS,
+  blankPetition,
+  petitionLabel,
+  onlyCaseNo,
   parseCrimeNo,
   formatCrimeNo
 } from '../lib/courtCases';
 
-// Case numbers like 1250/2024 or 101887-2023: letters, digits and / - . ( ) only
-const onlyCaseNo = (v) => v.replace(/[^A-Za-z0-9/\-.() ]/g, '').slice(0, 20);
+// Client-side keys for AGO and petition rows, so an AGO can point at a petition before either
+// is saved. (crypto.randomUUID is not available when the app is opened over plain http.)
+let keySeq = 0;
+const newKey = (prefix) => `${prefix}-${Date.now().toString(36)}-${++keySeq}`;
+const blankAgo = () => ({ key: newKey('a'), name: '', designation: '', department: '', subDepartment: '', status: '', petitionKey: null });
+// Value of the "Separate petition" choice in an AGO's petition picker
+const NEW_PETITION = '__new';
+
+const SELECT_SECTION = { value: '', label: 'Select Section' };
+const SELECT_SUB_DEPARTMENT = { value: '', label: 'Select Sub Department' };
+const NO_SECTIONS = [SELECT_SECTION];
+const NO_SUB_DEPARTMENTS = [SELECT_SUB_DEPARTMENT];
+
+const petitionHasData = (p) => [...PETITION_TEXT_FIELDS, ...PETITION_DATE_FIELDS].some(f => p[f]);
+
+/* Table rows are memoised and get stable props, so typing in one field re-renders that row
+ * only — not every dropdown in the form. This keeps a case with many AGOs quick to type in. */
+const ActSectionRow = memo(function ActSectionRow({ item, idx, actOptions, sectionOptions, onChange, onRemove }) {
+  return (
+    <tr>
+      <td className="py-2.5 px-3 text-center"><RowNumber n={idx + 1} /></td>
+      <td className="py-2.5 px-3">
+        <SearchableSelect
+          className="w-full"
+          value={item.act}
+          onChange={val => onChange(idx, 'act', val)}
+          options={actOptions}
+          label="Select Act"
+          placeholder="Select act"
+        />
+      </td>
+      <td className="py-2.5 px-3">
+        <SearchableSelect
+          className="w-full"
+          value={item.section}
+          onChange={val => onChange(idx, 'section', val)}
+          options={sectionOptions}
+          label="Select Section"
+          placeholder={item.act ? 'Select section' : 'Select act first'}
+          disabled={!item.act}
+        />
+      </td>
+      <td className="py-2.5 px-3 text-center">
+        <RemoveRowButton onClick={() => onRemove(idx)} label={`Remove act & section row ${idx + 1}`} />
+      </td>
+    </tr>
+  );
+});
+
+// `petitionChoices` is the AGO's petition picker (null unless more than one AGO is on Stay)
+const AgoRow = memo(function AgoRow({
+  ago, idx, departmentOptions, subDepartmentOptions, petitionChoices,
+  onFieldChange, onStatusChange, onPetitionChange, onRemove
+}) {
+  return (
+    <tr className="[&>td]:align-top">
+      <td className="py-2.5 px-3 text-center !align-middle"><RowNumber n={idx + 1} /></td>
+      <td className="py-2.5 px-3">
+        <input type="text" className="app-input" placeholder="Full name" value={ago.name} onChange={e => onFieldChange(ago.key, 'name', e.target.value)} />
+      </td>
+      <td className="py-2.5 px-3">
+        <input type="text" className="app-input" placeholder="e.g. Village Accountant" value={ago.designation} onChange={e => onFieldChange(ago.key, 'designation', e.target.value)} />
+      </td>
+      <td className="py-2.5 px-3">
+        <SearchableSelect
+          className="w-full"
+          value={ago.department}
+          onChange={val => onFieldChange(ago.key, 'department', val)}
+          options={departmentOptions}
+          label="Department"
+          placeholder="Select department"
+        />
+      </td>
+      <td className="py-2.5 px-3">
+        <SearchableSelect
+          className="w-full"
+          value={ago.subDepartment}
+          onChange={val => onFieldChange(ago.key, 'subDepartment', val)}
+          options={subDepartmentOptions}
+          label="Sub Department"
+          placeholder={ago.department ? 'Select sub department' : 'Select department first'}
+          disabled={!ago.department}
+        />
+      </td>
+      <td className="py-2.5 px-3">
+        <select
+          className={`app-input ${ago.status === AGO_STAY ? 'font-semibold text-[#9A6700]' : ago.status ? 'font-semibold' : ''}`}
+          value={ago.status}
+          onChange={e => onStatusChange(ago.key, e.target.value)}
+          aria-label={`Status of AGO ${idx + 1}`}
+        >
+          <option value="">Select status</option>
+          {AGO_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+          {ago.status && !AGO_STATUSES.includes(ago.status) && <option value={ago.status}>{ago.status} (current)</option>}
+        </select>
+        {/* With more than one AGO on Stay: did they file together or separately? */}
+        {petitionChoices && (
+          <select
+            className="app-input !py-1.5 !text-[12px] mt-1.5"
+            value={ago.petitionKey || ''}
+            onChange={e => onPetitionChange(ago.key, e.target.value)}
+            aria-label={`Petition of AGO ${idx + 1}`}
+            title="Which petition this AGO filed"
+          >
+            {petitionChoices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+        )}
+      </td>
+      <td className="py-2.5 px-3 text-center !align-middle">
+        <RemoveRowButton onClick={() => onRemove(ago.key)} label={`Remove AGO row ${idx + 1}`} />
+      </td>
+    </tr>
+  );
+});
 
 const toDateInput = (d) => {
   if (!d) return '';
@@ -90,85 +207,6 @@ export default function CourtCaseForm() {
   );
 }
 
-// Numbered card for each part of the form (I–IV)
-function Section({ id, step, title, subtitle, icon: Icon, children }) {
-  return (
-    <section id={id} className="scroll-mt-24 bg-[#FFFDF7] border border-rule rounded-xl shadow-soft">
-      <header className="flex items-center gap-3.5 px-5 lg:px-7 py-4 border-b border-rule/70 bg-[#FAF6ED] rounded-t-xl">
-        <span className="w-9 h-9 rounded-lg bg-[#000E89] text-white flex items-center justify-center font-serif font-semibold text-[14px] shadow-sm flex-shrink-0">
-          {step}
-        </span>
-        <div className="min-w-0">
-          <h3 className="text-[17px] font-serif font-semibold text-ink-text leading-tight">{title}</h3>
-          {subtitle && <p className="text-[12.5px] text-ink-text-soft mt-0.5">{subtitle}</p>}
-        </div>
-        {Icon && <Icon className="ml-auto w-5 h-5 text-ink-text-faint flex-shrink-0 hidden sm:block" />}
-      </header>
-      <div className="px-5 lg:px-7 py-6 space-y-7">{children}</div>
-    </section>
-  );
-}
-
-// Small labelled group of related fields inside a section
-function Group({ title, hint, action, children }) {
-  return (
-    <div>
-      <div className="flex items-end justify-between gap-3 mb-3 pb-2 border-b border-dashed border-rule/80 flex-wrap">
-        <div>
-          <h4 className="font-sans text-[11.5px] font-semibold uppercase tracking-[0.09em] text-brass">{title}</h4>
-          {hint && <p className="text-[12px] text-ink-text-soft mt-0.5">{hint}</p>}
-        </div>
-        {action}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function Field({ label, required, hint, help, className = '', labelClassName = '', children }) {
-  return (
-    <div className={`flex flex-col gap-1.5 min-w-0 ${className}`}>
-      <div className="flex items-baseline justify-between gap-2">
-        <label className={`text-[13px] font-semibold text-ink-text ${labelClassName}`}>
-          {label}
-          {required && <span className="text-brick ml-0.5" title="Required">*</span>}
-        </label>
-        {hint && <span className="text-[11px] text-ink-text-faint whitespace-nowrap">{hint}</span>}
-      </div>
-      {children}
-      {help && <p className="text-[11.5px] text-ink-text-faint leading-snug">{help}</p>}
-    </div>
-  );
-}
-
-const RowNumber = ({ n }) => (
-  <span className="inline-flex w-6 h-6 rounded-full bg-[#F2EDE2] text-[11px] font-semibold text-ink-text-soft items-center justify-center">{n}</span>
-);
-
-const RemoveRowButton = ({ onClick, label }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={label}
-    aria-label={label}
-    className="p-1.5 rounded-lg text-ink-text-faint hover:text-brick hover:bg-brick-bg transition-colors"
-  >
-    <Trash2 className="w-4 h-4" />
-  </button>
-);
-
-const AddRowButton = ({ onClick, disabled, label }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    disabled={disabled}
-    className="mt-2.5 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-lg border border-dashed border-[#B7A876] text-[13px] font-medium text-[#000E89] bg-white/60
-      hover:bg-[#EEF2FB] hover:border-[#000E89]/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-  >
-    <Plus className="w-4 h-4" /> {label}
-  </button>
-);
-
 function CourtCaseFormInner({
   initialData,
   districts,
@@ -211,25 +249,6 @@ function CourtCaseFormInner({
   const [caseStage, setCaseStage] = useState(
     initialData?.caseStage === 'Stay' ? '' : (initialData?.caseStage || '')
   );
-  const [isCaseStay, setIsCaseStay] = useState(() => {
-    if (initialData?.isCaseStay === 'Yes' || initialData?.isCaseStay === 'No') {
-      return initialData.isCaseStay;
-    }
-    if (isEdit) {
-      const hasHcData = !!(
-        initialData?.hcBench ||
-        initialData?.hcPetitionNo ||
-        initialData?.wpCrlpNo ||
-        initialData?.hcStayDate ||
-        initialData?.stayDate ||
-        initialData?.hcStayType ||
-        initialData?.stayType ||
-        initialData?.caseStage === 'Stay'
-      );
-      return hasHcData ? 'Yes' : 'No';
-    }
-    return '';
-  });
   const [ccNo, setCcNo] = useState(initialData?.ccNo || '');
   const [ioName, setIoName] = useState(initialData?.ioName || '');
   const [ioDesignation, setIoDesignation] = useState(initialData?.ioDesignation || '');
@@ -248,65 +267,83 @@ function CourtCaseFormInner({
     return [{ act: '', section: '' }];
   });
 
-  // III. Accused Government Officials (AGO Details - Max 50)
-  const [agos, setAgos] = useState(() => {
-    if (initialData?.agos && initialData.agos.length > 0) {
-      return initialData.agos.map(a => ({
+  /* III. Accused Government Officials (max 50) and their stay details.
+   * Every AGO has a status; an AGO on Stay points (petitionKey) at the High Court petition they
+   * filed. AGOs who filed together share one petition. Both lists are loaded together so the
+   * links stay consistent. */
+  const [initialRows] = useState(() => {
+    const petitionRows = (initialData?.petitions || []).map(p => {
+      const row = blankPetition(p.id);
+      PETITION_TEXT_FIELDS.forEach(f => { row[f] = p[f] || ''; });
+      PETITION_DATE_FIELDS.forEach(f => { row[f] = toDateInput(p[f]); });
+      // Older records hold Supreme Court details without the YES answer that reveals them
+      const hasScData = !!(p.scPetitionType || p.scPetitionNo || p.scPetitionDate || p.scPetitionerName);
+      if (!row.petitionerAppealToSc && hasScData && p.hcClcOpinion !== 'Fit') row.petitionerAppealToSc = 'Yes';
+      return row;
+    });
+    const agoRows = (initialData?.agos || []).map(a => {
+      const row = {
+        key: a.id,
         name: a.name || '',
         designation: a.designation || '',
         department: a.department || '',
-        subDepartment: a.subDepartment || ''
-      }));
-    }
-    return [{ name: '', designation: '', department: '', subDepartment: '' }];
-  });
-
-  // III. Hon'ble High Court — Stay Details
-  const [hcBench, setHcBench] = useState(initialData?.hcBench || '');
-  const [hcCourtHall, setHcCourtHall] = useState(initialData?.hcCourtHall || '');
-  const [hcPetitionType, setHcPetitionType] = useState(initialData?.hcPetitionType || '');
-  const [hcPetitionNo, setHcPetitionNo] = useState(initialData?.hcPetitionNo || initialData?.wpCrlpNo || '');
-  const [hcPetitionDate, setHcPetitionDate] = useState(toDateInput(initialData?.hcPetitionDate));
-  const [hcStayDate, setHcStayDate] = useState(toDateInput(initialData?.hcStayDate || initialData?.stayDate));
-  const [hcStayType, setHcStayType] = useState(initialData?.hcStayType || initialData?.stayType || '');
-  const [hcCounselInformedDate, setHcCounselInformedDate] = useState(toDateInput(initialData?.hcCounselInformedDate || initialData?.sppInformedDate));
-  const [hcPetitionerName, setHcPetitionerName] = useState(initialData?.hcPetitionerName || '');
-  const [hcRespondents, setHcRespondents] = useState(initialData?.hcRespondents || '');
-  const [hcParawiseRemarksDate, setHcParawiseRemarksDate] = useState(toDateInput(initialData?.hcParawiseRemarksDate));
-  const [hcNextHearingDate, setHcNextHearingDate] = useState(toDateInput(initialData?.hcNextHearingDate));
-  const [hcCourtOrders, setHcCourtOrders] = useState(initialData?.hcCourtOrders || initialData?.hcCaseStatus || '');
-  const [hcCounselName, setHcCounselName] = useState(initialData?.hcCounselName || '');
-  const [hcClcIntimationDate, setHcClcIntimationDate] = useState(toDateInput(initialData?.hcClcIntimationDate));
-  const [hcClcOpinion, setHcClcOpinion] = useState(initialData?.hcClcOpinion || '');
-  const [hcClcOpinionDate, setHcClcOpinionDate] = useState(toDateInput(initialData?.hcClcOpinionDate));
-  const [petitionerAppealToSc, setPetitionerAppealToSc] = useState(() => {
-    if (initialData?.petitionerAppealToSc === 'Yes' || initialData?.petitionerAppealToSc === 'No') {
-      return initialData.petitionerAppealToSc;
-    }
-    if (isEdit) {
-      const hasScData = !!(
-        initialData?.scPetitionType ||
-        initialData?.scPetitionNo ||
-        initialData?.slpNo ||
-        initialData?.scPetitionDate ||
-        initialData?.scPetitionerName
-      );
-      if (hasScData && initialData?.hcClcOpinion !== 'Fit') {
-        return 'Yes';
+        subDepartment: a.subDepartment || '',
+        status: a.status || '',
+        petitionKey: null
+      };
+      if (row.status === AGO_STAY) {
+        row.petitionKey = petitionRows.some(p => p.key === a.petitionId) ? a.petitionId : null;
+        if (!row.petitionKey) {
+          // On Stay but no stay details saved yet — give them an empty block to fill
+          const fresh = blankPetition(newKey('p'));
+          petitionRows.push(fresh);
+          row.petitionKey = fresh.key;
+        }
       }
-    }
-    return '';
+      return row;
+    });
+    return {
+      agos: agoRows.length > 0 ? agoRows : [blankAgo()],
+      petitions: petitionRows.filter(p => agoRows.some(a => a.petitionKey === p.key))
+    };
   });
+  const [agos, setAgos] = useState(initialRows.agos);
+  const [petitions, setPetitions] = useState(initialRows.petitions);
 
-  // IV. Hon'ble Supreme Court Details
-  const [scPetitionType, setScPetitionType] = useState(initialData?.scPetitionType || '');
-  const [scPetitionNo, setScPetitionNo] = useState(initialData?.scPetitionNo || initialData?.slpNo || '');
-  const [scPetitionDate, setScPetitionDate] = useState(toDateInput(initialData?.scPetitionDate));
-  const [scPetitionerName, setScPetitionerName] = useState(initialData?.scPetitionerName || '');
-  const [scRespondents, setScRespondents] = useState(initialData?.scRespondents || '');
-  const [scHearingDate, setScHearingDate] = useState(toDateInput(initialData?.scHearingDate));
-  const [scCourtOrders, setScCourtOrders] = useState(initialData?.scCourtOrders || initialData?.scCaseStatus || '');
-  const [scCounselName, setScCounselName] = useState(initialData?.scCounselName || '');
+  const [confirm, setConfirm] = useState(null); // { title, message, confirmLabel, onConfirm }
+  const errorRef = useRef(null);
+
+  // Validation messages appear at the top of a long form — bring them into view
+  useEffect(() => {
+    if (errorMsg) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [errorMsg]);
+
+  // Dropdown option lists are built once per master list, not on every keystroke
+  const districtOptions = useMemo(
+    () => districts.map(d => ({ value: d.id, label: d.shortName ? `${d.name} (${d.shortName})` : d.name })),
+    [districts]
+  );
+  const actOptions = useMemo(() => [{ value: '', label: 'Select Act' }, ...acts.map(a => ({ value: a.name, label: a.name }))], [acts]);
+  const departmentOptions = useMemo(
+    () => [{ value: '', label: 'Select Department' }, ...departments.map(d => ({ value: d.name, label: d.name }))],
+    [departments]
+  );
+  // Sections of each Act / sub-departments of each department, keyed by the parent's name
+  const childOptionsByParent = (parents, children, first) => {
+    const byParentId = new Map();
+    children.forEach(c => {
+      if (!byParentId.has(c.parentId)) byParentId.set(c.parentId, [first]);
+      byParentId.get(c.parentId).push({ value: c.name, label: c.name });
+    });
+    const byName = new Map();
+    parents.forEach(p => { if (!byName.has(p.name)) byName.set(p.name, byParentId.get(p.id) || [first]); });
+    return byName;
+  };
+  const sectionsByAct = useMemo(() => childOptionsByParent(acts, actSections, SELECT_SECTION), [acts, actSections]);
+  const subDepartmentsByDepartment = useMemo(
+    () => childOptionsByParent(departments, subDepartments, SELECT_SUB_DEPARTMENT),
+    [departments, subDepartments]
+  );
 
   // Derived district code
   const selectedDistrict = useMemo(() => districts.find(d => d.id === districtId), [districts, districtId]);
@@ -335,29 +372,16 @@ function CourtCaseFormInner({
     setCaseActSections([...caseActSections, { act: '', section: '' }]);
   };
 
-  const handleRemoveActSection = (index) => {
-    if (caseActSections.length <= 1) {
-      setCaseActSections([{ act: '', section: '' }]);
-      return;
-    }
-    setCaseActSections(caseActSections.filter((_, i) => i !== index));
-  };
+  const handleRemoveActSection = useCallback((index) => {
+    setCaseActSections(prev => (prev.length <= 1 ? [{ act: '', section: '' }] : prev.filter((_, i) => i !== index)));
+  }, []);
 
-  const handleActSectionChange = (index, field, value) => {
-    const updated = [...caseActSections];
-    updated[index] = { ...updated[index], [field]: value };
-    if (field === 'act') {
-      updated[index].section = ''; // reset section when act changes
-    }
-    setCaseActSections(updated);
-  };
-
-  const getSectionsForAct = (actName) => {
-    if (!actName) return [];
-    const actObj = acts.find(a => a.name === actName);
-    if (!actObj) return [];
-    return actSections.filter(s => s.parentId === actObj.id).map(s => ({ value: s.name, label: s.name }));
-  };
+  const handleActSectionChange = useCallback((index, field, value) => {
+    // Changing the Act resets its section
+    setCaseActSections(prev => prev.map((row, i) => (
+      i !== index ? row : { ...row, [field]: value, ...(field === 'act' ? { section: '' } : {}) }
+    )));
+  }, []);
 
   // Cascading Courts based on selected District
   const filteredCourts = useMemo(() => {
@@ -483,47 +507,121 @@ function CourtCaseFormInner({
       showError('Maximum 50 Accused Government Officials allowed.');
       return;
     }
-    setAgos([...agos, { name: '', designation: '', department: '', subDepartment: '' }]);
+    setAgos([...agos, blankAgo()]);
   };
 
-  const handleRemoveAgo = (index) => {
-    if (agos.length <= 1) {
-      setAgos([{ name: '', designation: '', department: '', subDepartment: '' }]);
-      return;
+  /* The handlers below are created once (so memoised rows keep the same props) and read the
+   * current rows from this ref when they run. */
+  const rowsRef = useRef({ agos, petitions });
+  rowsRef.current = { agos, petitions };
+
+  const handleAgoFieldChange = useCallback((key, field, value) => {
+    // Changing the department clears its sub-department
+    setAgos(prev => prev.map(a => (
+      a.key !== key ? a : { ...a, [field]: value, ...(field === 'department' ? { subDepartment: '' } : {}) }
+    )));
+  }, []);
+
+  /* Changes one AGO's status / petition (change.patch always carries petitionKey unless
+   * change.newPetition is set), or removes the row (change.remove), and keeps the stay
+   * petitions in step: a petition lives only while an AGO on Stay points at it. Asks first
+   * when that would discard stay details already typed in. */
+  const updateAgoRow = useCallback((agoKey, change) => {
+    const apply = () => {
+      const { agos: rows, petitions: current } = rowsRef.current;
+      let nextPetitions = current;
+      let nextAgos;
+      if (change.remove) {
+        nextAgos = rows.filter(a => a.key !== agoKey);
+        if (nextAgos.length === 0) nextAgos = [blankAgo()];
+      } else {
+        let patch = change.patch;
+        if (change.newPetition) {
+          const fresh = blankPetition(newKey('p'));
+          nextPetitions = [...current, fresh];
+          patch = { ...patch, petitionKey: fresh.key };
+        }
+        nextAgos = rows.map(a => (a.key === agoKey ? { ...a, ...patch } : a));
+      }
+      setAgos(nextAgos);
+      setPetitions(nextPetitions.filter(p => nextAgos.some(a => a.petitionKey === p.key)));
+    };
+
+    const { agos: rows, petitions: current } = rowsRef.current;
+    const ago = rows.find(a => a.key === agoKey);
+    if (!ago) return;
+    const own = current.find(p => p.key === ago.petitionKey);
+    const leaves = own && (change.remove || change.newPetition || change.patch.petitionKey !== own.key);
+    const lastPetitioner = leaves && !rows.some(a => a.key !== agoKey && a.petitionKey === own.key);
+    if (lastPetitioner && petitionHasData(own)) {
+      setConfirm({
+        title: change.remove ? 'Remove this AGO?' : 'Remove the stay details?',
+        message: `${ago.name.trim() || 'This AGO'} is the only petitioner in ${petitionLabel(own) || 'this petition'}. The stay details entered for it will be removed.`,
+        confirmLabel: change.remove ? 'Remove AGO' : 'Remove Stay Details',
+        onConfirm: apply
+      });
+    } else {
+      apply();
     }
-    setAgos(agos.filter((_, i) => i !== index));
-  };
+  }, []);
 
-  const handleAgoChange = (index, field, value) => {
-    const updated = [...agos];
-    updated[index] = { ...updated[index], [field]: value };
-    // If department changes, clear subDepartment
-    if (field === 'department') {
-      updated[index].subDepartment = '';
-    }
-    setAgos(updated);
-  };
+  const handleRemoveAgo = useCallback((agoKey) => updateAgoRow(agoKey, { remove: true }), [updateAgoRow]);
 
-  const getSubDeptOptions = (deptName) => {
-    if (!deptName) return [];
-    const deptObj = departments.find(d => d.name === deptName);
-    if (!deptObj) return [];
-    return subDepartments.filter(sd => sd.parentId === deptObj.id).map(sd => ({ value: sd.name, label: sd.name }));
-  };
+  // Choosing Stay opens stay details for the AGO; any other status closes them
+  const handleAgoStatusChange = useCallback((agoKey, status) => {
+    if (status === AGO_STAY) updateAgoRow(agoKey, { patch: { status }, newPetition: true });
+    else updateAgoRow(agoKey, { patch: { status, petitionKey: null } });
+  }, [updateAgoRow]);
+
+  // "Same petition as …" joins another AGO's petition; "Separate petition" starts a new one
+  const handleAgoPetitionChange = useCallback((agoKey, value) => {
+    if (value === NEW_PETITION) updateAgoRow(agoKey, { patch: {}, newPetition: true });
+    else updateAgoRow(agoKey, { patch: { petitionKey: value } });
+  }, [updateAgoRow]);
+
+  const handlePetitionChange = useCallback((key, field, value) => {
+    setPetitions(prev => prev.map(p => (p.key === key ? { ...p, [field]: value } : p)));
+  }, []);
+
+  // Petitions are numbered in the order their first petitioner appears in the AGO table
+  const orderedPetitions = useMemo(() => {
+    const firstRow = (p) => agos.findIndex(a => a.petitionKey === p.key);
+    return [...petitions].sort((a, b) => firstRow(a) - firstRow(b));
+  }, [agos, petitions]);
+
+  /* Petition picker of each AGO on Stay — "Same petition as …" / "Separate petition" — offered
+   * once more than one AGO is on Stay. Rebuilt only when who is on stay with whom changes
+   * (the signature), so other rows are not re-rendered while typing. */
+  const staySignature = agos.map(a => (a.status === AGO_STAY ? `${a.key}\u0001${a.petitionKey}\u0001${a.name.trim()}` : '')).join('\u0002');
+  const petitionChoices = useMemo(() => {
+    const onStay = agos.filter(a => a.status === AGO_STAY);
+    const choices = new Map();
+    if (onStay.length < 2) return choices;
+    onStay.forEach(ago => {
+      const list = orderedPetitions.map((p, i) => {
+        const others = onStay.filter(o => o.key !== ago.key && o.petitionKey === p.key).map(o => o.name.trim() || 'another AGO');
+        const label = p.key === ago.petitionKey
+          ? (others.length ? `Petition ${i + 1} · with ${others.join(', ')}` : `Petition ${i + 1} · separate petition`)
+          : `Same petition as ${others.join(', ')}`;
+        return { value: p.key, label };
+      });
+      if (onStay.some(o => o.key !== ago.key && o.petitionKey === ago.petitionKey)) list.push({ value: NEW_PETITION, label: 'Separate petition' });
+      choices.set(ago.key, list);
+    });
+    return choices;
+  }, [staySignature]); // the signature covers every input the list is built from
 
   // Conditional section visibility rules
   const showCourtDetails = caseStage === 'PT';
-  const showHighCourt = isCaseStay === 'Yes';
-  const showSupremeCourt = showHighCourt && (hcClcOpinion === 'Fit' || petitionerAppealToSc === 'Yes');
+  const showHighCourt = orderedPetitions.length > 0; // some AGO is on Stay
 
   const sectionSteps = useMemo(() => {
-    const numerals = ['I', 'II', 'III', 'IV'];
+    const numerals = ['I', 'II', 'III'];
     let idx = 1; // Section I is always Case & FIR Details
     const court = showCourtDetails ? numerals[idx++] : null;
     const hc = showHighCourt ? numerals[idx++] : null;
-    const sc = showSupremeCourt ? numerals[idx++] : null;
-    return { fir: 'I', court, hc, sc };
-  }, [showCourtDetails, showHighCourt, showSupremeCourt]);
+    return { fir: 'I', court, hc };
+  }, [showCourtDetails, showHighCourt]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -541,10 +639,6 @@ function CourtCaseFormInner({
       setErrorMsg('4-digit Year is required in YYYY format (e.g. 2026).');
       return;
     }
-    if (!isCaseStay) {
-      setErrorMsg('Please select whether the case is Stay (YES / NO).');
-      return;
-    }
 
     const fullCrimeNo = `KLA/${districtCode}/${crimeNumber.padStart(3, '0')}/${crimeYear}`;
 
@@ -556,15 +650,47 @@ function CourtCaseFormInner({
         section: (as.section || '').trim()
       }));
 
-    // Filter valid AGO rows
-    const validAgos = agos
-      .filter(a => (a.name && a.name.trim()) || (a.designation && a.designation.trim()) || (a.department && a.department.trim()))
-      .map(a => ({
-        name: (a.name || '').trim(),
-        designation: (a.designation || '').trim(),
+    // AGO rows: status is mandatory, and an AGO on Stay must be named (they are the petitioner)
+    const validAgos = [];
+    for (let i = 0; i < agos.length; i++) {
+      const a = agos[i];
+      const name = a.name.trim();
+      const designation = a.designation.trim();
+      if (!name && !designation && !a.department && !a.status) continue; // untouched row
+      if (!name && !designation && !a.department) {
+        setErrorMsg(`AGO ${i + 1}: enter the name of the AGO.`);
+        return;
+      }
+      if (!a.status) {
+        setErrorMsg(`AGO ${i + 1}${name ? ` (${name})` : ''}: select the status — ${AGO_STATUSES.join(', ')}.`);
+        return;
+      }
+      if (a.status === AGO_STAY && !name) {
+        setErrorMsg(`AGO ${i + 1}: enter the name of the AGO who is on stay.`);
+        return;
+      }
+      validAgos.push({
+        key: a.key,
+        name,
+        designation,
         department: (a.department || '').trim(),
-        subDepartment: (a.subDepartment || '').trim()
-      }));
+        subDepartment: (a.subDepartment || '').trim(),
+        status: a.status,
+        petitionKey: a.status === AGO_STAY ? a.petitionKey : null
+      });
+    }
+
+    for (let i = 0; i < orderedPetitions.length; i++) {
+      const p = orderedPetitions[i];
+      const no = p.hcPetitionNo.trim().toLowerCase();
+      const twin = orderedPetitions.findIndex((o, j) =>
+        j < i && no && p.hcBench && o.hcBench === p.hcBench && o.hcPetitionNo.trim().toLowerCase() === no &&
+        (!o.hcPetitionType || !p.hcPetitionType || o.hcPetitionType === p.hcPetitionType));
+      if (twin >= 0) {
+        setErrorMsg(`Petition ${i + 1} has the same bench and petition number as Petition ${twin + 1}. If these AGOs filed one petition together, choose "Same petition as…" under the AGO's status.`);
+        return;
+      }
+    }
 
     const primaryAct = validActSections.map(a => a.act).filter(Boolean).join(', ') || null;
     const allSections = validActSections.map(a => a.section).filter(Boolean).join(', ') || null;
@@ -580,7 +706,6 @@ function CourtCaseFormInner({
       courtName: showCourtDetails ? (courtName || null) : null,
       sppName: showCourtDetails ? (sppName || null) : null,
       caseStage: caseStage || null,
-      isCaseStay,
       ccNo: showCourtDetails ? (ccNo.trim() || null) : null,
       ioName: ioName.trim() || null,
       ioDesignation: ioDesignation.trim() || null,
@@ -588,38 +713,19 @@ function CourtCaseFormInner({
       // Act & Sections
       actSections: validActSections,
 
-      // AGOs
+      // AGOs with their status; an AGO on Stay points at the petition they filed
       agos: validAgos,
 
-      // High Court (only when Is the Case is Stay === YES)
-      hcBench: showHighCourt ? (hcBench || null) : null,
-      hcCourtHall: showHighCourt ? (hcCourtHall.trim() || null) : null,
-      hcPetitionType: showHighCourt ? (hcPetitionType || null) : null,
-      hcPetitionNo: showHighCourt ? (hcPetitionNo.trim() || null) : null,
-      hcPetitionDate: showHighCourt ? (hcPetitionDate || null) : null,
-      hcStayDate: showHighCourt ? (hcStayDate || null) : null,
-      hcStayType: showHighCourt ? (hcStayType || null) : null,
-      hcCounselInformedDate: showHighCourt ? (hcCounselInformedDate || null) : null,
-      hcPetitionerName: showHighCourt ? (hcPetitionerName.trim() || null) : null,
-      hcRespondents: showHighCourt ? (hcRespondents || null) : null,
-      hcParawiseRemarksDate: showHighCourt ? (hcParawiseRemarksDate || null) : null,
-      hcNextHearingDate: showHighCourt ? (hcNextHearingDate || null) : null,
-      hcCourtOrders: showHighCourt ? (hcCourtOrders || null) : null,
-      hcCounselName: showHighCourt ? (hcCounselName.trim() || null) : null,
-      hcClcIntimationDate: showHighCourt ? (hcClcIntimationDate || null) : null,
-      hcClcOpinion: showHighCourt ? (hcClcOpinion || null) : null,
-      hcClcOpinionDate: showHighCourt ? (hcClcOpinionDate || null) : null,
-      petitionerAppealToSc: showHighCourt ? (petitionerAppealToSc || null) : null,
-
-      // Supreme Court (only when High Court is shown AND (CLC Opinion === Fit OR Petitioner Appeal === YES))
-      scPetitionType: showSupremeCourt ? (scPetitionType || null) : null,
-      scPetitionNo: showSupremeCourt ? (scPetitionNo.trim() || null) : null,
-      scPetitionDate: showSupremeCourt ? (scPetitionDate || null) : null,
-      scPetitionerName: showSupremeCourt ? (scPetitionerName.trim() || null) : null,
-      scRespondents: showSupremeCourt ? (scRespondents.trim() || null) : null,
-      scHearingDate: showSupremeCourt ? (scHearingDate || null) : null,
-      scCourtOrders: showSupremeCourt ? (scCourtOrders.trim() || null) : null,
-      scCounselName: showSupremeCourt ? (scCounselName.trim() || null) : null
+      // Stay details — one entry per High Court petition. A petition's Supreme Court details
+      // are kept only while its CLC opinion is Fit or the petitioner has appealed.
+      petitions: orderedPetitions.map(p => {
+        const showSc = p.hcClcOpinion === 'Fit' || p.petitionerAppealToSc === 'Yes';
+        const row = { key: p.key };
+        [...PETITION_TEXT_FIELDS, ...PETITION_DATE_FIELDS].forEach(f => {
+          row[f] = f.startsWith('sc') && !showSc ? null : (p[f].trim() || null);
+        });
+        return row;
+      })
     };
 
     setSubmitting(true);
@@ -648,8 +754,6 @@ function CourtCaseFormInner({
   const today = new Date().toISOString().slice(0, 10);
   const filledActs = caseActSections.filter(as => as.act || as.section).length;
   const filledAgos = agos.filter(a => a.name || a.designation || a.department).length;
-
-  const thClass = 'py-2.5 px-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-text-soft';
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5 w-full pb-2">
@@ -686,7 +790,7 @@ function CourtCaseFormInner({
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-xl bg-brick-bg border border-brick-soft text-brick flex items-start gap-2.5" role="alert">
+        <div ref={errorRef} className="scroll-mt-28 p-3.5 rounded-xl bg-brick-bg border border-brick-soft text-brick flex items-start gap-2.5" role="alert">
           <AlertCircle className="w-[18px] h-[18px] flex-shrink-0 mt-0.5" />
           <div className="text-[13px] font-medium">{errorMsg}</div>
         </div>
@@ -700,7 +804,7 @@ function CourtCaseFormInner({
               <SearchableSelect
                 value={districtId}
                 onChange={handleDistrictChange}
-                options={districts.map(d => ({ value: d.id, label: d.shortName ? `${d.name} (${d.shortName})` : d.name }))}
+                options={districtOptions}
                 label="Select District"
                 placeholder="Select district"
                 disabled={!canSelectAnyDistrict}
@@ -776,33 +880,15 @@ function CourtCaseFormInner({
               </thead>
               <tbody className="divide-y divide-[#EFEAD9]">
                 {caseActSections.map((item, idx) => (
-                  <tr key={idx}>
-                    <td className="py-2.5 px-3 text-center"><RowNumber n={idx + 1} /></td>
-                    <td className="py-2.5 px-3">
-                      <SearchableSelect
-                        className="w-full"
-                        value={item.act}
-                        onChange={val => handleActSectionChange(idx, 'act', val)}
-                        options={[{ value: '', label: 'Select Act' }, ...acts.map(a => ({ value: a.name, label: a.name }))]}
-                        label="Select Act"
-                        placeholder="Select act"
-                      />
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <SearchableSelect
-                        className="w-full"
-                        value={item.section}
-                        onChange={val => handleActSectionChange(idx, 'section', val)}
-                        options={[{ value: '', label: 'Select Section' }, ...getSectionsForAct(item.act)]}
-                        label="Select Section"
-                        placeholder={item.act ? 'Select section' : 'Select act first'}
-                        disabled={!item.act}
-                      />
-                    </td>
-                    <td className="py-2.5 px-3 text-center">
-                      <RemoveRowButton onClick={() => handleRemoveActSection(idx)} label={`Remove act & section row ${idx + 1}`} />
-                    </td>
-                  </tr>
+                  <ActSectionRow
+                    key={idx}
+                    item={item}
+                    idx={idx}
+                    actOptions={actOptions}
+                    sectionOptions={sectionsByAct.get(item.act) || NO_SECTIONS}
+                    onChange={handleActSectionChange}
+                    onRemove={handleRemoveActSection}
+                  />
                 ))}
               </tbody>
             </table>
@@ -812,56 +898,36 @@ function CourtCaseFormInner({
 
         <Group
           title="Accused Government Officials (AGO)"
-          hint="Public servants named in the FIR. Department and sub-department come from the masters."
+          hint="Public servants named in the FIR, each with their status. Selecting Stay opens the stay details for that AGO below."
           action={<span className="text-[11.5px] text-ink-text-faint">{filledAgos} added · max 50</span>}
         >
           <div className="overflow-x-auto rounded-lg border border-rule/80">
-            <table className="w-full min-w-[920px] border-collapse bg-white table-fixed">
+            <table className="w-full min-w-[1120px] border-collapse bg-white table-fixed">
               <thead>
                 <tr className="bg-[#F8F5EE] border-b border-rule/70">
                   <th className={`${thClass} w-12 !text-center`}>#</th>
-                  <th className={`${thClass} w-[24%]`}>Name of the AGO</th>
-                  <th className={`${thClass} w-[20%]`}>Designation</th>
-                  <th className={`${thClass} w-[25%]`}>Department</th>
+                  <th className={`${thClass} w-[18%]`}>Name of the AGO</th>
+                  <th className={`${thClass} w-[17%]`}>Designation</th>
+                  <th className={`${thClass} w-[20%]`}>Department</th>
                   <th className={thClass}>Sub Department</th>
+                  <th className={`${thClass} w-[17%]`}>Status <span className="text-brick" title="Required">*</span></th>
                   <th className={`${thClass} w-14`}><span className="sr-only">Remove</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFEAD9]">
                 {agos.map((ago, idx) => (
-                  <tr key={idx}>
-                    <td className="py-2.5 px-3 text-center"><RowNumber n={idx + 1} /></td>
-                    <td className="py-2.5 px-3">
-                      <input type="text" className="app-input" placeholder="Full name" value={ago.name} onChange={e => handleAgoChange(idx, 'name', e.target.value)} />
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <input type="text" className="app-input" placeholder="e.g. Village Accountant" value={ago.designation} onChange={e => handleAgoChange(idx, 'designation', e.target.value)} />
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <SearchableSelect
-                        className="w-full"
-                        value={ago.department}
-                        onChange={val => handleAgoChange(idx, 'department', val)}
-                        options={[{ value: '', label: 'Select Department' }, ...departments.map(d => ({ value: d.name, label: d.name }))]}
-                        label="Department"
-                        placeholder="Select department"
-                      />
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <SearchableSelect
-                        className="w-full"
-                        value={ago.subDepartment}
-                        onChange={val => handleAgoChange(idx, 'subDepartment', val)}
-                        options={[{ value: '', label: 'Select Sub Department' }, ...getSubDeptOptions(ago.department)]}
-                        label="Sub Department"
-                        placeholder={ago.department ? 'Select sub department' : 'Select department first'}
-                        disabled={!ago.department}
-                      />
-                    </td>
-                    <td className="py-2.5 px-3 text-center">
-                      <RemoveRowButton onClick={() => handleRemoveAgo(idx)} label={`Remove AGO row ${idx + 1}`} />
-                    </td>
-                  </tr>
+                  <AgoRow
+                    key={ago.key}
+                    ago={ago}
+                    idx={idx}
+                    departmentOptions={departmentOptions}
+                    subDepartmentOptions={subDepartmentsByDepartment.get(ago.department) || NO_SUB_DEPARTMENTS}
+                    petitionChoices={petitionChoices.get(ago.key) || null}
+                    onFieldChange={handleAgoFieldChange}
+                    onStatusChange={handleAgoStatusChange}
+                    onPetitionChange={handleAgoPetitionChange}
+                    onRemove={handleRemoveAgo}
+                  />
                 ))}
               </tbody>
             </table>
@@ -869,8 +935,8 @@ function CourtCaseFormInner({
           <AddRowButton onClick={handleAddAgo} disabled={agos.length >= 50} label="Add another official" />
         </Group>
 
-        <Group title="Investigation Status" hint="Investigating officer, current stage of the case, and stay status.">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
+        <Group title="Investigation Status" hint="Investigating officer and the current stage of the case.">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-4">
             <Field
               label="IO / Holding IO (Officer Name)"
               help={!districtId ? 'Select district above to list officers.' : 'Selecting an officer auto-fills their rank.'}
@@ -907,49 +973,7 @@ function CourtCaseFormInner({
                 )}
               </select>
             </Field>
-            <Field
-              label="Is the Case is Stay"
-              required
-              labelClassName="!font-extrabold text-[13.5px] text-ink-text"
-              help="Select YES to enter Stay & Hon'ble High Court details."
-            >
-              <select
-                className="app-input font-bold"
-                value={isCaseStay}
-                onChange={e => setIsCaseStay(e.target.value)}
-                required
-              >
-                <option value="">Select YES / NO</option>
-                <option value="Yes">YES</option>
-                <option value="No">NO</option>
-              </select>
-            </Field>
           </div>
-
-          {showHighCourt && (
-            <div className="mt-5 p-4 lg:p-5 rounded-xl border border-[#DFCE9F] bg-[#FAF6ED]/80">
-              <div className="text-[11.5px] font-semibold uppercase tracking-[0.09em] text-brass mb-3 pb-1.5 border-b border-dashed border-rule/80">
-                Stay Details
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-5 gap-y-4">
-                <Field label="Date of Stay">
-                  <input type="date" max={today} className="app-input bg-white" value={hcStayDate} onChange={e => setHcStayDate(e.target.value)} />
-                </Field>
-                <Field label="Stay Type">
-                  <SearchableSelect
-                    value={hcStayType}
-                    onChange={setHcStayType}
-                    options={[{ value: '', label: 'Select Stay Type' }, ...stayTypes.map(s => ({ value: s.name, label: s.name }))]}
-                    label="Select Stay Type"
-                    placeholder="Select Stay Type"
-                  />
-                </Field>
-                <Field label="Info Given to IO by Counsel" help="Date the counsel informed the IO about the stay.">
-                  <input type="date" max={today} className="app-input bg-white" value={hcCounselInformedDate} onChange={e => setHcCounselInformedDate(e.target.value)} />
-                </Field>
-              </div>
-            </div>
-          )}
         </Group>
       </Section>
 
@@ -1000,146 +1024,16 @@ function CourtCaseFormInner({
         </Section>
       )}
 
-      {/* ── Hon'ble High Court (Visible only when Is the Case is Stay === YES) ── */}
+      {/* ── Hon'ble High Court — Stay Details (visible only while an AGO's status is Stay) ── */}
       {showHighCourt && (
-        <Section id="cc-hc" step={sectionSteps.hc} title="Hon'ble High Court — Stay Details" subtitle="Petition, hearings and orders, and the CLC opinion." icon={Scale}>
-          <Group title="Petition">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-              <Field label="High Court Bench">
-                <select className="app-input" value={hcBench} onChange={e => setHcBench(e.target.value)}>
-                  <option value="">Select bench</option>
-                  {HC_BENCHES.map(b => <option key={b} value={b}>{b}</option>)}
-                </select>
-              </Field>
-              <Field label="Court Hall" hint="Up to 6 digits">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="e.g. 4"
-                  className="app-input font-mono tracking-wider"
-                  value={hcCourtHall}
-                  onChange={e => setHcCourtHall(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                />
-              </Field>
-              <Field label="Petition Type">
-                <select className="app-input" value={hcPetitionType} onChange={e => setHcPetitionType(e.target.value)}>
-                  <option value="">Select petition type</option>
-                  {HC_PETITION_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </Field>
-              <Field label="Petition No." hint="e.g. 1250/2024">
-                <input
-                  type="text"
-                  maxLength={20}
-                  placeholder="1250/2024"
-                  className="app-input font-mono tracking-wider"
-                  value={hcPetitionNo}
-                  onChange={e => setHcPetitionNo(onlyCaseNo(e.target.value))}
-                />
-              </Field>
-              <Field label="Date of Petition">
-                <input type="date" max={today} className="app-input" value={hcPetitionDate} onChange={e => setHcPetitionDate(e.target.value)} />
-              </Field>
-              <Field label="Petitioner Name" className="sm:col-span-1 lg:col-span-2">
-                <input type="text" className="app-input" placeholder="Name of the petitioner" value={hcPetitionerName} onChange={e => setHcPetitionerName(e.target.value)} />
-              </Field>
-              <Field label="Respondents">
-                <input type="text" className="app-input" placeholder="e.g. State by Lokayukta Police" value={hcRespondents} onChange={e => setHcRespondents(e.target.value)} />
-              </Field>
-            </div>
-          </Group>
-
-          <Group title="Hearings & Orders">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-              <Field label="Parawise Remarks Submitted by IO" help="Date submitted.">
-                <input type="date" max={today} className="app-input" value={hcParawiseRemarksDate} onChange={e => setHcParawiseRemarksDate(e.target.value)} />
-              </Field>
-              <Field label="Next Hearing Date">
-                <input type="date" className="app-input" value={hcNextHearingDate} onChange={e => setHcNextHearingDate(e.target.value)} />
-              </Field>
-              <Field label="Orders of the Court">
-                <select className="app-input" value={hcCourtOrders} onChange={e => setHcCourtOrders(e.target.value)}>
-                  <option value="">Pending / stay in force</option>
-                  {HC_COURT_ORDERS.map(o => <option key={o} value={o}>{o}</option>)}
-                </select>
-              </Field>
-              <Field label="Name of the Counsel">
-                <input type="text" className="app-input" placeholder="Advocate / counsel" value={hcCounselName} onChange={e => setHcCounselName(e.target.value)} />
-              </Field>
-            </div>
-          </Group>
-
-          <Group title="CLC Opinion & Supreme Court Appeal">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-              <Field label="Intimation to CLC by Counsel" help="Date intimated.">
-                <input type="date" max={today} className="app-input" value={hcClcIntimationDate} onChange={e => setHcClcIntimationDate(e.target.value)} />
-              </Field>
-              <Field label="Opinion of CLC" help="Select Fit to open Supreme Court details.">
-                <select className="app-input" value={hcClcOpinion} onChange={e => setHcClcOpinion(e.target.value)}>
-                  <option value="">Select opinion</option>
-                  {CLC_OPINIONS.map(op => <option key={op} value={op}>{op}</option>)}
-                </select>
-              </Field>
-              <Field label="Opinion Date">
-                <input type="date" max={today} className="app-input" value={hcClcOpinionDate} onChange={e => setHcClcOpinionDate(e.target.value)} />
-              </Field>
-              <Field label="Petitioner Appeal to Supreme Court" help="Select YES to open Supreme Court details.">
-                <select
-                  className="app-input font-semibold"
-                  value={petitionerAppealToSc}
-                  onChange={e => setPetitionerAppealToSc(e.target.value)}
-                >
-                  <option value="">Select YES / NO</option>
-                  <option value="Yes">YES</option>
-                  <option value="No">NO</option>
-                </select>
-              </Field>
-            </div>
-          </Group>
-        </Section>
-      )}
-
-      {/* ── Hon'ble Supreme Court (Visible only when HC is open AND (CLC Opinion === Fit OR Petitioner Appeal === YES)) ── */}
-      {showSupremeCourt && (
-        <Section id="cc-sc" step={sectionSteps.sc} title="Hon'ble Supreme Court" subtitle="Special Leave Petition or diary details." icon={Gavel}>
-          <Group title="Petition">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-              <Field label="Petition Type">
-                <select className="app-input" value={scPetitionType} onChange={e => setScPetitionType(e.target.value)}>
-                  <option value="">Select type</option>
-                  {SC_PETITION_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </Field>
-              <Field label="Petition No. / Diary No.">
-                <input type="text" className="app-input font-mono" placeholder="e.g. SLP (Crl) 1234/2026" value={scPetitionNo} onChange={e => setScPetitionNo(e.target.value)} />
-              </Field>
-              <Field label="Date of Petition">
-                <input type="date" max={today} className="app-input" value={scPetitionDate} onChange={e => setScPetitionDate(e.target.value)} />
-              </Field>
-              <Field label="Petitioner Name">
-                <input type="text" className="app-input" placeholder="Name of the petitioner" value={scPetitionerName} onChange={e => setScPetitionerName(e.target.value)} />
-              </Field>
-              <Field label="Respondents" className="sm:col-span-2">
-                <input type="text" className="app-input" placeholder="Respondents" value={scRespondents} onChange={e => setScRespondents(e.target.value)} />
-              </Field>
-            </div>
-          </Group>
-
-          <Group title="Hearing & Orders">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-              <Field label="Hearing Date">
-                <input type="date" className="app-input" value={scHearingDate} onChange={e => setScHearingDate(e.target.value)} />
-              </Field>
-              <Field label="Orders of the Court" className="sm:col-span-1 lg:col-span-2">
-                <input type="text" className="app-input" placeholder="e.g. Notice issued, Dismissed" value={scCourtOrders} onChange={e => setScCourtOrders(e.target.value)} />
-              </Field>
-              <Field label="Name of the Counsel">
-                <input type="text" className="app-input" placeholder="SC advocate / counsel" value={scCounselName} onChange={e => setScCounselName(e.target.value)} />
-              </Field>
-            </div>
-          </Group>
-        </Section>
+        <StayDetailsEditor
+          step={sectionSteps.hc}
+          agos={agos}
+          petitions={orderedPetitions}
+          stayTypes={stayTypes}
+          today={today}
+          onChange={handlePetitionChange}
+        />
       )}
 
       {/* Sticky action bar */}
@@ -1159,6 +1053,15 @@ function CourtCaseFormInner({
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={!!confirm}
+        title={confirm?.title}
+        message={confirm?.message}
+        confirmLabel={confirm?.confirmLabel}
+        onConfirm={() => { confirm.onConfirm(); setConfirm(null); }}
+        onCancel={() => setConfirm(null)}
+      />
     </form>
   );
 }

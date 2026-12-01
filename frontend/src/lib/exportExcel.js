@@ -1,9 +1,7 @@
 import { apiFetch } from '../lib/api';
-import { hasCaseStay } from '../lib/courtCases';
+import { caseStaySummary, petitionLabel, petitionerNames, STATUS_META, PENDING } from '../lib/courtCases';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
-
-const authHeaders = () => ({ 'Authorization': `Bearer ${localStorage.getItem('token')}` });
 
 /* ===========================================================================
  *  Petition register export
@@ -1834,7 +1832,8 @@ export async function exportDistrictRespondentsStatisticsExcel({
 
 /* ===========================================================================
  *  Tabular module reports (officer / court case matrices and registers)
- *  One sheet per call: title band, generated stamp, table with optional totals row.
+ *  Each sheet: title band, generated stamp, table with optional totals row.
+ *  `extraSheets` adds further sheets ({ sheetName, reportTitle, columns, rows, totalsRow }) to the same workbook.
  * ======================================================================== */
 export async function exportTabularReportExcel({
   bannerTitle = 'KARNATAKA LOKAYUKTA · OFFICERS REGISTER',
@@ -1844,85 +1843,90 @@ export async function exportTabularReportExcel({
   columns,
   rows,
   totalsRow = null,
+  extraSheets = [],
   fileSlug = 'Officer_Report'
 }) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = localStorage.getItem('fullName') || 'System';
   workbook.created = new Date();
 
-  const sheet = workbook.addWorksheet(sheetName.slice(0, 31), {
-    pageSetup: {
-      paperSize: 9,
-      orientation: columns.length > 8 ? 'landscape' : 'portrait',
-      fitToPage: true,
-      fitToWidth: 1,
-      fitToHeight: 0,
-      margins: { left: 0.4, right: 0.4, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 },
-      horizontalCentered: true
-    },
-    headerFooter: {
-      oddFooter: `&L${reportTitle}&RPage &P of &N`
-    }
-  });
-
-  const lastCol = columns.length;
+  const now = new Date();
+  const stamp = `${now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-')} ${now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
   const thin = (argb) => ({ style: 'thin', color: { argb } });
   const box = (argb) => ({ top: thin(argb), left: thin(argb), bottom: thin(argb), right: thin(argb) });
 
-  const band = (rowNo, value, font, fill) => {
-    sheet.mergeCells(rowNo, 1, rowNo, lastCol);
-    const cell = sheet.getCell(rowNo, 1);
-    cell.value = value;
-    cell.font = { name: 'Aptos', ...font };
-    cell.alignment = { horizontal: 'center', vertical: 'middle' };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } };
-    sheet.getRow(rowNo).height = rowNo === 1 ? 26 : 20;
-  };
-
-  const now = new Date();
-  const stamp = `${now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-')} ${now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
-
-  band(1, bannerTitle, { size: 15, bold: true, color: { argb: 'FFFFFFFF' } }, 'FF000E89');
-  band(2, reportTitle, { size: 13, bold: true, color: { argb: 'FF000E89' } }, 'FFD9E1F2');
-  band(3, `Jurisdiction: ${scopeLabel}   ·   Generated: ${stamp}`, { size: 10.5, italic: true }, 'FFD9E1F2');
-
-  const HEADER_ROW = 5;
-  const header = sheet.getRow(HEADER_ROW);
-  header.values = columns.map(c => c.header);
-  header.height = 32;
-  header.eachCell(cell => {
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
-    cell.font = { name: 'Aptos', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-    cell.border = box('FF000000');
-  });
-
-  columns.forEach((c, i) => { sheet.getColumn(i + 1).width = c.width || 14; });
-
-  const writeRow = (record, rowNo, { isTotal = false, zebra = false } = {}) => {
-    const row = sheet.getRow(rowNo);
-    row.values = columns.map(c => record[c.key] ?? '');
-    row.height = 20;
-    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-      const col = columns[colNumber - 1];
-      cell.font = { name: 'Aptos', size: 10.5, bold: isTotal || col?.bold };
-      cell.alignment = { horizontal: col?.align || 'center', vertical: 'middle', wrapText: !!col?.wrap };
-      cell.border = box(isTotal ? 'FF000000' : 'FFBFBFBF');
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isTotal ? 'FFFFF2CC' : zebra ? 'FFF2F2F2' : 'FFFFFFFF' } };
+  const buildSheet = ({ sheetName: name, reportTitle: title, columns: cols, rows: records, totalsRow: totals = null }) => {
+    const sheet = workbook.addWorksheet(name.slice(0, 31), {
+      pageSetup: {
+        paperSize: 9,
+        orientation: cols.length > 8 ? 'landscape' : 'portrait',
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 0,
+        margins: { left: 0.4, right: 0.4, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 },
+        horizontalCentered: true
+      },
+      headerFooter: {
+        oddFooter: `&L${title}&RPage &P of &N`
+      }
     });
+
+    const lastCol = cols.length;
+    const band = (rowNo, value, font, fill) => {
+      sheet.mergeCells(rowNo, 1, rowNo, lastCol);
+      const cell = sheet.getCell(rowNo, 1);
+      cell.value = value;
+      cell.font = { name: 'Aptos', ...font };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } };
+      sheet.getRow(rowNo).height = rowNo === 1 ? 26 : 20;
+    };
+
+    band(1, bannerTitle, { size: 15, bold: true, color: { argb: 'FFFFFFFF' } }, 'FF000E89');
+    band(2, title, { size: 13, bold: true, color: { argb: 'FF000E89' } }, 'FFD9E1F2');
+    band(3, `Jurisdiction: ${scopeLabel}   ·   Generated: ${stamp}`, { size: 10.5, italic: true }, 'FFD9E1F2');
+
+    const HEADER_ROW = 5;
+    const header = sheet.getRow(HEADER_ROW);
+    header.values = cols.map(c => c.header);
+    header.height = 32;
+    header.eachCell(cell => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
+      cell.font = { name: 'Aptos', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.border = box('FF000000');
+    });
+
+    cols.forEach((c, i) => { sheet.getColumn(i + 1).width = c.width || 14; });
+
+    const writeRow = (record, rowNo, { isTotal = false, zebra = false } = {}) => {
+      const row = sheet.getRow(rowNo);
+      row.values = cols.map(c => record[c.key] ?? '');
+      row.height = 20;
+      row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+        const col = cols[colNumber - 1];
+        cell.font = { name: 'Aptos', size: 10.5, bold: isTotal || col?.bold };
+        cell.alignment = { horizontal: col?.align || 'center', vertical: 'middle', wrapText: !!col?.wrap };
+        cell.border = box(isTotal ? 'FF000000' : 'FFBFBFBF');
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isTotal ? 'FFFFF2CC' : zebra ? 'FFF2F2F2' : 'FFFFFFFF' } };
+      });
+    };
+
+    if (records.length === 0) {
+      sheet.mergeCells(HEADER_ROW + 1, 1, HEADER_ROW + 1, lastCol);
+      sheet.getCell(HEADER_ROW + 1, 1).value = 'No records for the selected filters.';
+      sheet.getCell(HEADER_ROW + 1, 1).alignment = { horizontal: 'center' };
+    } else {
+      records.forEach((r, i) => writeRow(r, HEADER_ROW + 1 + i, { zebra: i % 2 === 1 }));
+      if (totals) writeRow(totals, HEADER_ROW + 1 + records.length, { isTotal: true });
+      sheet.autoFilter = { from: { row: HEADER_ROW, column: 1 }, to: { row: HEADER_ROW, column: lastCol } };
+    }
+
+    sheet.views = [{ state: 'frozen', xSplit: 1, ySplit: HEADER_ROW, topLeftCell: `B${HEADER_ROW + 1}` }];
   };
 
-  if (rows.length === 0) {
-    sheet.mergeCells(HEADER_ROW + 1, 1, HEADER_ROW + 1, lastCol);
-    sheet.getCell(HEADER_ROW + 1, 1).value = 'No records for the selected filters.';
-    sheet.getCell(HEADER_ROW + 1, 1).alignment = { horizontal: 'center' };
-  } else {
-    rows.forEach((r, i) => writeRow(r, HEADER_ROW + 1 + i, { zebra: i % 2 === 1 }));
-    if (totalsRow) writeRow(totalsRow, HEADER_ROW + 1 + rows.length, { isTotal: true });
-    sheet.autoFilter = { from: { row: HEADER_ROW, column: 1 }, to: { row: HEADER_ROW, column: lastCol } };
-  }
-
-  sheet.views = [{ state: 'frozen', xSplit: 1, ySplit: HEADER_ROW, topLeftCell: `B${HEADER_ROW + 1}` }];
+  buildSheet({ sheetName, reportTitle, columns, rows, totalsRow });
+  extraSheets.forEach(buildSheet);
 
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -1931,6 +1935,11 @@ export async function exportTabularReportExcel({
 
 /* ===========================================================================
  *  Court cases register — same column order as the department's court case sheet
+ *
+ *  Sheet 1  Court Cases            – one row per High Court petition. A case with several
+ *                                    petitions repeats its case details on each row (so Excel
+ *                                    filters keep working); a case with none has one row.
+ *  Sheet 2  AGO-wise Status        – one row per AGO: their status and, for AGOs on Stay, the petition.
  * ======================================================================== */
 export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-wide') {
   const params = new URLSearchParams({ all: 'true' });
@@ -1942,9 +1951,101 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
 
   const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-') : '');
 
+  const coverageText = (stay) => {
+    if (stay.petitions.length === 0) return '';
+    if (stay.level === 'full') return 'Full stay';
+    if (stay.level === 'partial') return `Partial stay: ${stay.agoUnderStay} of ${stay.agoTotal} AGOs`;
+    return 'No stay in force';
+  };
+
+  const caseCells = (c, sl, stay) => ({
+    sl,
+    district: c.district?.name || '',
+    crimeNo: c.crimeNo,
+    complainantName: c.complainantName || '',
+    firRegDate: fmt(c.firRegDate),
+    act: (c.actSections && c.actSections.length > 0)
+      ? Array.from(new Set(c.actSections.map(a => a.act).filter(Boolean))).join('; ')
+      : (c.act || ''),
+    section: (c.actSections && c.actSections.length > 0)
+      ? c.actSections.map(a => a.section).filter(Boolean).join(', ')
+      : (c.section || c.sectionOfLaw || ''),
+    caseType: c.caseType || '',
+    courtName: c.courtName || '',
+    sppName: c.sppName || '',
+    agoDetails: (c.agos || []).map(a => `${a.name || 'AGO'}${a.designation ? ` (${a.designation})` : ''}${a.department ? ` - ${a.department}` : ''}${a.status ? ` [${a.status}]` : ''}`).join('; '),
+    caseStage: c.caseStage || '',
+    ccNo: c.ccNo || '',
+    ioName: c.ioName || '',
+    isCaseStay: stay.petitions.length > 0 ? 'Yes' : 'No',
+    stayCoverage: coverageText(stay),
+    // AGOs who are not under a stay in force — investigation continues for them
+    agosWithoutStay: stay.petitions.length > 0
+      ? stay.agoRows.filter(r => r.status !== PENDING).map(r => r.ago.name || 'AGO').join('; ')
+      : ''
+  });
+
+  const petitionCells = (p, index, count, agos) => ({
+    petitionSl: `${index + 1} of ${count}`,
+    petitioners: petitionerNames(p, agos),
+    hcBench: p.hcBench || '',
+    hcCourtHall: p.hcCourtHall || '',
+    hcPetitionType: p.hcPetitionType || '',
+    hcPetitionNo: p.hcPetitionNo || '',
+    hcPetitionDate: fmt(p.hcPetitionDate),
+    hcStayDate: fmt(p.hcStayDate),
+    hcStayType: p.hcStayType || '',
+    hcCounselInformedDate: fmt(p.hcCounselInformedDate),
+    hcRespondents: p.hcRespondents || '',
+    hcParawiseRemarksDate: fmt(p.hcParawiseRemarksDate),
+    hcNextHearingDate: fmt(p.hcNextHearingDate),
+    hcCourtOrders: p.hcCourtOrders || 'Stay in Force',
+    hcCounselName: p.hcCounselName || '',
+    hcClcIntimationDate: fmt(p.hcClcIntimationDate),
+    hcClcOpinion: p.hcClcOpinion || '',
+    hcClcOpinionDate: fmt(p.hcClcOpinionDate),
+    scPetitionType: p.scPetitionType || '',
+    scPetitionNo: p.scPetitionNo || '',
+    scPetitionDate: fmt(p.scPetitionDate),
+    scPetitionerName: p.scPetitionerName || '',
+    scRespondents: p.scRespondents || '',
+    scHearingDate: fmt(p.scHearingDate),
+    scCourtOrders: p.scCourtOrders || '',
+    scCounselName: p.scCounselName || ''
+  });
+
+  const rows = [];
+  const agoRows = [];
+  cases.forEach((c, idx) => {
+    const stay = caseStaySummary(c);
+    const base = caseCells(c, idx + 1, stay);
+    if (stay.petitions.length === 0) rows.push(base);
+    else stay.petitions.forEach((p, i) => rows.push({ ...base, ...petitionCells(p, i, stay.petitions.length, c.agos || []) }));
+
+    stay.agoRows.forEach(row => {
+      agoRows.push({
+        sl: agoRows.length + 1,
+        district: c.district?.name || '',
+        crimeNo: c.crimeNo,
+        caseStage: c.caseStage || '',
+        agoName: row.ago.name || '',
+        designation: row.ago.designation || '',
+        department: row.ago.department || '',
+        subDepartment: row.ago.subDepartment || '',
+        agoStatus: row.ago.status || '',
+        petitionNo: row.petition ? (petitionLabel(row.petition) || 'No. not entered') : '',
+        hcBench: row.petition?.hcBench || '',
+        stayDate: fmt(row.petition?.hcStayDate),
+        stayType: row.petition?.hcStayType || '',
+        // How the AGO's petition stands: Stay in Force / Vacated / Quashed
+        stayPosition: row.status ? STATUS_META[row.status].label : ''
+      });
+    });
+  });
+
   await exportTabularReportExcel({
     bannerTitle: 'KARNATAKA LOKAYUKTA · COURT CASES REGISTER',
-    reportTitle: 'High Court Stay & Court Cases Register',
+    reportTitle: 'Court Case Details',
     sheetName: 'Court Cases',
     scopeLabel,
     columns: [
@@ -1963,8 +2064,12 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       { header: 'CC No', key: 'ccNo', width: 12 },
       { header: 'IO / Holding IO', key: 'ioName', width: 20, align: 'left' },
       { header: 'Is Stay?', key: 'isCaseStay', width: 10 },
+      { header: 'Stay Coverage', key: 'stayCoverage', width: 22, bold: true },
+      { header: 'AGOs Not Under Stay', key: 'agosWithoutStay', width: 26, align: 'left', wrap: true },
 
-      // High Court
+      // High Court — one row per petition
+      { header: 'HC Petition', key: 'petitionSl', width: 10 },
+      { header: 'Petitioners', key: 'petitioners', width: 26, align: 'left', wrap: true },
       { header: 'High Court Bench', key: 'hcBench', width: 15 },
       { header: 'Court Hall', key: 'hcCourtHall', width: 12 },
       { header: 'HC Petition Type', key: 'hcPetitionType', width: 14 },
@@ -1973,7 +2078,6 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       { header: 'Date of Stay', key: 'hcStayDate', width: 14 },
       { header: 'Stay Type', key: 'hcStayType', width: 18, align: 'left' },
       { header: 'Info Given to IO by Counsel', key: 'hcCounselInformedDate', width: 16 },
-      { header: 'Petitioner Name', key: 'hcPetitionerName', width: 20, align: 'left' },
       { header: 'Respondents', key: 'hcRespondents', width: 16 },
       { header: 'Date of Parawise Remarks Submitted by IO', key: 'hcParawiseRemarksDate', width: 16 },
       { header: 'Next Hearing Date', key: 'hcNextHearingDate', width: 14 },
@@ -1983,7 +2087,7 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       { header: 'Opinion of CLC', key: 'hcClcOpinion', width: 14 },
       { header: 'Opinion Date', key: 'hcClcOpinionDate', width: 14 },
 
-      // Supreme Court
+      // Supreme Court — appeal arising from that petition
       { header: 'SC Petition Type', key: 'scPetitionType', width: 14 },
       { header: 'SC Petition No', key: 'scPetitionNo', width: 16 },
       { header: 'SC Date of Petition', key: 'scPetitionDate', width: 14 },
@@ -1993,56 +2097,28 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       { header: 'SC Orders of Court', key: 'scCourtOrders', width: 20, align: 'left' },
       { header: 'SC Name of Counsel', key: 'scCounselName', width: 20, align: 'left' }
     ],
-    rows: cases.map((c, idx) => ({
-      sl: idx + 1,
-      district: c.district?.name || '',
-      crimeNo: c.crimeNo,
-      complainantName: c.complainantName || '',
-      firRegDate: fmt(c.firRegDate),
-      act: (c.actSections && c.actSections.length > 0)
-        ? Array.from(new Set(c.actSections.map(a => a.act).filter(Boolean))).join('; ')
-        : (c.act || ''),
-      section: (c.actSections && c.actSections.length > 0)
-        ? c.actSections.map(a => a.section).filter(Boolean).join(', ')
-        : (c.section || c.sectionOfLaw || ''),
-      caseType: c.caseType || '',
-      courtName: c.courtName || '',
-      sppName: c.sppName || '',
-      agoDetails: (c.agos || []).map(a => `${a.name || 'AGO'}${a.designation ? ` (${a.designation})` : ''}${a.department ? ` - ${a.department}` : ''}`).join('; '),
-      caseStage: c.caseStage || '',
-      ccNo: c.ccNo || '',
-      ioName: c.ioName || '',
-      isCaseStay: c.isCaseStay || (hasCaseStay(c) ? 'Yes' : 'No'),
-
-      // High Court
-      hcBench: hasCaseStay(c) ? (c.hcBench || '') : '',
-      hcCourtHall: hasCaseStay(c) ? (c.hcCourtHall || '') : '',
-      hcPetitionType: hasCaseStay(c) ? (c.hcPetitionType || '') : '',
-      hcPetitionNo: hasCaseStay(c) ? (c.hcPetitionNo || c.wpCrlpNo || '') : '',
-      hcPetitionDate: hasCaseStay(c) ? fmt(c.hcPetitionDate) : '',
-      hcStayDate: hasCaseStay(c) ? fmt(c.hcStayDate || c.stayDate) : '',
-      hcStayType: hasCaseStay(c) ? (c.hcStayType || c.stayType || '') : '',
-      hcCounselInformedDate: hasCaseStay(c) ? fmt(c.hcCounselInformedDate || c.sppInformedDate) : '',
-      hcPetitionerName: hasCaseStay(c) ? (c.hcPetitionerName || '') : '',
-      hcRespondents: hasCaseStay(c) ? (c.hcRespondents || '') : '',
-      hcParawiseRemarksDate: hasCaseStay(c) ? fmt(c.hcParawiseRemarksDate) : '',
-      hcNextHearingDate: hasCaseStay(c) ? fmt(c.hcNextHearingDate) : '',
-      hcCourtOrders: hasCaseStay(c) ? (c.hcCourtOrders || c.hcCaseStatus || 'Stay in Force') : '',
-      hcCounselName: c.hcCounselName || '',
-      hcClcIntimationDate: fmt(c.hcClcIntimationDate),
-      hcClcOpinion: c.hcClcOpinion || '',
-      hcClcOpinionDate: fmt(c.hcClcOpinionDate),
-
-      // Supreme Court
-      scPetitionType: c.scPetitionType || '',
-      scPetitionNo: c.scPetitionNo || c.slpNo || '',
-      scPetitionDate: fmt(c.scPetitionDate),
-      scPetitionerName: c.scPetitionerName || '',
-      scRespondents: c.scRespondents || '',
-      scHearingDate: fmt(c.scHearingDate),
-      scCourtOrders: c.scCourtOrders || c.scCaseStatus || '',
-      scCounselName: c.scCounselName || ''
-    })),
+    rows,
+    extraSheets: [{
+      sheetName: 'AGO-wise Status',
+      reportTitle: 'AGO-wise Status — under investigation, charge sheeted or on stay',
+      columns: [
+        { header: 'Sl. No', key: 'sl', width: 7 },
+        { header: 'District', key: 'district', width: 16, align: 'left', bold: true },
+        { header: 'Cr. No.', key: 'crimeNo', width: 22 },
+        { header: 'Stage of the Case', key: 'caseStage', width: 18 },
+        { header: 'Name of the AGO', key: 'agoName', width: 24, align: 'left', bold: true },
+        { header: 'Designation', key: 'designation', width: 22, align: 'left' },
+        { header: 'Department', key: 'department', width: 28, align: 'left' },
+        { header: 'Sub Department', key: 'subDepartment', width: 28, align: 'left' },
+        { header: 'AGO Status', key: 'agoStatus', width: 18, bold: true },
+        { header: 'HC Petition No', key: 'petitionNo', width: 18 },
+        { header: 'High Court Bench', key: 'hcBench', width: 15 },
+        { header: 'Date of Stay', key: 'stayDate', width: 14 },
+        { header: 'Stay Type', key: 'stayType', width: 18, align: 'left' },
+        { header: 'Stay Position', key: 'stayPosition', width: 14 }
+      ],
+      rows: agoRows
+    }],
     fileSlug: 'Court_Cases_Register'
   });
 }

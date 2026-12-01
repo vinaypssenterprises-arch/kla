@@ -7,9 +7,9 @@ import {
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
-import { exportTabularReportExcel, exportCourtCasesToExcel } from '../lib/exportExcel';
+import { exportTabularReportExcel, exportCourtCasesToExcel } from '../lib/exports';
 import {
-  STATUS_META, AGING_COLORS, PENDING, fetchCourtCaseAnalytics, formatCaseDate, formatDuration, pct
+  STATUS_META, AGING_COLORS, PENDING, fetchCourtCaseAnalytics, formatCaseDate, formatDuration
 } from '../lib/courtCases';
 
 const BANNER = 'KARNATAKA LOKAYUKTA · COURT CASES REGISTER';
@@ -120,19 +120,23 @@ export default function CourtCaseReports() {
   const districtRows = useMemo(() => (data?.byDistrict || []).filter(d => !hideEmpty || d.total > 0), [data, hideEmpty]);
   const agingBuckets = data?.agingBuckets || [];
   const agingTotals = useMemo(() => Object.fromEntries((data?.aging || []).map(a => [a.key, a.count])), [data]);
+  // SPP rows cover cases with an SPP assigned or a High Court petition, not every case
+  const sppCaseTotal = (data?.bySpp || []).reduce((n, r) => n + r.total, 0);
   const needle = registerSearch.trim().toLowerCase();
   const pendingRegister = useMemo(
-    () => (data?.watchlist || []).filter(c => !needle || [c.crimeNo, c.wpCrlpNo, c.district, c.sppName, c.hcBench].some(v => (v || '').toLowerCase().includes(needle))),
+    () => (data?.watchlist || []).filter(c => !needle || [c.crimeNo, c.wpCrlpNo, c.district, c.sppName, c.hcBench, c.petitioners].some(v => (v || '').toLowerCase().includes(needle))),
     [data, needle]
   );
 
   const exportTab = async () => {
     try {
-      const statusCols = [
-        { header: 'Total Cases', key: 'total', width: 11, bold: true },
-        { header: 'Stay in Force', key: 'pending', width: 12 },
-        { header: 'Vacated', key: 'vacated', width: 10 },
-        { header: 'Quashed', key: 'quash', width: 10 }
+      // Stay in Force / Vacated / Quashed count High Court petitions (a case can have several);
+      // the first column counts cases for districts and SPPs, petitions for benches
+      const statusCols = (totalHeader) => [
+        { header: totalHeader, key: 'total', width: 11, bold: true },
+        { header: 'Stay in Force (Petitions)', key: 'pending', width: 13 },
+        { header: 'Vacated (Petitions)', key: 'vacated', width: 12 },
+        { header: 'Quashed (Petitions)', key: 'quash', width: 12 }
       ];
       const statusTotals = { total: t.total || 0, pending: t.pending || 0, vacated: t.vacated || 0, quash: t.quash || 0 };
 
@@ -145,12 +149,17 @@ export default function CourtCaseReports() {
           columns: [
             { header: 'Sl No', key: 'sl', width: 7 },
             { header: 'District', key: 'district', width: 22, align: 'left', bold: true },
-            ...statusCols,
+            ...statusCols('Total Cases'),
+            { header: 'HC Petitions', key: 'petitions', width: 11 },
+            { header: 'Partial Stay Cases', key: 'partialStay', width: 12 },
             { header: 'SLPs Filed', key: 'slp', width: 10 },
             { header: 'SPP Not Informed', key: 'sppNotInformed', width: 13 }
           ],
           rows: districtRows.map((r, i) => ({ sl: i + 1, ...r })),
-          totalsRow: { sl: '', district: 'TOTAL', ...statusTotals, slp: t.slpFiled || 0, sppNotInformed: t.sppNotInformed || 0 },
+          totalsRow: {
+            sl: '', district: 'TOTAL', ...statusTotals, petitions: t.petitions || 0, partialStay: t.partialStayCases || 0,
+            slp: t.slpFiled || 0, sppNotInformed: t.sppNotInformed || 0
+          },
           fileSlug: 'Court_Cases_District_Wise'
         });
       } else if (activeTab === 'bench') {
@@ -162,10 +171,10 @@ export default function CourtCaseReports() {
           columns: [
             { header: 'Sl No', key: 'sl', width: 7 },
             { header: 'High Court Bench', key: 'bench', width: 22, align: 'left', bold: true },
-            ...statusCols
+            ...statusCols('Petitions')
           ],
           rows: (data.byBench || []).map((r, i) => ({ sl: i + 1, ...r })),
-          totalsRow: { sl: '', bench: 'TOTAL', ...statusTotals },
+          totalsRow: { sl: '', bench: 'TOTAL', ...statusTotals, total: t.petitions || 0 },
           fileSlug: 'Court_Cases_Bench_Wise'
         });
       } else if (activeTab === 'spp') {
@@ -177,12 +186,12 @@ export default function CourtCaseReports() {
           columns: [
             { header: 'Sl No', key: 'sl', width: 7 },
             { header: 'Name of the SPP', key: 'spp', width: 26, align: 'left', bold: true },
-            ...statusCols,
+            ...statusCols('Total Cases'),
             { header: 'SPP Not Informed', key: 'notInformed', width: 13 },
             { header: 'Avg Days: Stay → SPP Informed', key: 'avgLag', width: 16 }
           ],
           rows: (data.bySpp || []).map((r, i) => ({ sl: i + 1, ...r, avgLag: r.avgLagDays ?? '' })),
-          totalsRow: { sl: '', spp: 'TOTAL', ...statusTotals, notInformed: t.sppNotInformed || 0, avgLag: t.avgSppLagDays ?? '' },
+          totalsRow: { sl: '', spp: 'TOTAL', ...statusTotals, total: sppCaseTotal, notInformed: t.sppNotInformed || 0, avgLag: t.avgSppLagDays ?? '' },
           fileSlug: 'Court_Cases_SPP_Wise'
         });
       } else {
@@ -221,6 +230,7 @@ export default function CourtCaseReports() {
           { header: 'Crime No', key: 'crimeNo', width: 10, bold: true },
           { header: 'WP/Crl.P No', key: 'wpCrlpNo', width: 18 },
           { header: 'Bench', key: 'hcBench', width: 12 },
+          { header: 'Petitioners', key: 'petitioners', width: 30, align: 'left', wrap: true },
           { header: 'Name of the SPP', key: 'sppName', width: 22, align: 'left' },
           { header: 'Stay Date', key: 'stayDate', width: 13 },
           { header: 'Stay Type', key: 'stayType', width: 20, align: 'left' },
@@ -244,9 +254,12 @@ export default function CourtCaseReports() {
     }
   };
 
-  const statusHeaders = (
+  // The first column counts cases (districts, SPPs) or petitions (benches). Stay in Force /
+  // Vacated / Quashed always count High Court petitions, since a case can have several.
+  const statusHeaders = (totalLabel, withPetitions = false) => (
     <>
-      <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>Total</th>
+      <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>{totalLabel}</th>
+      {withPetitions && <th className={`${thClass} text-center`}>HC Petitions</th>}
       {['Pending', 'Vacated', 'Quash'].map(s => (
         <th key={s} className={`${thClass} text-center`}>
           <span className="inline-flex items-center gap-1.5">
@@ -257,17 +270,23 @@ export default function CourtCaseReports() {
       ))}
     </>
   );
-  const statusCells = (r, base) => (
+  const statusCells = (r, base, withPetitions = false) => (
     <>
       <td className={`${tdClass} font-bold text-ink-text bg-[#F5F2E9]/70`}><CountLink value={r.total} to={listLink(base)} /></td>
+      {withPetitions && (
+        <td className={`${tdClass} font-semibold text-ink-text tabular-nums`}>
+          {r.petitions || <span className="text-ink-text-faint font-normal">·</span>}
+        </td>
+      )}
       <td className={tdClass}><CountLink value={r.pending} to={listLink({ ...base, hcStatus: PENDING })} tone="text-rust" /></td>
       <td className={tdClass}><CountLink value={r.vacated} to={listLink({ ...base, hcStatus: 'Vacated' })} tone="text-[#1D6FA8]" /></td>
       <td className={tdClass}><CountLink value={r.quash} to={listLink({ ...base, hcStatus: 'Quash' })} tone="text-brick" /></td>
     </>
   );
-  const statusFoot = (
+  const statusFoot = (total, petitions) => (
     <>
-      <td className={`${footTd} text-[#000E89] text-[13.5px]`}>{t.total || 0}</td>
+      <td className={`${footTd} text-[#000E89] text-[13.5px]`}>{total || 0}</td>
+      {petitions !== undefined && <td className={footTd}>{petitions || 0}</td>}
       <td className={footTd}>{t.pending || 0}</td>
       <td className={footTd}>{t.vacated || 0}</td>
       <td className={footTd}>{t.quash || 0}</td>
@@ -344,8 +363,9 @@ export default function CourtCaseReports() {
       </div>
 
       {data && !error && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           <MiniKpi icon={Gavel} label="Total Cases" value={t.total} />
+          <MiniKpi icon={Landmark} label="HC Petitions" value={t.petitions} />
           <MiniKpi icon={Hourglass} label="Stay in Force" value={t.pending} color={STATUS_META.Pending.color} />
           <MiniKpi icon={ShieldCheck} label="Vacated" value={t.vacated} color={STATUS_META.Vacated.color} />
           <MiniKpi icon={ShieldX} label="Quashed" value={t.quash} color={STATUS_META.Quash.color} />
@@ -371,14 +391,15 @@ export default function CourtCaseReports() {
       ) : (
         <>
           {activeTab === 'district' && (
-            <ReportSection title="District-wise Court Case Status" subtitle="Click any number to open those cases in the register.">
+            <ReportSection title="District-wise Court Case Status" subtitle="Stay in Force, Vacated and Quashed count High Court petitions — a case can have more than one. Click a number to open those cases.">
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse">
                   <thead>
                     <tr>
                       <th className={`${thClass} w-12 text-center`}>Sl</th>
                       <th className={`${thClass} text-left min-w-[170px]`}>District</th>
-                      {statusHeaders}
+                      {statusHeaders('Total Cases', true)}
+                      <th className={`${thClass} text-center`} title="Cases where some AGOs are on stay and investigation continues for the others">Partial Stay Cases</th>
                       <th className={`${thClass} text-center`}>SLPs Filed</th>
                       <th className={`${thClass} text-center`}>SPP Not Informed</th>
                     </tr>
@@ -388,7 +409,8 @@ export default function CourtCaseReports() {
                       <tr key={r.districtId} className={idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'}>
                         <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
                         <td className={`${tdLeft} font-semibold text-ink-text`}>{r.district}</td>
-                        {statusCells(r, { districtId: r.districtId })}
+                        {statusCells(r, { districtId: r.districtId }, true)}
+                        <td className={`${tdClass} tabular-nums`}>{r.partialStay || <span className="text-ink-text-faint">·</span>}</td>
                         <td className={tdClass}><CountLink value={r.slp} to={listLink({ districtId: r.districtId, scStatus: 'filed' })} /></td>
                         <td className={tdClass}>
                           {r.sppNotInformed ? (
@@ -402,7 +424,8 @@ export default function CourtCaseReports() {
                     <tr className="bg-[#FFF6DA]">
                       <td className={footTd} />
                       <td className={`${footTd} !text-left uppercase tracking-wide text-[11.5px]`}>Total</td>
-                      {statusFoot}
+                      {statusFoot(t.total, t.petitions)}
+                      <td className={footTd}>{t.partialStayCases || 0}</td>
                       <td className={footTd}>{t.slpFiled || 0}</td>
                       <td className={footTd}>{t.sppNotInformed || 0}</td>
                     </tr>
@@ -413,14 +436,14 @@ export default function CourtCaseReports() {
           )}
 
           {activeTab === 'bench' && (
-            <ReportSection title="Hon'ble High Court Bench-wise Status" subtitle="Bengaluru (Principal), Dharwad and Kalaburagi benches.">
+            <ReportSection title="Hon'ble High Court Bench-wise Status" subtitle="Petitions before the Bengaluru (Principal), Dharwad and Kalaburagi benches.">
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse">
                   <thead>
                     <tr>
                       <th className={`${thClass} w-12 text-center`}>Sl</th>
                       <th className={`${thClass} text-left min-w-[170px]`}>High Court Bench</th>
-                      {statusHeaders}
+                      {statusHeaders('Petitions')}
                       <th className={`${thClass} text-left min-w-[220px]`}>Distribution</th>
                     </tr>
                   </thead>
@@ -447,7 +470,7 @@ export default function CourtCaseReports() {
                     <tr className="bg-[#FFF6DA]">
                       <td className={footTd} />
                       <td className={`${footTd} !text-left uppercase tracking-wide text-[11.5px]`}>Total</td>
-                      {statusFoot}
+                      {statusFoot(t.petitions)}
                       <td className={footTd} />
                     </tr>
                   </tfoot>
@@ -464,7 +487,7 @@ export default function CourtCaseReports() {
                     <tr>
                       <th className={`${thClass} w-12 text-center`}>Sl</th>
                       <th className={`${thClass} text-left min-w-[200px]`}>Name of the SPP</th>
-                      {statusHeaders}
+                      {statusHeaders('Total Cases')}
                       <th className={`${thClass} text-center`}>SPP Not Informed</th>
                       <th className={`${thClass} text-center`}>Avg Days: Stay → SPP</th>
                     </tr>
@@ -491,7 +514,7 @@ export default function CourtCaseReports() {
                     <tr className="bg-[#FFF6DA]">
                       <td className={footTd} />
                       <td className={`${footTd} !text-left uppercase tracking-wide text-[11.5px]`}>Total</td>
-                      {statusFoot}
+                      {statusFoot(sppCaseTotal)}
                       <td className={footTd}>{t.sppNotInformed || 0}</td>
                       <td className={footTd}>{t.avgSppLagDays !== null && t.avgSppLagDays !== undefined ? `${t.avgSppLagDays} days` : '—'}</td>
                     </tr>
@@ -565,7 +588,7 @@ export default function CourtCaseReports() {
                       <input
                         type="text"
                         className="app-input !py-2 pl-9 text-[13px]"
-                        placeholder="Search crime no, WP, district, SPP…"
+                        placeholder="Search crime no, petition, petitioner, district, SPP…"
                         value={registerSearch}
                         onChange={e => setRegisterSearch(e.target.value)}
                       />
@@ -585,7 +608,7 @@ export default function CourtCaseReports() {
                         <tr>
                           <th className={`${thClass} w-12 text-center`}>Sl</th>
                           <th className={`${thClass} text-left`}>Crime No</th>
-                          <th className={`${thClass} text-left`}>WP/Crl.P No · Bench</th>
+                          <th className={`${thClass} text-left`}>Petition No · Bench · Petitioners</th>
                           <th className={`${thClass} text-left`}>District</th>
                           <th className={`${thClass} text-left`}>SPP</th>
                           <th className={`${thClass} text-left`}>Stay Date · Type</th>
@@ -594,12 +617,13 @@ export default function CourtCaseReports() {
                       </thead>
                       <tbody>
                         {pendingRegister.map((c, idx) => (
-                          <tr key={c.id} onClick={() => navigate(`/court-cases/${c.id}`)} className={`${idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'} hover:bg-[#F4EEDF] cursor-pointer transition-colors`}>
+                          <tr key={c.petitionId || c.id} onClick={() => navigate(`/court-cases/${c.id}`)} className={`${idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'} hover:bg-[#F4EEDF] cursor-pointer transition-colors`}>
                             <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
                             <td className={`${tdLeft} font-mono font-bold text-maroon`}>{c.crimeNo}</td>
                             <td className={tdLeft}>
                               <span className="font-mono font-semibold text-ink-text">{c.wpCrlpNo || '—'}</span>
                               {c.hcBench && <span className="text-ink-text-soft"> · {c.hcBench}</span>}
+                              {c.petitioners && <div className="text-[11.5px] text-ink-text-faint">{c.petitioners}</div>}
                             </td>
                             <td className={`${tdLeft} font-medium text-ink-text`}>{c.district}</td>
                             <td className={`${tdLeft} text-ink-text-soft`}>{c.sppName || '—'}</td>

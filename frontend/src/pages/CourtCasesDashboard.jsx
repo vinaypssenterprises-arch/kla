@@ -9,7 +9,7 @@ import SearchableSelect from '../components/ui/SearchableSelect';
 import { Card, KpiCard, EmptyState, ChartTooltip } from '../components/dashboard/ModuleCards';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
-import { exportCourtCasesToExcel } from '../lib/exportExcel';
+import { exportCourtCasesToExcel } from '../lib/exports';
 import {
   STATUS_META, AGING_COLORS, PENDING, fetchCourtCaseAnalytics, formatCaseDate, formatDuration, pct
 } from '../lib/courtCases';
@@ -33,19 +33,20 @@ function StatusLegend() {
   );
 }
 
-// One row of a stacked status bar (bench / district), scaled to the largest row
-function StatusRow({ label, sublabel, row, max, onClick, labelWidth = 128 }) {
+// One row of a stacked status bar (bench / district), scaled to the largest row.
+// The coloured segments are High Court petitions; `unit` names what row.total counts.
+function StatusRow({ label, sublabel, row, max, onClick, labelWidth = 128, unit = 'cases' }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className="group w-full text-left px-2 py-1.5 -mx-2 rounded-lg hover:bg-parchment-2/60 transition-colors"
-      title={`${label}: ${row.total} cases — ${row.pending} stay in force, ${row.vacated} vacated, ${row.quash} quashed`}
+      title={`${label}: ${row.total} ${unit} — petitions: ${row.pending} stay in force, ${row.vacated} vacated, ${row.quash} quashed`}
     >
       <div className="flex items-center gap-3">
         <div className="flex-shrink-0 min-w-0" style={{ width: labelWidth }}>
           <div className="text-[12.5px] font-semibold text-ink-text truncate group-hover:text-maroon transition-colors">{label}</div>
-          {sublabel && <div className="text-[10.5px] text-ink-text-faint truncate">{sublabel}</div>}
+          {sublabel && <div className="text-[10.5px] text-ink-text-faint leading-snug">{sublabel}</div>}
         </div>
         <div className="flex-1 min-w-0 flex items-center gap-2">
           <div className="flex h-3.5 rounded-[4px] overflow-hidden gap-[2px]" style={{ width: `${Math.max(2, (row.total / (max || 1)) * 100)}%` }}>
@@ -129,6 +130,8 @@ export default function CourtCasesDashboard() {
   const sppRows = data?.bySpp || [];
   const sppMax = Math.max(1, ...sppRows.map(s => s.total));
   const pendingTotal = t.pending || 0;
+  // Stay in force / vacated / quashed count High Court petitions — a case can have several
+  const petitionTotal = t.petitions || 0;
   const aging = data?.aging || [];
   const stayTypes = data?.byStayType || [];
   const stayTypeMax = Math.max(1, ...stayTypes.map(s => s.count));
@@ -259,7 +262,7 @@ export default function CourtCasesDashboard() {
               value={total}
               accent="#60A5FA"
               badge={`${t.districtsWithCases || 0} Districts`}
-              footer={`${t.slpFiled || 0} SLPs filed in Supreme Court`}
+              footer={`${t.stayCases || 0} with HC petitions · ${t.slpFiled || 0} SLPs`}
               to={listLink()}
             />
             <KpiCard
@@ -267,9 +270,9 @@ export default function CourtCasesDashboard() {
               label="Stay in Force"
               value={t.pending}
               accent="#FBBF24"
-              badge={`${pct(t.pending, total)}% Pending`}
-              progress={pct(t.pending, total)}
-              footer={`${t.longPending || 0} pending for over 1 year`}
+              badge={`${pct(t.pending, petitionTotal)}% of Petitions`}
+              progress={pct(t.pending, petitionTotal)}
+              footer={`In ${t.casesPending || 0} case${t.casesPending === 1 ? '' : 's'} · ${t.longPending || 0} over 1 year`}
               to={listLink({ hcStatus: PENDING })}
             />
             <KpiCard
@@ -277,8 +280,8 @@ export default function CourtCasesDashboard() {
               label="Stays Vacated"
               value={t.vacated}
               accent="#60A5FA"
-              badge={`${pct(t.vacated, total)}% of Cases`}
-              progress={pct(t.vacated, total)}
+              badge={`${pct(t.vacated, petitionTotal)}% of Petitions`}
+              progress={pct(t.vacated, petitionTotal)}
               footer="Investigation can resume"
               to={listLink({ hcStatus: 'Vacated' })}
             />
@@ -287,8 +290,8 @@ export default function CourtCasesDashboard() {
               label="Quashed"
               value={t.quash}
               accent="#F87171"
-              badge={`${pct(t.quash, total)}% of Cases`}
-              progress={pct(t.quash, total)}
+              badge={`${pct(t.quash, petitionTotal)}% of Petitions`}
+              progress={pct(t.quash, petitionTotal)}
               footer={`${t.slpFiled || 0} SLPs · ${t.scPending || 0} pending in SC`}
               to={listLink({ hcStatus: 'Quash' })}
             />
@@ -306,10 +309,10 @@ export default function CourtCasesDashboard() {
 
           {/* Status overview + bench */}
           <section className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-            <Card icon={Layers} title="Stay Status" subtitle="High Court outcome across all cases" className="lg:col-span-2">
+            <Card icon={Layers} title="Stay Status" subtitle={`High Court outcome of ${petitionTotal} petition${petitionTotal === 1 ? '' : 's'} in ${t.stayCases || 0} case${t.stayCases === 1 ? '' : 's'}`} className="lg:col-span-2">
               <div className="flex h-4 w-full rounded-full overflow-hidden bg-parchment-2 gap-[2px]" role="img" aria-label="Stay status distribution">
                 {STATUS_KEYS.filter(s => t[s.key] > 0).map(s => (
-                  <div key={s.key} className="h-full" style={{ width: `${(t[s.key] / total) * 100}%`, backgroundColor: STATUS_META[s.status].color }} title={`${STATUS_META[s.status].label}: ${t[s.key]}`} />
+                  <div key={s.key} className="h-full" style={{ width: `${(t[s.key] / petitionTotal) * 100}%`, backgroundColor: STATUS_META[s.status].color }} title={`${STATUS_META[s.status].label}: ${t[s.key]}`} />
                 ))}
               </div>
               <div className="mt-4 divide-y divide-rule/40">
@@ -321,10 +324,25 @@ export default function CourtCasesDashboard() {
                     </span>
                     <span className="flex items-center gap-2">
                       <span className="font-serif text-[18px] font-bold text-ink-text tabular-nums">{t[s.key] || 0}</span>
-                      <span className="text-[11px] text-ink-text-faint w-9 text-right tabular-nums">{pct(t[s.key], total)}%</span>
+                      <span className="text-[11px] text-ink-text-faint w-9 text-right tabular-nums">{pct(t[s.key], petitionTotal)}%</span>
                       <ChevronRight className="w-3.5 h-3.5 text-ink-text-faint group-hover:text-maroon" />
                     </span>
                   </Link>
+                ))}
+              </div>
+              {/* How far the stays in force reach: AGOs who did not file stay under investigation */}
+              <div className="mt-3 pt-3 border-t border-rule/40 space-y-1.5 text-[12.5px]">
+                {[
+                  { label: 'Cases fully under stay', value: t.fullStayCases, hint: 'Every AGO in the case is covered by a stay in force' },
+                  { label: 'Partial stay cases', value: t.partialStayCases, hint: 'Some AGOs are on stay; the others are under investigation or charge sheeted' },
+                  { label: 'AGOs on stay', value: t.agosOnStay, hint: 'AGOs whose status is Stay' },
+                  { label: 'AGOs charge sheeted', value: t.agosChargeSheeted, hint: 'AGOs whose status is Charge Sheeted' },
+                  { label: 'AGOs under investigation', value: t.agosUnderInvestigation, hint: 'AGOs whose status is Under investigation' }
+                ].map(row => (
+                  <div key={row.label} className="flex items-center justify-between gap-3" title={row.hint}>
+                    <span className="text-ink-text-soft">{row.label}</span>
+                    <span className="font-mono font-bold text-ink-text tabular-nums">{row.value || 0}</span>
+                  </div>
                 ))}
               </div>
               <div className="mt-3 pt-3 border-t border-rule/40 grid grid-cols-3 gap-2 text-center">
@@ -341,7 +359,7 @@ export default function CourtCasesDashboard() {
               </div>
             </Card>
 
-            <Card icon={Landmark} title="High Court Benches" subtitle="Cases per bench by stay status · click to open" className="lg:col-span-3" action={<StatusLegend />}>
+            <Card icon={Landmark} title="High Court Benches" subtitle="Petitions per bench by stay status · click to open" className="lg:col-span-3" action={<StatusLegend />}>
               <div className="space-y-2">
                 {(data.byBench || []).map(b => (
                   <StatusRow
@@ -351,6 +369,7 @@ export default function CourtCasesDashboard() {
                     row={b}
                     max={benchMax}
                     labelWidth={190}
+                    unit="petitions"
                     onClick={() => navigate(listLink(b.bench === 'Not recorded' ? {} : { hcBench: b.bench }))}
                   />
                 ))}
@@ -367,9 +386,14 @@ export default function CourtCasesDashboard() {
                     <StatusRow
                       key={d.districtId}
                       label={d.district}
-                      sublabel={d.sppNotInformed ? `${d.sppNotInformed} SPP not informed` : undefined}
+                      sublabel={[
+                        d.petitions ? `${d.petitions} petition${d.petitions === 1 ? '' : 's'}` : null,
+                        d.partialStay ? `${d.partialStay} partial stay` : null,
+                        d.sppNotInformed ? `${d.sppNotInformed} SPP not informed` : null
+                      ].filter(Boolean).join(' · ') || undefined}
                       row={d}
                       max={districtMax}
+                      labelWidth={210}
                       onClick={() => navigate(`/court-cases?districtId=${d.districtId}`)}
                     />
                   ))}
@@ -498,10 +522,11 @@ export default function CourtCasesDashboard() {
                     </thead>
                     <tbody>
                       {watchTop.map(c => (
-                        <tr key={c.id} onClick={() => navigate(`/court-cases/${c.id}`)} className="border-b border-[#EFEAD9] last:border-b-0 hover:bg-[#F4EEDF] cursor-pointer transition-colors">
+                        <tr key={c.petitionId || c.id} onClick={() => navigate(`/court-cases/${c.id}`)} className="border-b border-[#EFEAD9] last:border-b-0 hover:bg-[#F4EEDF] cursor-pointer transition-colors">
                           <td className="py-2.5 px-5">
                             <div className="font-mono font-bold text-maroon">Cr.No {c.crimeNo}</div>
                             <div className="text-[11px] text-ink-text-soft">{c.wpCrlpNo || 'WP/Crl.P —'}{c.hcBench ? ` · ${c.hcBench}` : ''}</div>
+                            {c.petitioners && <div className="text-[11px] text-ink-text-faint truncate max-w-[260px]" title={c.petitioners}>{c.petitioners}</div>}
                           </td>
                           <td className="py-2.5 px-3 font-medium text-ink-text">{c.district}</td>
                           <td className="py-2.5 px-3 text-ink-text-soft">{c.sppName || '—'}</td>
@@ -532,7 +557,7 @@ export default function CourtCasesDashboard() {
                 <>
                   <div className="divide-y divide-rule/40">
                     {notInformedTop.map(c => (
-                      <Link key={c.id} to={`/court-cases/${c.id}`} className="flex items-center gap-3 py-2.5 group">
+                      <Link key={c.petitionId || c.id} to={`/court-cases/${c.id}`} className="flex items-center gap-3 py-2.5 group">
                         <span className="min-w-[46px] h-8 px-1.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200 font-mono font-bold text-[11px] flex items-center justify-center flex-shrink-0">
                           {c.crimeNo}
                         </span>
