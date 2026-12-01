@@ -24,15 +24,18 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 // Gzip compression — reduces payload size significantly for 1200+ users
 app.use(compression());
 
-// Rate limiting — 200 requests per minute per IP (prevents abuse at scale)
-const limiter = rateLimit({
+// Rate limiting per IP (prevents abuse at scale). A whole office usually reaches the server
+// through one shared IP and a single page can make ten or more API calls, so the general limit
+// leaves room for everyone in it; sign-in attempts keep the tighter limit.
+const rateLimited = (max) => rateLimit({
   windowMs: 60 * 1000,
-  max: 200,
+  max,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please slow down.' }
 });
-app.use('/api', limiter);
+app.use('/api/auth/login', rateLimited(200));
+app.use('/api', rateLimited(1000));
 
 // Core middleware — allow frontend on AWS, local dev, and LAN network IPs
 const allowedOrigins = [

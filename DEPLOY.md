@@ -1,0 +1,59 @@
+# Deploying to production
+
+Production runs on one small server (about 900 MB RAM). **Caddy** terminates HTTPS and
+
+- serves the frontend as static files from `/var/www/lokayukta` (the output of `npm run build`), and
+- forwards `/api/*` to the backend container on port 5000.
+
+The Vite dev server is not used in production: it sends the browser several MB of unbundled
+JavaScript and runs React in development mode, which made the site slow. Do not build on the
+server either — it does not have the memory. Build on your own machine and upload the result.
+
+## Frontend
+
+A change to anything under `frontend/` reaches users only after a new build is uploaded.
+
+```bash
+cd frontend
+npm run build                         # creates frontend/dist
+tar czf dist.tgz -C dist .
+scp -i <key.pem> dist.tgz ubuntu@<server>:/tmp/
+ssh -i <key.pem> ubuntu@<server> 'tar xzf /tmp/dist.tgz -C /var/www/lokayukta && rm /tmp/dist.tgz'
+```
+
+Extract over the existing folder (do not empty it first): file names under `assets/` carry a
+content hash, so pages already open in someone's browser keep working while new visits get the
+new `index.html`. Old files in `assets/` can be pruned now and then:
+
+```bash
+ssh -i <key.pem> ubuntu@<server> 'find /var/www/lokayukta/assets -type f -mtime +30 -delete'
+```
+
+No restart is needed for the frontend.
+
+## Backend
+
+```bash
+# copy the changed files into ~/kla/backend on the server, then
+ssh -i <key.pem> ubuntu@<server> 'docker restart 17a_backend'
+```
+
+On start the container runs `prisma db push` (applies additive schema changes and regenerates the
+Prisma client), the seed, and then the server. Always restart after changing
+`prisma/schema.prisma`; nodemon alone reloads the code but not the Prisma client.
+
+Take a database backup before a schema change:
+
+```bash
+ssh -i <key.pem> ubuntu@<server> \
+  'docker exec 17a_postgres pg_dump -U root proposals_db | gzip > ~/backups/proposals_db-$(date +%Y%m%d-%H%M%S).sql.gz'
+```
+
+## Caddy
+
+`/etc/caddy/Caddyfile` — after editing: `sudo caddy validate --config /etc/caddy/Caddyfile`
+and then `sudo systemctl reload caddy`.
+
+## Local development
+
+Unchanged: `npm run dev` in `backend/` and in `frontend/`.
