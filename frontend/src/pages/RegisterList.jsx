@@ -2,14 +2,12 @@ import { apiFetch } from '../lib/api';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-  Search, Plus, ArchiveX, Eye, Pencil, Trash2, X, Download,
-  FileText, Calendar, Users, MessageSquare, MapPin, CheckCircle2,
-  ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ChevronUp,
-  AlertCircle, Clock, Gavel, Shield, Building2, SlidersHorizontal, FileDown,
-  Settings2, ArrowUpDown, Filter, RotateCcw, Check, Sparkles
+  Search, Plus, ArchiveX, Eye, Pencil, Trash2, X, Download, FileText, Calendar, Users,
+  MessageSquare, MapPin, CheckCircle2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
+  ChevronDown, ChevronUp, AlertCircle, Clock, Shield, Building2, SlidersHorizontal, FileDown,
+  Settings2, ArrowUpDown, Filter, RotateCcw, Sparkles
 } from 'lucide-react';
-import { exportPetitionsToExcel } from '../lib/exportExcel';
-import { exportPetitionToPdf } from '../lib/exportPdf';
+import { exportPetitionsToExcel, exportPetitionToPdf } from '../lib/exports';
 import Modal from '../components/ui/Modal';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import SearchableSelect from '../components/ui/SearchableSelect';
@@ -70,7 +68,7 @@ export default function RegisterList() {
   const [availableOfficers, setAvailableOfficers] = useState([]);
   const [isAdvancedFiltersOpen, setIsAdvancedFiltersOpen] = useState(false);
   const [statusCounts, setStatusCounts] = useState({ total: 0, pePending: 0, fir: 0, de: 0, close: 0 });
-  const [tableDensity, setTableDensity] = useState('comfortable'); // 'comfortable' | 'compact'
+  const [tableDensity] = useState('comfortable'); // 'comfortable' | 'compact'
   const [allExpanded, setAllExpanded] = useState(false);
   const [allDistricts, setAllDistricts] = useState([]);
 

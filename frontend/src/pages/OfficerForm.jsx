@@ -65,7 +65,6 @@ const formSchema = z.object({
   }
 });
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
 const toDateInput = (d) => d ? new Date(d).toISOString().slice(0, 10) : '';
 
 export default function OfficerForm() {
@@ -79,7 +78,6 @@ export default function OfficerForm() {
   const [districts, setDistricts] = useState([]);
   const [designations, setDesignations] = useState([]);
   const [workingDesignations, setWorkingDesignations] = useState([]);
-  const [policeStations, setPoliceStations] = useState([]);
   const [workingDistricts, setWorkingDistricts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -106,11 +104,6 @@ export default function OfficerForm() {
       .then(data => setWorkingDesignations(Array.isArray(data) ? data.filter(d => d.isActive) : []))
       .catch(err => console.error('Failed to load working designations', err));
 
-    const policeStationsPromise = apiFetch(`/master-items/policeStation`)
-      .then(res => res.json())
-      .then(data => setPoliceStations(Array.isArray(data) ? data.filter(d => d.isActive) : []))
-      .catch(err => console.error('Failed to load police stations', err));
-
     const workingDistrictsPromise = apiFetch(`/master-items/workingDistrict`)
       .then(res => res.json())
       .then(data => setWorkingDistricts(Array.isArray(data) ? data.filter(d => d.isActive) : []))
@@ -127,7 +120,6 @@ export default function OfficerForm() {
       districtsPromise,
       designationsPromise,
       workingDesignationsPromise,
-      policeStationsPromise,
       workingDistrictsPromise,
       officerPromise
     ]).finally(() => setLoading(false));
@@ -142,7 +134,6 @@ export default function OfficerForm() {
       districts={districts}
       allDesignations={designations}
       workingDesignations={workingDesignations}
-      policeStations={policeStations}
       workingDistricts={workingDistricts}
     />
   );
@@ -153,7 +144,6 @@ function OfficerFormInner({
   districts,
   allDesignations = [],
   workingDesignations = [],
-  policeStations = [],
   workingDistricts = []
 }) {
   const navigate = useNavigate();
@@ -241,10 +231,6 @@ function OfficerFormInner({
     return (workingDesignations || []).map(d => ({ value: d.name, label: d.name }));
   }, [workingDesignations]);
 
-  const policeStationOptions = useMemo(() => {
-    return (policeStations || []).map(ps => ({ value: ps.name, label: ps.name }));
-  }, [policeStations]);
-
   const workingDistrictOptions = useMemo(() => {
     return (workingDistricts || []).map(wd => ({ value: wd.name, label: wd.name }));
   }, [workingDistricts]);
@@ -255,13 +241,6 @@ function OfficerFormInner({
     }
     return workingDesignationOptions;
   }, [workingDesignationOptions]);
-
-  const getPoliceStationOpts = useCallback((val) => {
-    if (val && !policeStationOptions.some(o => o.value === val)) {
-      return [{ value: val, label: val }, ...policeStationOptions];
-    }
-    return policeStationOptions;
-  }, [policeStationOptions]);
 
   const getDistrictOpts = useCallback((val) => {
     if (val && !workingDistrictOptions.some(o => o.value === val)) {

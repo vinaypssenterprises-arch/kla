@@ -2,11 +2,8 @@ import { apiFetch } from '../lib/api';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  MapPin, Compass, Shield, Building2, Network,
-  Award, Activity, FileCheck, Plus, Pencil,
-  Trash2, X, Search, CheckCircle2, AlertCircle,
-  Filter, Sparkles, Check, UserCheck, PauseCircle,
-  Scale, BookOpen, Landmark
+  MapPin, Shield, Building2, Network, Award, Activity, FileCheck, Plus, Pencil, Trash2, X, Search,
+  AlertCircle, Sparkles, Check, UserCheck, PauseCircle, Scale, BookOpen, Landmark
 } from 'lucide-react';
 import Modal from './ui/Modal';
 import ConfirmDialog from './ui/ConfirmDialog';

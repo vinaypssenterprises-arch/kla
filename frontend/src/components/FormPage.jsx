@@ -22,20 +22,8 @@ export default function FormPage() {
   const [designations, setDesignations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const navigate = useNavigate();
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    
-    const handleAuthError = (res) => {
-      if (res.status === 401) {
-        localStorage.clear();
-        navigate('/login');
-        throw new Error('Unauthorized');
-      }
-      return res;
-    };
-
     const districtsPromise = apiFetch(`/districts`, {  })
       .then(res => res.json())
       .then(data => setDistricts(Array.isArray(data) ? data.filter(d => d.isActive) : []))
@@ -115,7 +103,7 @@ export default function FormPage() {
 
 function PetitionWorkflow({ initialData, districts, departments, subDepartments, peStatuses = [], proposalStatuses = [], officers = [], designations = [] }) {
   const navigate = useNavigate();
-  const { showSuccess, showError } = useToast();
+  const { showSuccess } = useToast();
   const isEdit = !!initialData;
   const currentUserId = localStorage.getItem('userId');
   
@@ -437,8 +425,6 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
       data.sirOfficerName = '';
       setValue('sirOfficerName', '');
     }
-    const token = localStorage.getItem('token');
-    
     // Validation before specific actions
     if (actionType === 'CREATE_SUBMIT' || actionType === 'RESUBMIT' || actionType === 'ADMIN_CREATE_FULL' || actionType === 'ADMIN_UPDATE') {
       if (!data.district) return setErrorMsg('District is required.');

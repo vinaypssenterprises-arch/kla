@@ -7,7 +7,7 @@ import {
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
-import { exportTabularReportExcel } from '../lib/exportExcel';
+import { exportTabularReportExcel } from '../lib/exports';
 import {
   fetchOfficerAnalytics, COMPLETENESS_LABELS, TENURE_COLORS, formatOfficerDate, pct
 } from '../lib/officerAnalytics';

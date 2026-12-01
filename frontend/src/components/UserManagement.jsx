@@ -1,10 +1,8 @@
 import { apiFetch } from '../lib/api';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Users as UsersIcon, Plus, Pencil, Trash2, X, Search,
-  Shield, UserCheck, UserX, MapPin, Building2,
-  Award, Eye, EyeOff, Lock, AlertCircle, Check,
-  Filter, Key, Sparkles, ChevronDown, LayoutGrid, Minus
+  Users as UsersIcon, Plus, Pencil, Trash2, X, Search, Shield, MapPin, Award, Eye, EyeOff, Lock,
+  AlertCircle, Check, Key, LayoutGrid, Minus
 } from 'lucide-react';
 import Modal from './ui/Modal';
 import ConfirmDialog from './ui/ConfirmDialog';

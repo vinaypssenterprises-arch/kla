@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, Shield, FileCheck, CheckCircle2, Search, Gavel, Users, Send } from 'lucide-react';
+import { ArrowRight, FileCheck, CheckCircle2, Search, Gavel, Send } from 'lucide-react';
 
 const STEP_ICONS = [
   FileCheck,

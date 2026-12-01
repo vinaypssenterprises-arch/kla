@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, HelpCircle, Trash2, LogOut, ShieldAlert } from 'lucide-react';
+import { Trash2, LogOut, ShieldAlert } from 'lucide-react';
 import Modal from './Modal';
 
 const TONE_CONFIG = {

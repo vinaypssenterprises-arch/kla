@@ -32,13 +32,12 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          // Split vendor libraries into separate cacheable chunks
+          // Split vendor libraries into separate cacheable chunks. exceljs / jspdf are left out on
+          // purpose: they load on demand (see src/lib/exports.js), not with the first page.
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
           'vendor-recharts': ['recharts'],
           'vendor-forms': ['react-hook-form', '@hookform/resolvers', 'zod'],
           'vendor-lucide': ['lucide-react'],
-          'vendor-excel': ['exceljs', 'file-saver'],
-          'vendor-pdf': ['jspdf', 'jspdf-autotable'],
         }
       }
     }

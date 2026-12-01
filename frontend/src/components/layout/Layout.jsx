@@ -40,7 +40,6 @@ export default function Layout({ onLogout }) {
   const storedModule = getStoredModule();
   const moduleKey = pathModule || (allowedModules.includes(storedModule) ? storedModule : allowedModules[0]) || 'petitions';
   const activeModule = MODULES[moduleKey];
-  const ModuleIcon = activeModule.icon;
 
   useEffect(() => {
     if (pathModule && pathAllowed) storeModule(pathModule);

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
-  Scale, ArrowRight, LogOut, MapPin, Clock, Sparkles, Shield, FileText,
-  LayoutDashboard, FolderOpen, BarChart3, UserCog, Users, Settings, AlertTriangle, Hourglass, ClipboardList, Gavel, Send, Lock, X
+  ArrowRight, LogOut, MapPin, Clock, Sparkles, Shield, FileText, LayoutDashboard, FolderOpen,
+  BarChart3, UserCog, Users, Settings, AlertTriangle, Hourglass, ClipboardList, Gavel, Send, Lock,
+  X
 } from 'lucide-react';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { apiFetch } from '../lib/api';

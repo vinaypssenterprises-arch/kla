@@ -3,20 +3,7 @@ import Modal from '../ui/Modal';
 import { apiFetch } from '../../lib/api';
 import { useToast } from '../ui/ToastProvider';
 import {
-  FileClock,
-  Check,
-  X,
-  AlertCircle,
-  RefreshCw,
-  ArrowRightLeft,
-  Award,
-  LogOut,
-  User,
-  Calendar,
-  Building2,
-  FileText,
-  Search,
-  Trash2
+  FileClock, Check, X, RefreshCw, ArrowRightLeft, Award, LogOut, Trash2
 } from 'lucide-react';
 
 export default function OfficerLifecycleRequestsModal({ open, onClose, onActionCompleted }) {
@@ -207,7 +194,6 @@ export default function OfficerLifecycleRequestsModal({ open, onClose, onActionC
                   const details = item.details || {};
                   const isTransfer = details.lifecycleType === 'TRANSFER' || item.type === 'OFFICER_TRANSFER';
                   const isRetirement = details.lifecycleType === 'RETIREMENT' || item.type === 'OFFICER_RETIREMENT';
-                  const isOut = details.lifecycleType === 'OUT_FROM_LOKAYUKTA' || item.type === 'OFFICER_OUT';
 
                   return (
                     <div

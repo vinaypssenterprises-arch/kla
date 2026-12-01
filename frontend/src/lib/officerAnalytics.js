@@ -48,22 +48,6 @@ export const compareDesignationsByRank = (desigA, desigB) => {
   return (desigA || '').localeCompare(desigB || '', undefined, { numeric: true, sensitivity: 'base' });
 };
 
-export const compareOfficersByRank = (a, b) => {
-  const distA = a.district?.name || '';
-  const distB = b.district?.name || '';
-  const distDiff = distA.localeCompare(distB, undefined, { sensitivity: 'base' });
-  if (distDiff !== 0) return distDiff;
-
-  const rankA = getOfficerRank(a.designation).weight;
-  const rankB = getOfficerRank(b.designation).weight;
-  if (rankA !== rankB) return rankA - rankB;
-
-  const desigDiff = (a.designation || '').localeCompare(b.designation || '', undefined, { numeric: true, sensitivity: 'base' });
-  if (desigDiff !== 0) return desigDiff;
-
-  return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
-};
-
 export const COMPLETENESS_LABELS = {
   mobile: 'Govt (CUG) Mobile Number',
   reportingDate: 'Reporting Date',

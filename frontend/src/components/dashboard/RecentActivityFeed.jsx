@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, ArrowRight, User, MapPin, CheckCircle2, Shield, AlertCircle } from 'lucide-react';
+import { FileText, ArrowRight, MapPin, Shield } from 'lucide-react';
 
 export default function RecentActivityFeed({ recentPetitions = [] }) {
   if (!recentPetitions || recentPetitions.length === 0) return null;

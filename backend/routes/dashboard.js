@@ -532,10 +532,6 @@ router.get('/analytics', async (req, res) => {
     let proposalsSanctionsRejected = 0;
     let proposalsFirRegistered = 0;
     let proposalsRegisterFir = 0;
-    let proposalsPePending = 0;
-    let proposalsClosed = 0;
-    let proposalsRecommendedDE = 0;
-    let proposalsHCStay = 0;
 
     let respondentsTotal = 0;
     let respondentsSentToCA = 0;
@@ -547,7 +543,6 @@ router.get('/analytics', async (req, res) => {
     let respondentsFirRegistered = 0;
     let respondentsRegisterFir = 0;
     let respondentsPePending = 0;
-    let respondentsRecommendedDE = 0;
     let respondentsClosed = 0;
     let respondentsHCStay = 0;
 
@@ -594,10 +589,6 @@ router.get('/analytics', async (req, res) => {
       if (isSentToCA) {
         if (peNorm === 'Registered FIR') proposalsFirRegistered++;
         else if (peNorm === 'Register FIR') proposalsRegisterFir++;
-        else if (peNorm === 'PE Pending') proposalsPePending++;
-        else if (peNorm === 'Close') proposalsClosed++;
-        else if (peNorm === 'Recommended to DE') proposalsRecommendedDE++;
-        else if (peNorm === 'High Court Stay') proposalsHCStay++;
       }
 
       if (peNorm) {
@@ -646,7 +637,6 @@ router.get('/analytics', async (req, res) => {
           if (peNorm === 'Registered FIR') respondentsFirRegistered++;
           else if (peNorm === 'Register FIR') respondentsRegisterFir++;
           else if (peNorm === 'PE Pending') respondentsPePending++;
-          else if (peNorm === 'Recommended to DE') respondentsRecommendedDE++;
           else if (peNorm === 'Close') respondentsClosed++;
           else if (peNorm === 'High Court Stay') respondentsHCStay++;
         }

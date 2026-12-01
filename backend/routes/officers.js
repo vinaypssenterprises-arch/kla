@@ -211,10 +211,6 @@ router.get('/', async (req, res) => {
     const designation = req.query.designation || undefined;
     const rank = req.query.rank || undefined;
 
-    const sortableFields = ['name', 'designation', 'reportingDate', 'createdAt'];
-    const sortBy = sortableFields.includes(req.query.sortBy) ? req.query.sortBy : 'createdAt';
-    const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
-
     const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
     const userDistrictId = req.user.districtId;
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -36,8 +36,6 @@ export default function AnalyticsCharts({
   topDepartments = [],
   onSelectDistrict
 }) {
-  const [activeTab, setActiveTab] = useState('all');
-
   // Format custom tooltip for Bar Chart
   const CustomBarTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
@@ -285,7 +283,6 @@ export default function AnalyticsCharts({
                 const total = peChartData.reduce((acc, curr) => acc + curr.value, 0) || 1;
                 const pct = Math.round((item.value / total) * 100);
                 const color = PE_COLORS[idx % PE_COLORS.length];
-                const isFir = item.name.toLowerCase().includes('fir');
 
                 return (
                   <div key={item.name} className="p-2.5 rounded-lg bg-white border border-rule/40 hover:border-rule transition-all">

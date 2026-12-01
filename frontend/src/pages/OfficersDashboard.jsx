@@ -4,7 +4,7 @@ import { RotateCw, Filter, MapPin, Users, UserCheck, UserX, Plus, Download, Aler
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
-import { exportOfficersToExcel } from '../lib/exportExcel';
+import { exportOfficersToExcel } from '../lib/exports';
 import { fetchOfficerAnalytics, pct } from '../lib/officerAnalytics';
 
 // Headline post count; opens the roster filtered to the same posts

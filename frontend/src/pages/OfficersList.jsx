@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Search, Plus, ShieldOff, Eye, Pencil, Trash2, Download, RotateCcw, MapPin, AlertTriangle, UserCheck, UserX, FileClock, ArrowRightLeft } from 'lucide-react';
-import { exportOfficersToExcel } from '../lib/exportExcel';
+import { exportOfficersToExcel } from '../lib/exports';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Modal from '../components/ui/Modal';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
-import { OFFICER_RANK_OPTIONS, compareDesignationsByRank, compareOfficersByRank } from '../lib/officerAnalytics';
+import { OFFICER_RANK_OPTIONS, compareDesignationsByRank } from '../lib/officerAnalytics';
 import OfficerLifecycleModal from '../components/officers/OfficerLifecycleModal';
 import OfficerLifecycleRequestsModal from '../components/officers/OfficerLifecycleRequestsModal';
 

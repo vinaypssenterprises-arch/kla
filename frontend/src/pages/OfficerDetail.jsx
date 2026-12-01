@@ -2,29 +2,11 @@ import { apiFetch } from '../lib/api';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft,
-  Pencil,
-  ArrowRightLeft,
-  AlertTriangle,
-  Download,
-  Printer,
-  Shield,
-  User,
-  MapPin,
-  Phone,
-  Calendar,
-  FileText,
-  Briefcase,
-  GraduationCap,
-  Building2,
-  Clock,
-  UserCheck,
-  Copy,
-  Check,
-  Award
+  ArrowLeft, Pencil, ArrowRightLeft, AlertTriangle, Download, Printer, Shield, MapPin, Phone,
+  Calendar, FileText, Briefcase, GraduationCap, Clock, UserCheck, Copy, Check, Award
 } from 'lucide-react';
 import OfficerLifecycleModal from '../components/officers/OfficerLifecycleModal';
-import { exportOfficerProfileToPdf } from '../lib/exportPdf';
+import { exportOfficerProfileToPdf } from '../lib/exports';
 import { useToast } from '../components/ui/ToastProvider';
 
 function CopyableValue({ value, mono = false, className = '' }) {
@@ -142,7 +124,7 @@ export default function OfficerDetail() {
     if (!officer) return;
     setExporting(true);
     try {
-      exportOfficerProfileToPdf(officer);
+      await exportOfficerProfileToPdf(officer);
       showSuccess('Officer profile dossier exported successfully.');
     } catch (err) {
       console.error('Export error', err);

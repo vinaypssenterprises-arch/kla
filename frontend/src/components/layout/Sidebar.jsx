@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import SidebarMenuItem from './SidebarMenuItem';
 import SidebarSubMenu from './SidebarSubMenu';
-import { exportPetitionsToExcel } from '../../lib/exportExcel';
+import { exportPetitionsToExcel } from '../../lib/exports';
 import { useToast } from '../ui/ToastProvider';
 import { MODULES, getAllowedModules } from '../../lib/modules';
 

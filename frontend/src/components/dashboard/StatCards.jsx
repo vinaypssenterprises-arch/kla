@@ -1,15 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { 
-  FileText, 
-  CheckCircle2, 
-  ShieldCheck, 
-  Gavel, 
-  AlertTriangle, 
-  Clock,
-  Users,
-  Send,
-  AlertCircle
+import {
+  FileText, ShieldCheck, Gavel, AlertTriangle, Clock, Users, Send
 } from 'lucide-react';
 
 export default function StatCards({ overview = {}, onFilterPendingCa, viewMode = 'proposals' }) {
@@ -39,13 +31,7 @@ export default function StatCards({ overview = {}, onFilterPendingCa, viewMode =
     permissionsRejected = 0,
     respondentsFirRegistered = 0,
     respondentsCriticalPendingCount = 0,
-    respondentsWarningPendingCount = 0,
-
-    // Rates
-    acceptanceRate = 0,
-    sanctionRate = 0,
-    firRate = 0,
-    permissionRate = 0
+    respondentsWarningPendingCount = 0
   } = overview;
 
   const proposalCards = [

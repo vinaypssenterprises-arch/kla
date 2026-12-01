@@ -1,17 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { 
-  Clock, 
-  AlertTriangle, 
-  ArrowUpRight, 
-  ShieldAlert, 
-  CheckCircle, 
-  ChevronDown, 
-  ChevronRight, 
-  ChevronUp, 
-  Users,
-  Building2,
-  FileText
+import {
+  Clock, AlertTriangle, ArrowUpRight, ShieldAlert, CheckCircle, ChevronDown, ChevronRight,
+  ChevronUp, Users, FileText
 } from 'lucide-react';
 
 export default function StatutoryAgingWatchlist({ watchlist = [] }) {
@@ -97,7 +88,6 @@ export default function StatutoryAgingWatchlist({ watchlist = [] }) {
   }
 
   const criticalCount = watchlist.filter(w => w.urgency === 'critical').length;
-  const warningCount = watchlist.filter(w => w.urgency === 'warning').length;
   const obtainedCount = watchlist.filter(w => w.permissionStatus === 'Obtained').length;
   const pendingCount = watchlist.filter(w => w.permissionStatus !== 'Obtained').length;
 

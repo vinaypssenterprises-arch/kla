@@ -7,14 +7,12 @@ import {
   PieChart, Pie, Cell, Legend
 } from 'recharts';
 import {
-  BarChart3, MapPin, Briefcase, Shield, Download, Search,
-  Calendar, Table, Filter, CheckCircle2, Clock, XCircle, FileSpreadsheet,
-  RefreshCw, ArrowUpRight, Maximize2, Minimize2, RotateCcw, Check, Sparkles, TrendingUp,
-  X, Eye, ExternalLink, Copy, FolderOpen, AlertCircle, ChevronRight, User, Users, Building2,
-  FileText, Layers, Hash, FileDown
+  BarChart3, MapPin, Briefcase, Shield, Search, Calendar, Table, Filter, CheckCircle2, Clock,
+  XCircle, FileSpreadsheet, RefreshCw, ArrowUpRight, Maximize2, Minimize2, RotateCcw, Check,
+  Sparkles, TrendingUp, X, Eye, ExternalLink, Copy, FolderOpen, AlertCircle, User, Users,
+  Building2, FileText, FileDown
 } from 'lucide-react';
-import { exportDistrictProposalsStatisticsExcel, exportDistrictRespondentsStatisticsExcel } from '../lib/exportExcel';
-import { exportPetitionToPdf } from '../lib/exportPdf';
+import { exportDistrictProposalsStatisticsExcel, exportDistrictRespondentsStatisticsExcel, exportPetitionToPdf } from '../lib/exports';
 import { useToast } from '../components/ui/ToastProvider';
 
 const PALETTE = ['#7E2A34', '#A97B33', '#3C6E4F', '#1F2C48', '#A85A20', '#4B5878', '#6E6248', '#AA3A2E'];
@@ -186,12 +184,6 @@ export function isPetitionPendingWithCA(p) {
   // Pending until PE Status is updated:
   const peStat = (p.peStatus || '').trim();
   return peStat === '';
-}
-
-export function isPetitionPeStatus(p, targetStatus) {
-  if (!p) return false;
-  if (!isPetitionSentToCA(p)) return false;
-  return normalizePeStatus(p.peStatus) === targetStatus;
 }
 
 function SectionHeader({ icon: Icon, title, subtitle }) {

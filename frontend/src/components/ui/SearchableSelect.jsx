@@ -1,17 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { 
-  ChevronDown, 
-  Search, 
-  Check, 
-  X, 
-  MapPin, 
-  Building2, 
-  Briefcase, 
-  User, 
-  Compass, 
-  CornerDownLeft, 
-  ArrowUpDown,
-  Sparkles,
+import {
+  ChevronDown, Search, Check, X, MapPin, Building2, Briefcase, User, Compass, CornerDownLeft,
   UserPlus
 } from 'lucide-react';
 import Modal from './Modal';
