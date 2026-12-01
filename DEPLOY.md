@@ -16,14 +16,18 @@ A change to anything under `frontend/` reaches users only after a new build is u
 ```bash
 cd frontend
 npm run build                         # creates frontend/dist
-tar czf dist.tgz -C dist .
+cd dist && tar czf ../dist.tgz . && cd ..
 scp -i <key.pem> dist.tgz ubuntu@<server>:/tmp/
-ssh -i <key.pem> ubuntu@<server> 'tar xzf /tmp/dist.tgz -C /var/www/lokayukta && rm /tmp/dist.tgz'
+ssh -i <key.pem> ubuntu@<server> 'cd /var/www/lokayukta \
+  && tar xzf /tmp/dist.tgz --exclude=./index.html \
+  && tar xzf /tmp/dist.tgz ./index.html \
+  && rm /tmp/dist.tgz'
 ```
 
-Extract over the existing folder (do not empty it first): file names under `assets/` carry a
-content hash, so pages already open in someone's browser keep working while new visits get the
-new `index.html`. Old files in `assets/` can be pruned now and then:
+Extract over the existing folder (do not empty it first), with `index.html` last: file names
+under `assets/` carry a content hash, so pages already open in someone's browser keep working,
+and a new visit only gets the new `index.html` once the files it points to are in place.
+Old files in `assets/` can be pruned now and then:
 
 ```bash
 ssh -i <key.pem> ubuntu@<server> 'find /var/www/lokayukta/assets -type f -mtime +30 -delete'
@@ -51,8 +55,9 @@ ssh -i <key.pem> ubuntu@<server> \
 
 ## Caddy
 
-`/etc/caddy/Caddyfile` — after editing: `sudo caddy validate --config /etc/caddy/Caddyfile`
-and then `sudo systemctl reload caddy`.
+The live config is `/etc/caddy/Caddyfile`; `deploy/Caddyfile` in this repository is a copy of it.
+After editing: `sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`, then
+`sudo systemctl reload caddy`.
 
 ## Local development
 
