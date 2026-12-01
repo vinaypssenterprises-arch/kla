@@ -493,7 +493,7 @@ router.post('/:id/action', async (req, res) => {
     
     const petition = await prisma.petition.findUnique({ 
       where: { id },
-      include: getIncludeOpts()
+      include: getDetailIncludeOpts()
     });
     
     if (!petition) return res.status(404).json({ error: 'Petition not found' });
