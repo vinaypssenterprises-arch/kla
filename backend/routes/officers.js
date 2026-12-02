@@ -49,10 +49,10 @@ const OFFICER_RANKS = [
   { key: 'ADDL_SP', weight: 2, label: 'Additional Superintendent of Police', short: 'Addl. SP', test: d => /\b(additional|addl\.?)\s*(superintendent|sp)\b/.test(d) },
   { key: 'DYSP', weight: 3, label: 'Deputy Superintendent of Police', short: 'DySP', test: d => /\bdeputy superintendent\b|\bdysp\b|\bdy\.?\s*sp\b/.test(d) },
   { key: 'PI', weight: 4, label: 'Police Inspector', short: 'PI', test: d => (/\bpolice inspector\b|\binspector of police\b|\bpi\b/.test(d)) && !/\bsub/.test(d) },
-  { key: 'PSI', weight: 5, label: 'Police Sub-Inspector', short: 'PSI', test: d => /\bsub[- ]?inspector\b|\bpsi\b/.test(d) && !/\bassistant\b/.test(d) },
-  { key: 'ASI', weight: 6, label: 'Assistant Sub-Inspector', short: 'ASI', test: d => /\bassistant sub[- ]?inspector\b|\basi\b/.test(d) },
-  { key: 'HC', weight: 7, label: 'Head Constable', short: 'HC', test: d => /\bhead constable\b|\bhc\b/.test(d) },
-  { key: 'PC', weight: 8, label: 'Police Constable', short: 'PC', test: d => /\bconstable\b|\bpc\b/.test(d) }
+  { key: 'PSI', weight: 5, label: 'Police Sub Inspector', short: 'PSI', test: d => /\bsub[- ]?inspector\b|\bpsi\b/.test(d) && !/\bassistant\b/.test(d) },
+  { key: 'ASI', weight: 6, label: 'Assistant Police Sub Inspector', short: 'ASI', test: d => /\bassistant (police )?sub[- ]?inspector\b|\basi\b/.test(d) },
+  { key: 'HC', weight: 7, label: 'Civil Head Constable', short: 'CHC', test: d => /\bhead constable\b|\bhc\b/.test(d) },
+  { key: 'PC', weight: 8, label: 'Civil Police Constable', short: 'CPC', test: d => /\bconstable\b|\bpc\b/.test(d) }
 ];
 const OTHER_RANK = { key: 'OTHER', weight: 9, label: 'Other Designations', short: 'Other' };
 const IN_CHARGE_REGEX = /^\s*(i\/c|incharge|in-charge|in charge)\b/i;
@@ -105,6 +105,32 @@ const getMissingFields = (o) => {
 };
 
 const MOBILE_REGEX = /^[6-9]\d{9}$/;
+
+/* ── Staff ──────────────────────────────────────────────────────────────────────────
+ * Staff (PSI, ASI, CHC, CPC… — master category "staffDesignation") share the Officer table
+ * with isStaff = true. Officers are tracked post by post; staff are recorded person by person,
+ * and a district's staff vacancies are its sanctioned strength (StaffSanction) minus the staff
+ * on record. Every officer screen and count leaves staff out unless it asks for them. */
+const STAFF_CATEGORY = 'staffDesignation';
+const STAFF_ONLY = { isStaff: true };
+const OFFICERS_ONLY = { isStaff: false };
+const MAX_SANCTIONED = 9999;
+
+// Active staff designations in rank order (the order they were added in Masters)
+const getStaffDesignations = () => prisma.masterItem.findMany({
+  where: { category: STAFF_CATEGORY, isActive: true },
+  orderBy: [{ createdAt: 'asc' }, { name: 'asc' }],
+  select: { id: true, name: true }
+});
+
+// "Civil Head Constable (CHC)" → "CHC"; otherwise the initials
+const staffShortName = (name) => {
+  const inBrackets = /\(([^)]+)\)\s*$/.exec(name || '');
+  if (inBrackets) return inBrackets[1].trim();
+  return (name || '').split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase()).join('').slice(0, 5);
+};
+
+const isGlobal = (user) => user.role === 'admin' || user.isHeadOffice === true;
 
 // All officer routes require authentication
 router.use(authMiddleware);
@@ -210,6 +236,10 @@ router.get('/', async (req, res) => {
     const districtId = req.query.districtId || undefined;
     const designation = req.query.designation || undefined;
     const rank = req.query.rank || undefined;
+    // ?type=all lists officers and staff together (the All Officers roster), ?type=staff only staff;
+    // the default lists officers only — the petition and court case officer pickers rely on that
+    const listAll = req.query.type === 'all';
+    const listStaff = req.query.type === 'staff';
 
     const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
     const userDistrictId = req.user.districtId;
@@ -224,16 +254,20 @@ router.get('/', async (req, res) => {
 
     const where = {
       isActive: true,
+      ...(listAll ? {} : { isStaff: listStaff }),
       ...(effectiveDistrictId ? { districtId: effectiveDistrictId } : {}),
       ...(designation ? { designation } : {}),
-      ...(req.query.postStatus === 'vacant' ? {
-        OR: [
-          { workingStatus: 'Vacant' },
-          { name: '' },
-          { name: { startsWith: VACANT_NAME_PREFIX, mode: 'insensitive' } }
-        ]
+      // Post status sits under AND so a search (an OR of its own) can't replace it
+      ...(!listStaff && req.query.postStatus === 'vacant' ? {
+        AND: [{
+          OR: [
+            { workingStatus: 'Vacant' },
+            { name: '' },
+            { name: { startsWith: VACANT_NAME_PREFIX, mode: 'insensitive' } }
+          ]
+        }]
       } : {}),
-      ...(req.query.postStatus === 'filled' ? {
+      ...(!listStaff && req.query.postStatus === 'filled' ? {
         AND: [
           { workingStatus: { not: 'Vacant' } },
           { NOT: { name: '' } },
@@ -257,7 +291,7 @@ router.get('/', async (req, res) => {
     // Rank is derived from the designation text, so resolve it to matching ids
     if (rank) {
       const candidates = await prisma.officer.findMany({
-        where: { isActive: true, ...(effectiveDistrictId ? { districtId: effectiveDistrictId } : {}) },
+        where: { isActive: true, ...(listAll ? {} : { isStaff: listStaff }), ...(effectiveDistrictId ? { districtId: effectiveDistrictId } : {}) },
         select: { id: true, designation: true }
       });
       where.id = { in: candidates.filter(o => getOfficerRank(o.designation).key === rank).map(o => o.id) };
@@ -274,8 +308,20 @@ router.get('/', async (req, res) => {
     });
     const total = officers.length;
 
-    // Default to Rank Hierarchy sort: SP -> Addl SP -> DySP -> PI -> PSI -> ASI -> HC -> PC -> Other
-    if (!req.query.sortBy || req.query.sortBy === 'rank' || req.query.sortBy === 'designation') {
+    if (listStaff || listAll) {
+      // District, then hierarchy: SP → Addl. SP → DySP → PI → PSI → ASI → CHC → CPC. Staff of the
+      // same rank follow their order in Masters; a staff designation no rank matches comes last.
+      const order = new Map((await getStaffDesignations()).map((d, i) => [d.name, i]));
+      const staffOrder = (o) => (order.has(o.designation) ? order.get(o.designation) : order.size);
+      officers.sort((a, b) =>
+        (a.district?.name || '').localeCompare(b.district?.name || '', undefined, { sensitivity: 'base' }) ||
+        getOfficerRank(a.designation).weight - getOfficerRank(b.designation).weight ||
+        Number(a.isStaff) - Number(b.isStaff) ||
+        (a.isStaff ? staffOrder(a) - staffOrder(b) : 0) ||
+        (a.designation || '').localeCompare(b.designation || '', undefined, { numeric: true, sensitivity: 'base' }) ||
+        (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+    } else if (!req.query.sortBy || req.query.sortBy === 'rank' || req.query.sortBy === 'designation') {
+      // Default to Rank Hierarchy sort: SP -> Addl SP -> DySP -> PI -> PSI -> ASI -> HC -> PC -> Other
       officers.sort(compareOfficersByRank);
       if (req.query.sortDir === 'desc') {
         officers.reverse();
@@ -310,14 +356,16 @@ router.get('/', async (req, res) => {
 // Distinct designations for the filter dropdown (sorted by Rank Hierarchy: SP -> DySP -> PI...)
 router.get('/meta/designations', async (req, res) => {
   try {
+    // ?type=all adds the staff designations from Masters (the All Officers roster lists both)
+    const withStaff = req.query.type === 'all';
     const rows = await prisma.officer.findMany({
-      where: { isActive: true },
+      where: { isActive: true, ...(withStaff ? {} : OFFICERS_ONLY) },
       select: { designation: true },
       distinct: ['designation']
     });
-    const desigs = rows.map(r => r.designation).filter(Boolean);
-    desigs.sort(compareDesignationsByRank);
-    res.json(desigs);
+    const desigs = new Set(rows.map(r => r.designation).filter(Boolean));
+    if (withStaff) (await getStaffDesignations()).forEach(d => desigs.add(d.name));
+    res.json([...desigs].sort(compareDesignationsByRank));
   } catch (error) {
     console.error('Fetch designations error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -343,7 +391,7 @@ router.get('/meta/analytics', async (req, res) => {
 
     const [officers, districts] = await Promise.all([
       prisma.officer.findMany({
-        where: { isActive: true, ...(scopeDistrictId ? { districtId: scopeDistrictId } : {}) },
+        where: { isActive: true, ...OFFICERS_ONLY, ...(scopeDistrictId ? { districtId: scopeDistrictId } : {}) },
         select: {
           id: true,
           name: true,
@@ -551,6 +599,175 @@ router.get('/meta/analytics', async (req, res) => {
   }
 });
 
+// Staff strength — for every district and staff designation: sanctioned, working (staff on
+// record), vacant (sanctioned − working) and excess (working beyond the sanctioned strength).
+router.get('/meta/staff-strength', async (req, res) => {
+  try {
+    let scopeDistrictId = req.query.districtId || null;
+    if (!isGlobal(req.user)) {
+      if (!req.user.districtId) {
+        return res.status(403).json({ error: 'Access denied: User is not assigned to any district or Head Office' });
+      }
+      scopeDistrictId = req.user.districtId;
+    }
+
+    const cacheKey = `officers:staff-strength:${scopeDistrictId || 'ALL'}`;
+    const cached = await redisClient.get(cacheKey);
+    if (cached) return res.json(JSON.parse(cached));
+
+    const districtWhere = scopeDistrictId ? { districtId: scopeDistrictId } : {};
+    const [designations, districts, sanctions, staff, officerPosts] = await Promise.all([
+      getStaffDesignations(),
+      prisma.district.findMany({
+        where: { isActive: true, ...(scopeDistrictId ? { id: scopeDistrictId } : {}) },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' }
+      }),
+      prisma.staffSanction.findMany({ where: districtWhere, select: { districtId: true, designationId: true, sanctioned: true } }),
+      prisma.officer.groupBy({
+        by: ['districtId', 'designation'],
+        where: { isActive: true, ...STAFF_ONLY, ...districtWhere },
+        _count: { _all: true }
+      }),
+      prisma.officer.groupBy({
+        by: ['districtId'],
+        where: { isActive: true, ...OFFICERS_ONLY, ...districtWhere },
+        _count: { _all: true }
+      })
+    ]);
+    const hasOfficerPosts = new Set(officerPosts.map(g => g.districtId));
+
+    const idByName = new Map(designations.map(d => [d.name, d.id]));
+    const key = (districtId, designationId) => `${districtId}|${designationId}`;
+    const sanctioned = new Map(sanctions.map(x => [key(x.districtId, x.designationId), x.sanctioned]));
+    const working = new Map();
+    const unlisted = new Map(); // staff whose designation is not an active staff designation
+    staff.forEach(g => {
+      const designationId = idByName.get(g.designation);
+      if (designationId) working.set(key(g.districtId, designationId), g._count._all);
+      else unlisted.set(g.designation, (unlisted.get(g.designation) || 0) + g._count._all);
+    });
+
+    const blank = () => ({ sanctioned: 0, working: 0, vacant: 0, excess: 0 });
+    const add = (into, c) => { into.sanctioned += c.sanctioned; into.working += c.working; into.vacant += c.vacant; into.excess += c.excess; };
+    const totals = blank();
+    const byDesignation = Object.fromEntries(designations.map(d => [d.id, blank()]));
+
+    const rows = districts.map(d => {
+      const cells = {};
+      const rowTotal = blank();
+      designations.forEach(des => {
+        const s = sanctioned.get(key(d.id, des.id)) || 0;
+        const w = working.get(key(d.id, des.id)) || 0;
+        const cell = { sanctioned: s, working: w, vacant: Math.max(0, s - w), excess: Math.max(0, w - s) };
+        cells[des.id] = cell;
+        add(rowTotal, cell);
+        add(byDesignation[des.id], cell);
+      });
+      add(totals, rowTotal);
+      // A Lokayukta unit has officer posts; revenue districts without a unit (no posts, staff or
+      // sanctioned strength) are left out of the table by default
+      const isUnit = hasOfficerPosts.has(d.id) || rowTotal.sanctioned > 0 || rowTotal.working > 0;
+      return { districtId: d.id, district: d.name, isUnit, cells, total: rowTotal };
+    });
+
+    const result = {
+      generatedAt: new Date().toISOString(),
+      scopeDistrictId,
+      designations: designations.map(d => ({ id: d.id, name: d.name, short: staffShortName(d.name) })),
+      districts: rows,
+      byDesignation,
+      totals,
+      unlisted: [...unlisted.entries()].map(([designation, count]) => ({ designation, count }))
+    };
+
+    await redisClient.setEx(cacheKey, 60, JSON.stringify(result));
+    res.json(result);
+  } catch (error) {
+    console.error('Staff strength error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Set sanctioned strength (administrator only). Body: { entries: [{ districtId, designationId, sanctioned }] }
+router.put('/meta/staff-strength', adminMiddleware, async (req, res) => {
+  try {
+    const entries = Array.isArray(req.body?.entries) ? req.body.entries : null;
+    if (!entries || entries.length === 0) return res.status(400).json({ error: 'No sanctioned strength values were sent' });
+    if (entries.length > 5000) return res.status(400).json({ error: 'Too many values in one save' });
+
+    const [designations, districts] = await Promise.all([
+      prisma.masterItem.findMany({ where: { category: STAFF_CATEGORY }, select: { id: true } }),
+      prisma.district.findMany({ select: { id: true } })
+    ]);
+    const designationIds = new Set(designations.map(d => d.id));
+    const districtIds = new Set(districts.map(d => d.id));
+
+    const clean = [];
+    for (const e of entries) {
+      const value = Number(e?.sanctioned);
+      if (!districtIds.has(e?.districtId)) return res.status(400).json({ error: 'Unknown district in sanctioned strength' });
+      if (!designationIds.has(e?.designationId)) return res.status(400).json({ error: 'Unknown staff designation in sanctioned strength' });
+      if (!Number.isInteger(value) || value < 0 || value > MAX_SANCTIONED) {
+        return res.status(400).json({ error: `Sanctioned strength must be a whole number from 0 to ${MAX_SANCTIONED}` });
+      }
+      clean.push({ districtId: e.districtId, designationId: e.designationId, sanctioned: value });
+    }
+
+    await prisma.$transaction(clean.map(e => prisma.staffSanction.upsert({
+      where: { districtId_designationId: { districtId: e.districtId, designationId: e.designationId } },
+      create: { ...e, updatedById: req.user.userId },
+      update: { sanctioned: e.sanctioned, updatedById: req.user.userId }
+    })));
+
+    await invalidateOfficerCaches();
+    res.json({ success: true, saved: clean.length });
+  } catch (error) {
+    console.error('Save staff strength error:', error);
+    res.status(500).json({ error: 'Failed to save sanctioned strength' });
+  }
+});
+
+// Staff move person by person: a transfer moves the record to the new district, and retirement
+// or relieving closes the record. Either way the service history keeps the posting.
+const executeStaffLifecycle = async (tx, staff, { type, targetDistrictId, orderNumber, effDate, targetRepDate, transferredToDepartment, retirementType, remarks, userId }) => {
+  const place = `${staff.designation}, Lokayukta ${staff.district?.name || ''}`.trim();
+  await tx.officerPreviousPlace.create({
+    data: {
+      officerId: staff.id,
+      designation: staff.designation,
+      district: staff.district?.name || null,
+      fromDate: staff.reportingDate ? new Date(staff.reportingDate) : null,
+      toDate: effDate,
+      place
+    }
+  });
+  const order = `vide Order ${orderNumber || '—'}`;
+  const note = remarks ? ` ${remarks}` : '';
+
+  if (type === 'TRANSFER') {
+    const target = await tx.district.findUnique({ where: { id: targetDistrictId } });
+    if (!target) throw new Error('Target district not found');
+    await tx.officer.update({
+      where: { id: staff.id },
+      data: {
+        districtId: target.id,
+        reportingDate: targetRepDate,
+        remarks: `Transferred from ${staff.district?.name || ''} to ${target.name} ${order} on ${effDate.toLocaleDateString('en-IN')}.${note}`,
+        updatedById: userId
+      }
+    });
+  } else {
+    const reason = type === 'RETIREMENT'
+      ? `Retired on ${effDate.toLocaleDateString('en-IN')} (${retirementType || 'Superannuation'})`
+      : `Relieved from Lokayukta to ${transferredToDepartment || 'Parent Department'} on ${effDate.toLocaleDateString('en-IN')}`;
+    await tx.officer.update({
+      where: { id: staff.id },
+      data: { isActive: false, remarks: `${reason} ${order}.${note}`, updatedById: userId }
+    });
+  }
+};
+
 // Helper to execute lifecycle actions (Transfer, Mutual Swap, Retire, Relieve)
 const executeLifecycleAction = async (tx, {
   type,
@@ -569,6 +786,13 @@ const executeLifecycleAction = async (tx, {
 }) => {
   const effDate = effectiveDate ? new Date(effectiveDate) : new Date();
   const targetRepDate = reportingDate ? new Date(reportingDate) : null;
+
+  const source = await tx.officer.findUnique({ where: { id: sourceOfficerId }, include: { district: true } });
+  if (!source) throw new Error('Officer not found');
+  if (source.isStaff) {
+    await executeStaffLifecycle(tx, source, { type, targetDistrictId, orderNumber, effDate, targetRepDate, transferredToDepartment, retirementType, remarks, userId });
+    return;
+  }
 
   if (type === 'TRANSFER') {
     const sourceOfficer = await tx.officer.findUnique({
@@ -852,6 +1076,7 @@ router.get('/lifecycle/target-posts', async (req, res) => {
       where: {
         districtId,
         isActive: true,
+        ...OFFICERS_ONLY,
         ...(excludeOfficerId ? { id: { not: excludeOfficerId } } : {})
       },
       include: {
@@ -1106,15 +1331,24 @@ router.post('/:id/lifecycle-request', canWrite, async (req, res) => {
     if (!effectiveDate) {
       return res.status(400).json({ error: 'Effective / Relieving Date is required' });
     }
-    if (type === 'TRANSFER' && (!targetDistrictId || !targetOfficerId)) {
-      return res.status(400).json({ error: 'Target district and target post are required for transfer' });
-    }
-
     const sourceOfficer = await prisma.officer.findUnique({
       where: { id },
       include: { district: true, previousPlaces: true }
     });
     if (!sourceOfficer) return res.status(404).json({ error: 'Officer not found' });
+
+    // Officers move into a post; staff move to a district
+    let staffTargetDistrict = null;
+    if (type === 'TRANSFER') {
+      if (sourceOfficer.isStaff) {
+        if (!targetDistrictId) return res.status(400).json({ error: 'Target district is required for internal transfer' });
+        if (targetDistrictId === sourceOfficer.districtId) return res.status(400).json({ error: 'Choose a district other than the present one' });
+        staffTargetDistrict = await prisma.district.findUnique({ where: { id: targetDistrictId } });
+        if (!staffTargetDistrict) return res.status(404).json({ error: 'Target district not found' });
+      } else if (!targetDistrictId || !targetOfficerId) {
+        return res.status(400).json({ error: 'Target district and target post are required for internal transfer' });
+      }
+    }
 
     const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
     if (!isGlobalUser && req.user.districtId && sourceOfficer.districtId !== req.user.districtId) {
@@ -1134,7 +1368,7 @@ router.post('/:id/lifecycle-request', canWrite, async (req, res) => {
     }
 
     let targetOfficer = null;
-    if (type === 'TRANSFER') {
+    if (type === 'TRANSFER' && !sourceOfficer.isStaff) {
       targetOfficer = await prisma.officer.findUnique({
         where: { id: targetOfficerId },
         include: { district: true }
@@ -1169,9 +1403,10 @@ router.post('/:id/lifecycle-request', canWrite, async (req, res) => {
       sourceMobile: sourceOfficer.mobile,
       sourceReportingDate: sourceOfficer.reportingDate,
       targetDistrictId: targetDistrictId || null,
-      targetDistrictName: targetOfficer?.district?.name || null,
-      targetOfficerId: targetOfficerId || null,
-      targetDesignation: targetOfficer?.designation || null,
+      targetDistrictName: targetOfficer?.district?.name || staffTargetDistrict?.name || null,
+      targetOfficerId: sourceOfficer.isStaff ? null : (targetOfficerId || null),
+      targetDesignation: targetOfficer?.designation || (staffTargetDistrict ? sourceOfficer.designation : null),
+      isStaff: sourceOfficer.isStaff,
       targetOfficerName: targetOfficer?.name || null,
       isSwap: Boolean(isSwap),
       orderNumber: String(orderNumber).trim(),
@@ -1191,8 +1426,8 @@ router.post('/:id/lifecycle-request', canWrite, async (req, res) => {
           type,
           sourceOfficerId: id,
           targetDistrictId,
-          targetOfficerId,
-          isSwap: Boolean(isSwap),
+          targetOfficerId: sourceOfficer.isStaff ? null : targetOfficerId,
+          isSwap: sourceOfficer.isStaff ? false : Boolean(isSwap),
           orderNumber: String(orderNumber).trim(),
           orderDate,
           effectiveDate,
@@ -1227,8 +1462,9 @@ router.post('/:id/lifecycle-request', canWrite, async (req, res) => {
         success: true,
         executed: true,
         message: type === 'TRANSFER'
-          ? (isSwap ? 'Mutual transfer executed successfully.' : 'Transfer executed successfully.')
-          : (type === 'RETIREMENT' ? 'Retirement recorded successfully.' : 'Officer relieved successfully.')
+          ? (isSwap ? 'Internal transfer (mutual swap) executed successfully.' : 'Internal transfer executed successfully.')
+          : (type === 'RETIREMENT' ? 'Retirement recorded successfully.' : 'Officer relieved successfully.'),
+        closed: sourceOfficer.isStaff && type !== 'TRANSFER'
       });
     } else {
       const newRequest = await prisma.editRequest.create({
@@ -1320,13 +1556,19 @@ router.get('/:id', async (req, res) => {
 // Only administrators can create officers
 router.post('/', canWrite, async (req, res) => {
   try {
-    if (req.user.role !== 'admin') {
+    const data = req.body;
+    const isStaff = data.isStaff === true;
+    if (!isStaff && req.user.role !== 'admin') {
       return res.status(403).json({ error: 'Access denied: Only administrators can create officer records.' });
     }
+    // Staff are always on record as working; their vacancies come from the sanctioned strength
+    if (isStaff) data.workingStatus = 'Working';
 
-    const data = req.body;
     const validationError = validateOfficerPayload(data);
     if (validationError) return res.status(400).json({ error: validationError });
+    if (isStaff && !(await getStaffDesignations()).some(d => d.name === String(data.designation).trim())) {
+      return res.status(400).json({ error: 'Select a staff designation from the list (Masters → Staff Designations).' });
+    }
 
     // Admin & Head Office can assign to any district; regular district users stay locked to their district
     let targetDistrictId = data.districtId;
@@ -1355,6 +1597,7 @@ router.post('/', canWrite, async (req, res) => {
         presentAddress: data.presentAddress && data.presentAddress.trim() ? data.presentAddress.trim() : null,
         permanentAddress: data.permanentAddress && data.permanentAddress.trim() ? data.permanentAddress.trim() : null,
         remarks: data.remarks && data.remarks.trim() ? data.remarks.trim() : null,
+        isStaff,
         createdById: req.user.userId,
         updatedById: req.user.userId,
         previousPlaces: { create: sanitizePreviousPlaces(data.previousPlaces) }
@@ -1385,15 +1628,21 @@ router.put('/:id', canWrite, async (req, res) => {
       return res.status(403).json({ error: 'Access denied: You can only edit officers in your assigned district' });
     }
 
+    const isStaff = existingOfficer.isStaff;
+
     // Security: Only admin can change workingStatus. Regular user preserves existing working status.
-    const workingStatusVal = req.user.role === 'admin' && data.workingStatus
-      ? (['Working', 'Vacant'].includes(data.workingStatus) ? data.workingStatus : existingOfficer.workingStatus)
-      : existingOfficer.workingStatus;
+    // Staff have no Working / Vacant status of their own.
+    const workingStatusVal = isStaff
+      ? 'Working'
+      : req.user.role === 'admin' && data.workingStatus
+        ? (['Working', 'Vacant'].includes(data.workingStatus) ? data.workingStatus : existingOfficer.workingStatus)
+        : existingOfficer.workingStatus;
 
     const isVacant = workingStatusVal === 'Vacant';
 
-    // If user is not admin, officer name cannot be modified; keep existing name
-    if (req.user.role !== 'admin') {
+    // If user is not admin, officer name cannot be modified; keep existing name.
+    // Staff are entered by the district, which may also correct their names.
+    if (req.user.role !== 'admin' && !isStaff) {
       data.name = existingOfficer.name;
     }
 
@@ -1402,6 +1651,10 @@ router.put('/:id', canWrite, async (req, res) => {
       workingStatus: workingStatusVal
     });
     if (validationError) return res.status(400).json({ error: validationError });
+    if (isStaff && String(data.designation).trim() !== existingOfficer.designation &&
+        !(await getStaffDesignations()).some(d => d.name === String(data.designation).trim())) {
+      return res.status(400).json({ error: 'Select a staff designation from the list (Masters → Staff Designations).' });
+    }
 
     // Admin & Head Office can reassign to any district; regular district users stay locked to their district
     let targetDistrictId = data.districtId;
@@ -1412,7 +1665,7 @@ router.put('/:id', canWrite, async (req, res) => {
     // Security: Only admin can change officer name. If Vacant, name is empty.
     const officerName = isVacant
       ? ''
-      : (req.user.role === 'admin'
+      : (req.user.role === 'admin' || isStaff
           ? (data.name ? data.name.trim() : '')
           : existingOfficer.name);
 
@@ -1467,6 +1720,9 @@ router.patch('/:id/working-status', async (req, res) => {
     const { id } = req.params;
     const existingOfficer = await prisma.officer.findUnique({ where: { id } });
     if (!existingOfficer) return res.status(404).json({ error: 'Officer not found' });
+    if (existingOfficer.isStaff) {
+      return res.status(400).json({ error: 'Staff have no Working / Vacant status. Staff vacancies come from the sanctioned strength.' });
+    }
 
     const requested = req.body && req.body.workingStatus ? String(req.body.workingStatus).trim() : '';
     const nextStatus = requested && ['Working', 'Vacant'].includes(requested)

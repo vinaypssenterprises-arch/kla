@@ -137,7 +137,7 @@ export default function OfficerLifecycleRequestsModal({ open, onClose, onActionC
                   Officer Lifecycle Approval Requests
                 </h3>
                 <p className="text-[12px] text-ink-text-soft/80">
-                  Transfers, Retirements, and Deputation Relieving records
+                  Internal Transfers, Retirements, and Deputation Relieving records
                 </p>
               </div>
             </div>
@@ -218,12 +218,12 @@ export default function OfficerLifecycleRequestsModal({ open, onClose, onActionC
                               details.isSwap ? (
                                 <>
                                   <RefreshCw className="w-3 h-3 text-[#9A6700]" />
-                                  Mutual Transfer (Swap)
+                                  Internal Transfer (Mutual Swap)
                                 </>
                               ) : (
                                 <>
                                   <ArrowRightLeft className="w-3 h-3 text-[#000E89]" />
-                                  Transfer (Vacant Post)
+                                  {details.isStaff ? 'Internal Transfer' : 'Internal Transfer (Vacant Post)'}
                                 </>
                               )
                             ) : isRetirement ? (

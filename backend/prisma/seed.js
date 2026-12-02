@@ -89,6 +89,28 @@ async function seedMasterItems() {
   console.log(`Seeded ${count} master items (${Object.keys(MASTER_ITEMS).join(', ')})`);
 }
 
+// Starter staff designations, in rank order. Staff Strength lists designations by creation time,
+// so each gets its own timestamp. Seeded only while the category is empty: an administrator may
+// rename or remove them in Masters, and they must not come back on the next start.
+const STAFF_DESIGNATIONS = [
+  'Police Sub Inspector (PSI)',
+  'Assistant Police Sub Inspector (ASI)',
+  'Civil Head Constable (CHC)',
+  'Civil Police Constable (CPC)'
+];
+
+async function seedStaffDesignations() {
+  const existing = await prisma.masterItem.count({ where: { category: 'staffDesignation' } });
+  if (existing > 0) return;
+  const base = new Date('2026-01-01T00:00:00Z').getTime();
+  for (let i = 0; i < STAFF_DESIGNATIONS.length; i++) {
+    await prisma.masterItem.create({
+      data: { category: 'staffDesignation', name: STAFF_DESIGNATIONS[i], isActive: true, createdAt: new Date(base + i * 1000) }
+    });
+  }
+  console.log(`Seeded ${STAFF_DESIGNATIONS.length} staff designations`);
+}
+
 // Standard Karnataka government departments and their sub-departments/offices,
 // used to populate the Department / Sub Department dropdowns on the petition
 // and officer forms.
@@ -517,6 +539,7 @@ async function main() {
   await seedAdmin();
   await seedDistricts();
   await seedMasterItems();
+  await seedStaffDesignations();
   await seedDepartments();
 
   try {

@@ -73,7 +73,7 @@ export const blankPetition = (key) => ({
 // Status of the stay in the High Court. Amber / blue / red was validated for colour-blind
 // separation (a red-green pair failed), and every use also carries the text label.
 export const STATUS_META = {
-  Pending: { label: 'Stay in Force', stamp: 'stamp-warning', color: '#C98A10' },
+  Pending: { label: 'Stay', stamp: 'stamp-warning', color: '#C98A10' },
   Vacated: { label: 'Vacated', stamp: 'stamp-info', color: '#1D6FA8' },
   Quash: { label: 'Quashed', stamp: 'stamp-danger', color: '#B3261E' },
   Quashed: { label: 'Quashed', stamp: 'stamp-danger', color: '#B3261E' }

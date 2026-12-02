@@ -79,6 +79,7 @@ model District {
   users        User[]
   designations Designation[]
   courtCases   CourtCase[]
+  staffSanctions StaffSanction[]
 }
 
 model MasterItem {
@@ -113,6 +114,10 @@ model Officer {
   presentAddress          String?
   permanentAddress        String?
   remarks                 String?
+  // Officers are tracked post by post (a vacant post is a record without a name). Staff — PSI,
+  // ASI, CHC, CPC… (master category "staffDesignation") — are recorded person by person, and
+  // their vacancies come from StaffSanction: sanctioned strength minus the staff on record.
+  isStaff                 Boolean                @default(false)
   isActive                Boolean                @default(true)
   createdById             String?
   updatedById             String?
@@ -131,6 +136,22 @@ model Officer {
   @@index([personalMobile])
   @@index([reportingDate])
   @@index([isActive])
+  @@index([isStaff])
+}
+
+// Sanctioned strength of one staff designation in one district, maintained by the administrator
+model StaffSanction {
+  id            String   @id @default(uuid())
+  districtId    String
+  designationId String   // MasterItem id, category "staffDesignation"
+  sanctioned    Int      @default(0)
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  district      District @relation(fields: [districtId], references: [id])
+
+  @@unique([districtId, designationId])
+  @@index([designationId])
 }
 
 model OfficerPreviousPlace {

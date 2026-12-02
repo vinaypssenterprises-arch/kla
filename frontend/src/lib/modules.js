@@ -20,7 +20,7 @@ export const MODULES = {
     label: 'Officers',
     kannada: 'ಅಧಿಕಾರಿಗಳು',
     title: 'Officers Roster & Deployment Register',
-    home: '/officers/dashboard',
+    home: '/officers',
     icon: Shield,
     color: '#2E6A4C',
     tint: '#E9F2EC',
@@ -83,6 +83,7 @@ export async function refreshAccess() {
 // Module that owns a route, or null for shared pages (Users, Masters).
 export function getModuleForPath(pathname) {
   if (pathname === '/officers' || pathname.startsWith('/officers/')) return 'officers';
+  if (pathname.startsWith('/staff/')) return 'officers'; // Staff Strength
   if (pathname === '/court-cases' || pathname.startsWith('/court-cases/')) return 'courtCases';
   if (pathname.startsWith('/dashboard') || pathname.startsWith('/register') || pathname.startsWith('/reports')) return 'petitions';
   return null;

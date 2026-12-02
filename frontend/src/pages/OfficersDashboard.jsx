@@ -6,6 +6,34 @@ import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
 import { exportOfficersToExcel } from '../lib/exports';
 import { fetchOfficerAnalytics, pct } from '../lib/officerAnalytics';
+import { addStaffLink, canWriteStaff, fetchStaffStrength, staffListLink } from '../lib/staff';
+
+// One staff designation: working against sanctioned, with the vacancy; opens those staff
+function StaffTile({ label, name, cell, to }) {
+  const filled = cell.sanctioned ? Math.min(100, Math.round((cell.working / cell.sanctioned) * 100)) : 0;
+  return (
+    <Link to={to} className="group block rounded-xl border border-rule bg-white px-4 py-3.5 hover:border-[#000E89]/50 hover:shadow-sm transition-all">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[15px] font-bold text-ink-text">{label}</div>
+          <div className="text-[11.5px] text-ink-text-soft truncate" title={name}>{name}</div>
+        </div>
+        {cell.vacant > 0
+          ? <span className="stamp stamp-warning flex-shrink-0">{cell.vacant} vacant</span>
+          : cell.excess > 0
+            ? <span className="stamp stamp-info flex-shrink-0">+{cell.excess}</span>
+            : cell.sanctioned > 0 && <span className="stamp stamp-success flex-shrink-0">Full</span>}
+      </div>
+      <div className="mt-3 flex items-baseline gap-1.5 tabular-nums">
+        <span className="font-serif text-[26px] font-bold text-ink-text leading-none">{cell.working}</span>
+        <span className="text-[13px] text-ink-text-soft">/ {cell.sanctioned} sanctioned</span>
+      </div>
+      <div className="mt-2 h-1.5 rounded-full bg-parchment-2 overflow-hidden">
+        <div className="h-full rounded-full bg-[#17683F]" style={{ width: `${filled}%` }} />
+      </div>
+    </Link>
+  );
+}
 
 // Headline post count; opens the roster filtered to the same posts
 function CountCard({ icon: Icon, label, kannada, value, accent, note, to }) {
@@ -52,6 +80,7 @@ export default function OfficersDashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
+  const [staff, setStaff] = useState(null);
 
   useEffect(() => {
     if (!isGlobalUser) return;
@@ -64,6 +93,8 @@ export default function OfficersDashboard() {
   const load = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
     setError(null);
+    // Staff strength is a separate count; the dashboard still shows officers if it fails
+    fetchStaffStrength(districtId).then(setStaff).catch(() => setStaff(null));
     try {
       setData(await fetchOfficerAnalytics(districtId));
     } catch (err) {
@@ -79,7 +110,7 @@ export default function OfficersDashboard() {
 
   const handleExport = async () => {
     try {
-      await exportOfficersToExcel({ districtId });
+      await exportOfficersToExcel({ type: 'all', districtId });
     } catch (err) {
       console.error('Export failed', err);
       showError('Failed to export officers to Excel.');
@@ -152,6 +183,12 @@ export default function OfficersDashboard() {
               <Download className="w-3.5 h-3.5" />
               Export Roster
             </button>
+            {canWriteStaff() && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(addStaffLink(isGlobalUser ? districtId : ''))}>
+                <Plus className="w-4 h-4" strokeWidth={2.3} />
+                Add Staff
+              </button>
+            )}
             <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/officers/new')}>
               <Plus className="w-4 h-4" strokeWidth={2.3} />
               Add Officer
@@ -294,6 +331,40 @@ export default function OfficersDashboard() {
             </div>
           )}
         </section>
+
+        {/* Staff (PSI, ASI, CHC, CPC…): sanctioned strength against staff on record */}
+        {staff && staff.designations.length > 0 && (
+          <section className="bg-[#FFFDF7] border border-rule rounded-xl shadow-soft overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-rule/60 flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <h3 className="text-[16px] font-serif font-semibold text-ink-text">Staff Strength</h3>
+                <p className="text-[12px] text-ink-text-soft">
+                  ಸಿಬ್ಬಂದಿ ಬಲ · {staff.totals.working} working of {staff.totals.sanctioned} sanctioned
+                  {staff.totals.vacant ? ` · ${staff.totals.vacant} vacant` : ''} · click a tile to open those staff
+                </p>
+              </div>
+              <Link to="/staff/strength" className="text-[12.5px] font-semibold text-maroon hover:underline inline-flex items-center gap-1">
+                District-wise strength <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            {staff.totals.sanctioned === 0 && (
+              <p className="px-5 pt-3 text-[12.5px] text-amber-800">
+                Sanctioned strength is not set yet{role === 'admin' ? ' — set it in Staff Strength.' : '; the administrator sets it.'}
+              </p>
+            )}
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {staff.designations.map(d => (
+                <StaffTile
+                  key={d.id}
+                  label={d.short}
+                  name={d.name}
+                  cell={staff.byDesignation[d.id]}
+                  to={staffListLink({ districtId: isGlobalUser ? districtId : '', designation: d.name })}
+                />
+              ))}
+            </div>
+          </section>
+        )}
         </>
       )}
     </div>

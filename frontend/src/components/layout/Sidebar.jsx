@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, FolderOpen, UserCog, Gavel,
-  Users, Settings, BarChart3, ArrowRightLeft, LayoutGrid
+  Users, Settings, BarChart3, ArrowRightLeft, LayoutGrid, ClipboardList
 } from 'lucide-react';
 import SidebarMenuItem from './SidebarMenuItem';
 import SidebarSubMenu from './SidebarSubMenu';
@@ -10,7 +10,7 @@ import { exportPetitionsToExcel } from '../../lib/exports';
 import { useToast } from '../ui/ToastProvider';
 import { MODULES, getAllowedModules } from '../../lib/modules';
 
-// /officers/dashboard and /officers/reports are their own links, not part of the roster group
+// Every /officers page except the dashboard and reports belongs to All Officers (profiles, forms)
 const isOfficerRosterPath = (pathname) =>
   (pathname === '/officers' || pathname.startsWith('/officers/')) &&
   !pathname.startsWith('/officers/dashboard') &&
@@ -34,28 +34,17 @@ const MODULE_MENUS = {
     },
     { type: 'link', key: 'reports', label: 'Reports', icon: BarChart3, path: '/reports' }
   ],
+  // All Officers lists officers and staff together and has the Add Officer / Add Staff buttons
   officers: [
+    { type: 'link', key: 'officers-roster', label: 'All Officers', icon: UserCog, path: '/officers', match: isOfficerRosterPath },
     { type: 'link', key: 'officers-dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/officers/dashboard', end: true },
-    {
-      type: 'group', key: 'officers-roster', label: 'Officers', icon: UserCog,
-      match: isOfficerRosterPath,
-      children: [
-        { label: 'All Officers', path: '/officers', end: true },
-        { label: 'Add Officer', path: '/officers/new' }
-      ]
-    },
+    { type: 'link', key: 'staff-strength', label: 'Staff Strength', icon: ClipboardList, path: '/staff/strength', end: true },
     { type: 'link', key: 'officers-reports', label: 'Reports', icon: BarChart3, path: '/officers/reports' }
   ],
   courtCases: [
     { type: 'link', key: 'court-dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/court-cases/dashboard', end: true },
-    {
-      type: 'group', key: 'court-register', label: 'Court Cases', icon: Gavel,
-      match: isCourtCaseRegisterPath,
-      children: [
-        { label: 'All Court Cases', path: '/court-cases', end: true },
-        { label: 'Add Court Case', path: '/court-cases/new' }
-      ]
-    },
+    // One link: the court cases page has its own "Add Court Case" button
+    { type: 'link', key: 'court-register', label: 'Court Cases', icon: Gavel, path: '/court-cases', match: isCourtCaseRegisterPath },
     { type: 'link', key: 'court-reports', label: 'Reports', icon: BarChart3, path: '/court-cases/reports' }
   ]
 };
@@ -68,19 +57,7 @@ const ADMIN_MENU = [
 export default function Sidebar({ moduleKey = 'petitions', collapsed, onExpandSidebar, onLinkClick }) {
   const location = useLocation();
   const isAdmin = localStorage.getItem('role') === 'admin';
-  const moduleMenu = useMemo(() => {
-    const base = MODULE_MENUS[moduleKey] || MODULE_MENUS.petitions;
-    if (isAdmin) return base;
-    return base.map(item => {
-      if (item.key === 'officers-roster' && item.children) {
-        return {
-          ...item,
-          children: item.children.filter(c => c.path !== '/officers/new')
-        };
-      }
-      return item;
-    });
-  }, [moduleKey, isAdmin]);
+  const moduleMenu = MODULE_MENUS[moduleKey] || MODULE_MENUS.petitions;
   const otherModules = getAllowedModules().filter(key => key !== moduleKey && MODULE_MENUS[key]).map(key => MODULES[key]);
 
   const activeGroup = moduleMenu.find(item => item.type === 'group' && item.match(location.pathname));
@@ -118,6 +95,7 @@ export default function Sidebar({ moduleKey = 'petitions', collapsed, onExpandSi
           label={item.label}
           path={item.path}
           matchPrefix={item.matchPrefix}
+          active={item.match ? item.match(location.pathname) : undefined}
           end={item.end}
           collapsed={collapsed}
           onLinkClick={onLinkClick}

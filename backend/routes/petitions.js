@@ -285,7 +285,7 @@ router.get('/meta/officers', async (req, res) => {
         distinct: ['name']
       }),
       prisma.officer.findMany({
-        where: { isActive: true },
+        where: { isActive: true, isStaff: false },
         select: { name: true, designation: true },
         orderBy: { name: 'asc' }
       })

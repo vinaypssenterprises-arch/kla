@@ -17,10 +17,10 @@ export const OFFICER_RANK_OPTIONS = [
   { value: 'ADDL_SP', label: 'Additional SP' },
   { value: 'DYSP', label: 'Deputy Superintendent of Police (DySP)' },
   { value: 'PI', label: 'Police Inspector (PI)' },
-  { value: 'PSI', label: 'Police Sub-Inspector (PSI)' },
-  { value: 'ASI', label: 'Assistant Sub-Inspector (ASI)' },
-  { value: 'HC', label: 'Head Constable (HC)' },
-  { value: 'PC', label: 'Police Constable (PC)' },
+  { value: 'PSI', label: 'Police Sub Inspector (PSI)' },
+  { value: 'ASI', label: 'Assistant Police Sub Inspector (ASI)' },
+  { value: 'HC', label: 'Civil Head Constable (CHC)' },
+  { value: 'PC', label: 'Civil Police Constable (CPC)' },
   { value: 'OTHER', label: 'Other Designations' }
 ];
 
@@ -29,10 +29,10 @@ export const OFFICER_RANKS = [
   { key: 'ADDL_SP', weight: 2, label: 'Additional Superintendent of Police', short: 'Addl. SP', test: d => /\b(additional|addl\.?)\s*(superintendent|sp)\b/.test(d) },
   { key: 'DYSP', weight: 3, label: 'Deputy Superintendent of Police', short: 'DySP', test: d => /\bdeputy superintendent\b|\bdysp\b|\bdy\.?\s*sp\b/.test(d) },
   { key: 'PI', weight: 4, label: 'Police Inspector', short: 'PI', test: d => (/\bpolice inspector\b|\binspector of police\b|\bpi\b/.test(d)) && !/\bsub/.test(d) },
-  { key: 'PSI', weight: 5, label: 'Police Sub-Inspector', short: 'PSI', test: d => /\bsub[- ]?inspector\b|\bpsi\b/.test(d) && !/\bassistant\b/.test(d) },
-  { key: 'ASI', weight: 6, label: 'Assistant Sub-Inspector', short: 'ASI', test: d => /\bassistant sub[- ]?inspector\b|\basi\b/.test(d) },
-  { key: 'HC', weight: 7, label: 'Head Constable', short: 'HC', test: d => /\bhead constable\b|\bhc\b/.test(d) },
-  { key: 'PC', weight: 8, label: 'Police Constable', short: 'PC', test: d => /\bconstable\b|\bpc\b/.test(d) }
+  { key: 'PSI', weight: 5, label: 'Police Sub Inspector', short: 'PSI', test: d => /\bsub[- ]?inspector\b|\bpsi\b/.test(d) && !/\bassistant\b/.test(d) },
+  { key: 'ASI', weight: 6, label: 'Assistant Police Sub Inspector', short: 'ASI', test: d => /\bassistant (police )?sub[- ]?inspector\b|\basi\b/.test(d) },
+  { key: 'HC', weight: 7, label: 'Civil Head Constable', short: 'CHC', test: d => /\bhead constable\b|\bhc\b/.test(d) },
+  { key: 'PC', weight: 8, label: 'Civil Police Constable', short: 'CPC', test: d => /\bconstable\b|\bpc\b/.test(d) }
 ];
 export const OTHER_RANK = { key: 'OTHER', weight: 9, label: 'Other Designations', short: 'Other' };
 

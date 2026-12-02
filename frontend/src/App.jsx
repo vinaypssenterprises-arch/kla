@@ -17,6 +17,7 @@ const Reports = lazy(() => import('./pages/Reports'));
 const ModuleHub = lazy(() => import('./pages/ModuleHub'));
 const OfficersDashboard = lazy(() => import('./pages/OfficersDashboard'));
 const OfficerReports = lazy(() => import('./pages/OfficerReports'));
+const StaffStrength = lazy(() => import('./pages/StaffStrength'));
 const CourtCasesDashboard = lazy(() => import('./pages/CourtCasesDashboard'));
 const CourtCasesList = lazy(() => import('./pages/CourtCasesList'));
 const CourtCaseForm = lazy(() => import('./pages/CourtCaseForm'));
@@ -97,11 +98,20 @@ function AppRoutes() {
         <Route path="/officers/new" element={
           <Suspense fallback={<PageSkeleton />}><OfficerForm /></Suspense>
         } />
+        {/* Staff (PSI, ASI, CHC, CPC…) are listed with the officers and open at /officers/:id */}
+        <Route path="/officers/new-staff" element={
+          <Suspense fallback={<PageSkeleton />}><OfficerForm kind="staff" /></Suspense>
+        } />
         <Route path="/officers/:id" element={
           <Suspense fallback={<PageSkeleton />}><OfficerDetail /></Suspense>
         } />
         <Route path="/officers/:id/edit" element={
           <Suspense fallback={<PageSkeleton />}><OfficerForm /></Suspense>
+        } />
+
+        {/* Sanctioned strength of staff per district (set by the administrator) and the vacancies */}
+        <Route path="/staff/strength" element={
+          <Suspense fallback={<PageSkeleton />}><StaffStrength /></Suspense>
         } />
 
         <Route path="/court-cases/dashboard" element={

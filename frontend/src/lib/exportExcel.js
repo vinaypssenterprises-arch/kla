@@ -1098,8 +1098,13 @@ export async function exportPetitionsDepartmentWise({ district = '', timeframe =
   return { petitions: petitions.length };
 }
 
-export async function exportOfficersToExcel({ search = '', districtId = '', designation = '', rank = '', postStatus = '' } = {}) {
+// type 'all' (All Officers) exports officers and staff together, district by district in order of
+// rank; 'staff' only the staff (PSI, ASI, CHC, CPC…); none the officers only
+export async function exportOfficersToExcel({ search = '', districtId = '', designation = '', rank = '', postStatus = '', type = '' } = {}) {
+  const isStaff = type === 'staff';
+  const withStaff = type === 'all';
   const params = new URLSearchParams({ all: 'true' });
+  if (type) params.set('type', type);
   if (search) params.set('search', search);
   if (districtId) params.set('districtId', districtId);
   if (designation) params.set('designation', designation);
@@ -1114,7 +1119,7 @@ export async function exportOfficersToExcel({ search = '', districtId = '', desi
   workbook.creator = 'System Admin';
   workbook.created = new Date();
   
-  const sheet = workbook.addWorksheet('Officers', {
+  const sheet = workbook.addWorksheet(isStaff ? 'Staff' : 'Officers', {
     pageSetup: {
       paperSize: 9, // A4
       orientation: 'landscape',
@@ -1125,23 +1130,23 @@ export async function exportOfficersToExcel({ search = '', districtId = '', desi
       horizontalCentered: true
     },
     headerFooter: {
-      firstFooter: '&L17-A Officers Register&RPage &P of &N',
-      evenFooter: '&L17-A Officers Register&RPage &P of &N',
-      oddFooter: '&L17-A Officers Register&RPage &P of &N'
+      firstFooter: `&L17-A ${isStaff ? 'Staff' : 'Officers'} Register&RPage &P of &N`,
+      evenFooter: `&L17-A ${isStaff ? 'Staff' : 'Officers'} Register&RPage &P of &N`,
+      oddFooter: `&L17-A ${isStaff ? 'Staff' : 'Officers'} Register&RPage &P of &N`
     }
   });
 
   // TITLE ROWS
   sheet.mergeCells('A1:Q1');
   const title1 = sheet.getCell('A1');
-  title1.value = '17-A OFFICERS REGISTER';
+  title1.value = isStaff ? '17-A STAFF REGISTER' : '17-A OFFICERS REGISTER';
   title1.font = { name: 'Aptos', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
   title1.alignment = { horizontal: 'center', vertical: 'middle' };
   title1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } }; 
 
   sheet.mergeCells('A2:Q2');
   const title2 = sheet.getCell('A2');
-  title2.value = 'Officers Report';
+  title2.value = isStaff ? 'Staff Report (PSI · ASI · CHC · CPC)' : withStaff ? 'Officers & Staff Report (SP · DySP · PI · PSI · ASI · CHC · CPC)' : 'Officers Report';
   title2.font = { name: 'Aptos', size: 14, bold: true, color: { argb: 'FF1F4E78' } };
   title2.alignment = { horizontal: 'center', vertical: 'middle' };
   title2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } };
@@ -1159,7 +1164,7 @@ export async function exportOfficersToExcel({ search = '', districtId = '', desi
 
   // SUMMARY SECTION
   sheet.mergeCells('B5:C5');
-  sheet.getCell('B5').value = 'Total Officers';
+  sheet.getCell('B5').value = isStaff ? 'Total Staff' : withStaff ? 'Total Records' : 'Total Officers';
   sheet.getCell('B5').font = { name: 'Aptos', size: 11, bold: true };
   sheet.getCell('B5').alignment = { horizontal: 'center', vertical: 'middle' };
   sheet.getCell('B5').border = { top: {style:'thin'}, left: {style:'thin'}, right: {style:'thin'}, bottom: {style:'thin'} };
@@ -1175,7 +1180,7 @@ export async function exportOfficersToExcel({ search = '', districtId = '', desi
   const columns = [
     { header: 'Sl No', key: 'sl', width: 8 },
     { header: 'District', key: 'district', width: 18 },
-    { header: 'Officer Name', key: 'officerName', width: 25 },
+    { header: isStaff || withStaff ? 'Name' : 'Officer Name', key: 'officerName', width: 25 },
     { header: 'Designation', key: 'designation', width: 25 },
     { header: 'Govt (CUG) Mobile', key: 'mobile', width: 22 },
     { header: 'KGID Number', key: 'kgidNumber', width: 16 },
@@ -1208,7 +1213,7 @@ export async function exportOfficersToExcel({ search = '', districtId = '', desi
   const rows = [];
   if (officers.length === 0) {
     sheet.mergeCells('A8:Q8');
-    sheet.getCell('A8').value = 'No officer records available.';
+    sheet.getCell('A8').value = isStaff ? 'No staff records available.' : 'No officer records available.';
     sheet.getCell('A8').font = { name: 'Aptos', size: 12, italic: true };
     sheet.getCell('A8').alignment = { horizontal: 'center', vertical: 'middle' };
   } else {
@@ -1322,7 +1327,7 @@ export async function exportOfficersToExcel({ search = '', districtId = '', desi
 
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-  const fileName = `17-A_Officers_Register_${now.toISOString().slice(0, 10)}.xlsx`;
+  const fileName = `17-A_${isStaff ? 'Staff' : 'Officers'}_Register_${now.toISOString().slice(0, 10)}.xlsx`;
   saveAs(blob, fileName);
 }
 
@@ -1955,7 +1960,7 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
     if (stay.petitions.length === 0) return '';
     if (stay.level === 'full') return 'Full stay';
     if (stay.level === 'partial') return `Partial stay: ${stay.agoUnderStay} of ${stay.agoTotal} AGOs`;
-    return 'No stay in force';
+    return 'No stay';
   };
 
   const caseCells = (c, sl, stay) => ({
@@ -1999,7 +2004,7 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
     hcRespondents: p.hcRespondents || '',
     hcParawiseRemarksDate: fmt(p.hcParawiseRemarksDate),
     hcNextHearingDate: fmt(p.hcNextHearingDate),
-    hcCourtOrders: p.hcCourtOrders || 'Stay in Force',
+    hcCourtOrders: p.hcCourtOrders || 'Stay',
     hcCounselName: p.hcCounselName || '',
     hcClcIntimationDate: fmt(p.hcClcIntimationDate),
     hcClcOpinion: p.hcClcOpinion || '',

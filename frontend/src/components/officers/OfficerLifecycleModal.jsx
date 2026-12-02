@@ -18,6 +18,8 @@ export default function OfficerLifecycleModal({
   const { showSuccess, showError } = useToast();
   const role = localStorage.getItem('role');
   const isAdmin = role === 'admin';
+  // Staff are not posted to a numbered post: a staff transfer only names the new district
+  const isStaff = !!officer?.isStaff;
 
   // Step 1: null (show 3-choice screen) | Step 2: 'TRANSFER' | 'RETIREMENT' | 'OUT_FROM_LOKAYUKTA'
   const [actionType, setActionType] = useState(null);
@@ -61,7 +63,7 @@ export default function OfficerLifecycleModal({
 
   // Fetch target posts when targetDistrictId changes
   useEffect(() => {
-    if (!targetDistrictId || !officer || actionType !== 'TRANSFER') {
+    if (!targetDistrictId || !officer || actionType !== 'TRANSFER' || isStaff) {
       setTargetPostsData({ all: [], vacantPosts: [], occupiedPosts: [] });
       setTargetOfficerId('');
       setIsSwap(false);
@@ -81,7 +83,7 @@ export default function OfficerLifecycleModal({
         showError('Failed to load posts for the selected district.');
       })
       .finally(() => setLoadingPosts(false));
-  }, [targetDistrictId, officer, actionType, showError]);
+  }, [targetDistrictId, officer, actionType, isStaff, showError]);
 
   // When a target post is chosen, determine if it's vacant or swap
   const handleSelectTargetPost = (postId) => {
@@ -147,7 +149,7 @@ export default function OfficerLifecycleModal({
         showError('Please select a Target District.');
         return;
       }
-      if (!targetOfficerId) {
+      if (!targetOfficerId && !isStaff) {
         showError('Please select a Target Post.');
         return;
       }
@@ -158,8 +160,8 @@ export default function OfficerLifecycleModal({
       const payload = {
         type: actionType,
         targetDistrictId: actionType === 'TRANSFER' ? targetDistrictId : undefined,
-        targetOfficerId: actionType === 'TRANSFER' ? targetOfficerId : undefined,
-        isSwap: actionType === 'TRANSFER' ? isSwap : undefined,
+        targetOfficerId: actionType === 'TRANSFER' && !isStaff ? targetOfficerId : undefined,
+        isSwap: actionType === 'TRANSFER' && !isStaff ? isSwap : undefined,
         orderNumber: orderNumber.trim(),
         orderDate: orderDate || undefined,
         effectiveDate,
@@ -218,11 +220,11 @@ export default function OfficerLifecycleModal({
             <div>
               <h3 className="text-[17px] font-serif font-bold text-[#F5EFE1]">
                 {!actionType
-                  ? "Select Officer Action"
+                  ? (isStaff ? "Select Staff Action" : "Select Officer Action")
                   : actionType === 'TRANSFER'
-                  ? "Officer Transfer (ವರ್ಗಾವಣೆ)"
+                  ? "Internal Transfer (ಆಂತರಿಕ ವರ್ಗಾವಣೆ)"
                   : actionType === 'RETIREMENT'
-                  ? "Officer Retirement (ನಿವೃತ್ತಿ)"
+                  ? `${isStaff ? "Staff" : "Officer"} Retirement (ನಿವೃತ್ತಿ)`
                   : "Out of Lokayukta (ಲೋಕಾಯುಕ್ತದಿಂದ ನಿರ್ಗಮನ)"}
               </h3>
               <p className="text-[12px] text-ink-text-soft/80">
@@ -240,7 +242,7 @@ export default function OfficerLifecycleModal({
           </button>
         </div>
 
-        {/* STEP 1: ASK USER "TRANSFER, RETIRE OR OUT" */}
+        {/* STEP 1: ASK USER "INTERNAL TRANSFER, RETIRE OR OUT" */}
         {!actionType && (
           <div className="p-6 flex flex-col gap-5">
             <div className="text-center">
@@ -253,7 +255,7 @@ export default function OfficerLifecycleModal({
             </div>
 
             <div className="flex flex-col gap-3.5 max-w-[500px] mx-auto w-full my-2">
-              {/* Option 1: Transfer */}
+              {/* Option 1: Internal Transfer */}
               <button
                 type="button"
                 onClick={() => setActionType('TRANSFER')}
@@ -264,11 +266,13 @@ export default function OfficerLifecycleModal({
                 </div>
                 <div className="flex-1">
                   <div className="text-[15px] font-bold text-ink-text group-hover:text-[#000E89] flex items-center justify-between">
-                    <span>1. Transfer (ವರ್ಗಾವಣೆ)</span>
+                    <span>1. Internal Transfer (ಆಂತರಿಕ ವರ್ಗಾವಣೆ)</span>
                     <ChevronRight className="w-4 h-4 text-ink-text-faint group-hover:text-[#000E89] transition-transform group-hover:translate-x-0.5" />
                   </div>
                   <div className="text-[12px] text-ink-text-soft mt-0.5">
-                    ಲೋಕಾಯುಕ್ತದೊಳಗೆ ಬೇರೆ ಜಿಲ್ಲೆಯ ಹುದ್ದೆಗೆ ವರ್ಗಾವಣೆ (ಖಾಲಿ ಹುದ್ದೆಗೆ ನೇರ ವರ್ಗಾವಣೆ ಅಥವಾ Mutual Swap)
+                    {isStaff
+                      ? 'ಲೋಕಾಯುಕ್ತದೊಳಗೆ ಬೇರೆ ಜಿಲ್ಲೆಗೆ ವರ್ಗಾವಣೆ'
+                      : 'ಲೋಕಾಯುಕ್ತದೊಳಗೆ ಬೇರೆ ಜಿಲ್ಲೆಯ ಹುದ್ದೆಗೆ ವರ್ಗಾವಣೆ (ಖಾಲಿ ಹುದ್ದೆಗೆ ನೇರ ವರ್ಗಾವಣೆ ಅಥವಾ Mutual Swap)'}
                   </div>
                 </div>
               </button>
@@ -325,13 +329,17 @@ export default function OfficerLifecycleModal({
         {/* STEP 2: DEDICATED ACTION FORM */}
         {actionType && (
           <form onSubmit={handleSubmit} className="p-6 flex flex-col gap-5 max-h-[72vh] overflow-y-auto">
-            {/* ACTION 1: TRANSFER FORM */}
+            {/* ACTION 1: INTERNAL TRANSFER FORM */}
             {actionType === 'TRANSFER' && (
               <div className="flex flex-col gap-4">
                 <div className="bg-[#EBF1FA] border border-[#CBD8EF] rounded-lg p-3 text-[12.5px] text-[#000E89] flex items-start gap-2.5">
                   <Info className="w-4 h-4 text-[#000E89] flex-shrink-0 mt-0.5" />
                   <div>
-                    <strong>Transfer within Lokayukta:</strong> Moves this officer to a post in another district. If the target post is <strong>Vacant</strong>, it performs a normal transfer. If the target post is <strong>Occupied</strong>, it automatically enables <strong>Mutual Swap</strong> (both officers exchange places).
+                    {isStaff ? (
+                      <><strong>Internal Transfer within Lokayukta:</strong> Moves <strong>{officer.name}</strong> ({officer.designation}) from <strong>{officer.district?.name}</strong> to the selected district. Working and vacant counts in Staff Strength update by themselves.</>
+                    ) : (
+                      <><strong>Internal Transfer within Lokayukta:</strong> Moves this officer to a post in another district. If the target post is <strong>Vacant</strong>, it performs a normal transfer. If the target post is <strong>Occupied</strong>, it automatically enables <strong>Mutual Swap</strong> (both officers exchange places).</>
+                    )}
                   </div>
                 </div>
 
@@ -343,12 +351,13 @@ export default function OfficerLifecycleModal({
                     <SearchableSelect
                       value={targetDistrictId}
                       onChange={setTargetDistrictId}
-                      options={districts.map(d => ({ value: d.id, label: d.name }))}
+                      options={districts.filter(d => !isStaff || d.id !== officer.districtId).map(d => ({ value: d.id, label: d.name }))}
                       label="Select Target District"
                       placeholder="Choose district to transfer to"
                     />
                   </div>
 
+                  {!isStaff && (
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[12.5px] font-semibold text-ink-text-soft flex items-center justify-between">
                       <span>Target Post (ಹುದ್ದೆ) <span className="text-brick">*</span></span>
@@ -371,6 +380,7 @@ export default function OfficerLifecycleModal({
                       ))}
                     </select>
                   </div>
+                  )}
                 </div>
 
                 {/* Vacant vs Mutual Swap Indicator */}
@@ -406,7 +416,11 @@ export default function OfficerLifecycleModal({
                 <div className="bg-[#FEF6E7] border border-[#F2C94C] rounded-lg p-3 text-[12.5px] text-[#9A6700] flex items-start gap-2.5">
                   <Award className="w-4 h-4 text-[#9A6700] flex-shrink-0 mt-0.5" />
                   <div>
-                    <strong>Officer Retirement:</strong> Records the officer's retirement. Their current post in <strong>{officer.district?.name}</strong> will become <strong>Vacant</strong>, and their complete career service history is archived.
+                    {isStaff ? (
+                      <><strong>Staff Retirement:</strong> Records the retirement and closes this staff record; the service history is kept. One more post shows as <strong>Vacant</strong> in Staff Strength for <strong>{officer.district?.name}</strong>.</>
+                    ) : (
+                      <><strong>Officer Retirement:</strong> Records the officer's retirement. Their current post in <strong>{officer.district?.name}</strong> will become <strong>Vacant</strong>, and their complete career service history is archived.</>
+                    )}
                   </div>
                 </div>
 
@@ -434,7 +448,9 @@ export default function OfficerLifecycleModal({
                 <div className="bg-[#FAF3F0] border border-[#F0D5C9] rounded-lg p-3 text-[12.5px] text-brick flex items-start gap-2.5">
                   <LogOut className="w-4 h-4 text-brick flex-shrink-0 mt-0.5" />
                   <div>
-                    <strong>Relieve from Lokayukta (Deputation End):</strong> Officer is relieved back to their parent department (e.g., KSP, CID, Home Dept). The current post in <strong>{officer.district?.name}</strong> will become <strong>Vacant</strong>.
+                    <strong>Relieve from Lokayukta (Deputation End):</strong> {isStaff ? 'Staff member' : 'Officer'} is relieved back to their parent department (e.g., KSP, CID, Home Dept). {isStaff
+                      ? <>The staff record is closed and one more post shows as <strong>Vacant</strong> in Staff Strength for <strong>{officer.district?.name}</strong>.</>
+                      : <>The current post in <strong>{officer.district?.name}</strong> will become <strong>Vacant</strong>.</>}
                   </div>
                 </div>
 
@@ -505,7 +521,7 @@ export default function OfficerLifecycleModal({
                 {actionType === 'TRANSFER' && (
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[12.5px] font-semibold text-ink-text-soft">
-                      Reporting Date at Target Post (ಹೊಸ ಹುದ್ದೆಯಲ್ಲಿ ಹಾಜರಾದ ದಿನಾಂಕ)
+                      {isStaff ? "Reporting Date at New District" : "Reporting Date at Target Post"} (ಹೊಸ ಹುದ್ದೆಯಲ್ಲಿ ಹಾಜರಾದ ದಿನಾಂಕ)
                     </label>
                     <input
                       type="date"

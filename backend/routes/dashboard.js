@@ -19,8 +19,8 @@ router.get('/stats', async (req, res) => {
       ? { district: { equals: userDistrictName, mode: 'insensitive' } }
       : {};
     const officerFilter = !isGlobalUser && userDistrictId
-      ? { districtId: userDistrictId, isActive: true }
-      : { isActive: true };
+      ? { districtId: userDistrictId, isActive: true, isStaff: false }
+      : { isActive: true, isStaff: false };
 
     const [
       totalPetitions,
@@ -199,7 +199,7 @@ router.get('/reports', async (req, res) => {
       }),
       prisma.officer.groupBy({
         by: ['districtId'],
-        where: { isActive: true },
+        where: { isActive: true, isStaff: false },
         _count: { _all: true }
       })
     ]);
@@ -478,7 +478,7 @@ router.get('/analytics', async (req, res) => {
     if (cached) return res.json(JSON.parse(cached));
 
     const petitionWhere = {};
-    const officerWhere = { isActive: true };
+    const officerWhere = { isActive: true, isStaff: false };
 
     if (targetDistrict && targetDistrict !== 'ALL') {
       petitionWhere.district = { equals: targetDistrict, mode: 'insensitive' };

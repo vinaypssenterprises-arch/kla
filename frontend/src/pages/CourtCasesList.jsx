@@ -11,6 +11,7 @@ import {
 } from '../lib/courtCases';
 
 const PAGE_SIZE = 15;
+// sppName / scStatus have no dropdown here but still arrive from dashboard and report links
 const FILTER_KEYS = ['districtId', 'caseStage', 'caseType', 'hcBench', 'hcStatus', 'sppName', 'stayType', 'scStatus', 'attention'];
 
 export default function CourtCasesList() {
@@ -34,7 +35,6 @@ export default function CourtCasesList() {
   const [loading, setLoading] = useState(true);
   const [counts, setCounts] = useState(null);
   const [districts, setDistricts] = useState([]);
-  const [sppList, setSppList] = useState([]);
   const [stayTypes, setStayTypes] = useState([]);
 
   const setFilter = (key, value) => setFilters(f => ({ ...f, [key]: value }));
@@ -42,7 +42,6 @@ export default function CourtCasesList() {
   useEffect(() => {
     const activeOnly = (d) => (Array.isArray(d) ? d.filter(x => x.isActive) : []);
     if (isGlobalUser) apiFetch('/districts').then(r => r.json()).then(d => setDistricts(activeOnly(d))).catch(() => {});
-    apiFetch('/master-items/spp').then(r => r.json()).then(d => setSppList(activeOnly(d))).catch(() => {});
     apiFetch('/master-items/stayType').then(r => r.json()).then(d => setStayTypes(activeOnly(d))).catch(() => {});
   }, [isGlobalUser]);
 
@@ -143,7 +142,7 @@ export default function CourtCasesList() {
 
       {filters.attention === 'sppNotInformed' && (
         <div className="mb-4 flex items-center justify-between gap-3 p-3 rounded-lg bg-amber-50 border border-amber-200 text-[12.5px] font-semibold text-amber-900">
-          <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4" /> Showing stays in force where the SPP has not been informed yet.</span>
+          <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4" /> Showing stays where the SPP has not been informed yet.</span>
           <button type="button" onClick={() => setFilter('attention', '')} className="inline-flex items-center gap-1 hover:underline">
             <X className="w-3.5 h-3.5" /> Clear
           </button>
@@ -199,29 +198,10 @@ export default function CourtCasesList() {
         />
         <SearchableSelect
           className="w-auto min-w-[150px]"
-          value={filters.sppName}
-          onChange={(val) => setFilter('sppName', val)}
-          options={[{ value: '', label: 'All SPPs' }, { value: '__none', label: 'SPP not assigned' }, ...sppList.map(s => ({ value: s.name, label: s.name }))]}
-          label="Filter by SPP"
-        />
-        <SearchableSelect
-          className="w-auto min-w-[150px]"
           value={filters.stayType}
           onChange={(val) => setFilter('stayType', val)}
           options={[{ value: '', label: 'All Stay Types' }, ...stayTypes.map(s => ({ value: s.name, label: s.name }))]}
           label="Filter by Stay Type"
-        />
-        <SearchableSelect
-          className="w-auto min-w-[150px]"
-          value={filters.scStatus}
-          onChange={(val) => setFilter('scStatus', val)}
-          options={[
-            { value: '', label: 'Supreme Court: Any' },
-            { value: 'filed', label: 'SLP filed' },
-            { value: 'Vacated', label: 'SC: Vacated' },
-            { value: 'Quash', label: 'SC: Quash' }
-          ]}
-          label="Filter by Supreme Court"
         />
         <button type="button" className="btn btn-secondary" onClick={resetFilters} title="Reset filters">
           <RotateCcw className="w-[15px] h-[15px]" />
@@ -359,11 +339,6 @@ export default function CourtCasesList() {
                               {hcOrder && stayType && (
                                 <div className="text-[11.5px] font-semibold text-ink-text mt-1">
                                   {stayType}
-                                </div>
-                              )}
-                              {!hcOrder && stayType && (
-                                <div className="text-[10.5px] font-semibold text-rust/90 mt-0.5">
-                                  {STATUS_META[status].label}
                                 </div>
                               )}
                               {stayDate && (

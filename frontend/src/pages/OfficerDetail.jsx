@@ -8,6 +8,7 @@ import {
 import OfficerLifecycleModal from '../components/officers/OfficerLifecycleModal';
 import { exportOfficerProfileToPdf } from '../lib/exports';
 import { useToast } from '../components/ui/ToastProvider';
+import { canWriteStaff } from '../lib/staff';
 
 function CopyableValue({ value, mono = false, className = '' }) {
   const [copied, setCopied] = useState(false);
@@ -73,6 +74,13 @@ function Item({ label, children, mono, fullWidth, className = '' }) {
   );
 }
 
+const LIFECYCLE_LABELS = {
+  TRANSFER: 'Internal Transfer',
+  RETIREMENT: 'Retirement',
+  OUT_FROM_LOKAYUKTA: 'Relieve from Lokayukta'
+};
+
+// Officers and staff (PSI, ASI, CHC, CPC…) both open here; a staff record shows as staff
 export default function OfficerDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -87,7 +95,7 @@ export default function OfficerDetail() {
   const loadOfficer = useCallback(() => {
     setLoading(true);
     apiFetch(`/officers/${id}`)
-      .then(res => res.json())
+      .then(res => (res.ok ? res.json() : Promise.reject(new Error('not found'))))
       .then(setOfficer)
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));
@@ -110,11 +118,28 @@ export default function OfficerDetail() {
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
   const userDistrictId = localStorage.getItem('districtId');
   const currentUserId = localStorage.getItem('userId');
-  const canEdit =
+  const isStaff = !!officer?.isStaff;
+  // Back returns to where the profile was opened from (the district roster keeps its filters)
+  const goBack = () => {
+    if (window.history.state?.idx > 0) navigate(-1);
+    else navigate(officer?.districtId ? `/officers?districtId=${officer.districtId}` : '/officers');
+  };
+  const canEdit = (!isStaff || canWriteStaff()) && (
     role === 'admin' ||
     isHeadOffice ||
     (userDistrictId && officer?.districtId === userDistrictId) ||
-    officer?.createdById === currentUserId;
+    officer?.createdById === currentUserId);
+
+  // A retired or relieved staff record is closed — go back to the district's roster
+  const handleLifecycleDone = async () => {
+    if (!isStaff) return loadOfficer();
+    const res = await apiFetch(`/officers/${id}`);
+    if (!res.ok) {
+      navigate(`/officers?districtId=${officer.districtId}`, { replace: true });
+      return undefined;
+    }
+    return loadOfficer();
+  };
   const isFilledPost =
     (officer?.workingStatus || 'Working') === 'Working' &&
     officer?.name &&
@@ -157,8 +182,8 @@ export default function OfficerDetail() {
           <h3 className="text-[17px] font-serif font-bold text-ink-text">Officer Record Not Found</h3>
           <p className="text-[13px] text-ink-text-soft mt-1">The requested officer could not be located in the register.</p>
         </div>
-        <button type="button" className="btn btn-secondary mt-2" onClick={() => navigate('/officers')}>
-          <ArrowLeft className="w-4 h-4" /> Back to Officers
+        <button type="button" className="btn btn-secondary mt-2" onClick={goBack}>
+          <ArrowLeft className="w-4 h-4" /> Back to All Officers
         </button>
       </div>
     );
@@ -185,10 +210,10 @@ export default function OfficerDetail() {
       <div className="flex items-center justify-between mb-2 flex-wrap gap-3 no-print">
         <button
           type="button"
-          onClick={() => navigate('/officers')}
+          onClick={goBack}
           className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink-text-soft hover:text-ink-text transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" /> Back to Officers
+          <ArrowLeft className="w-4 h-4" /> Back to All Officers
         </button>
 
         <div className="flex items-center gap-2.5 flex-wrap">
@@ -223,7 +248,7 @@ export default function OfficerDetail() {
               onClick={() => setLifecycleModalOpen(true)}
             >
               <ArrowRightLeft className="w-4 h-4 text-brass" />
-              Transfer / Relieve
+              {isStaff ? 'Internal Transfer / Retire / Relieve' : 'Internal Transfer / Relieve'}
             </button>
           )}
 
@@ -235,7 +260,7 @@ export default function OfficerDetail() {
               onClick={() => navigate(`/officers/${id}/edit`)}
             >
               <Pencil className="w-4 h-4" />
-              Edit Officer
+              Edit {isStaff ? 'Staff' : 'Officer'}
             </button>
           )}
         </div>
@@ -362,7 +387,7 @@ export default function OfficerDetail() {
           <AlertTriangle className="w-5 h-5 text-[#9A6700] flex-shrink-0 mt-0.5" />
           <div className="flex-1">
             <div className="font-bold text-[#9A6700] text-[14px]">
-              Pending Approval: {officer.pendingLifecycleRequest.details?.lifecycleType || officer.pendingLifecycleRequest.type} Request
+              Pending Approval: {LIFECYCLE_LABELS[officer.pendingLifecycleRequest.details?.lifecycleType] || officer.pendingLifecycleRequest.details?.lifecycleType || officer.pendingLifecycleRequest.type} Request
             </div>
             <p className="text-ink-text-soft mt-1 leading-relaxed">
               Submitted by <strong>{officer.pendingLifecycleRequest.requestedByName || 'User'}</strong> on {formatDate(officer.pendingLifecycleRequest.createdAt)} (Order: <strong>{officer.pendingLifecycleRequest.details?.orderNumber || '—'}</strong>).
@@ -405,6 +430,7 @@ export default function OfficerDetail() {
             </span>
           </Item>
 
+          {!isStaff && (
           <Item label="Working Status">
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold border tracking-wide ${
@@ -421,6 +447,7 @@ export default function OfficerDetail() {
               {officer.workingStatus || 'Working'}
             </span>
           </Item>
+          )}
 
           <Item label="Govt (CUG) Mobile Number">
             <CopyableValue value={officer.mobile} mono />
@@ -624,7 +651,7 @@ export default function OfficerDetail() {
         onClose={() => setLifecycleModalOpen(false)}
         officer={officer}
         districts={districts}
-        onSuccess={loadOfficer}
+        onSuccess={handleLifecycleDone}
       />
     </div>
   );

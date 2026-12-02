@@ -95,6 +95,14 @@ const CATEGORIES = [
     description: 'Designations / ranks held by officers during previous postings from joining to present (e.g. Constable, ASI, PSI, PI, DySP, SP).'
   },
   {
+    key: 'staff-designations',
+    label: 'Staff Designations',
+    singular: 'Staff Designation',
+    apiCategory: 'staffDesignation',
+    icon: UserCheck,
+    description: 'Ranks of the staff recorded in the Officers module (PSI, ASI, CHC, CPC…). Staff Strength lists them in the order they were added; renaming one updates its staff.'
+  },
+  {
     key: 'working-districts',
     label: 'Working Districts',
     singular: 'Working District',

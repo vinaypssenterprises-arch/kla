@@ -18,7 +18,7 @@ export default function Layout({ onLogout }) {
   // Check if current route is a full-screen entry/edit form across any of the 3 modules
   const isFormPage = (
     location.pathname === '/court-cases/new' || /^\/court-cases\/[^/]+\/edit$/.test(location.pathname) ||
-    location.pathname === '/officers/new' || /^\/officers\/[^/]+\/edit$/.test(location.pathname) ||
+    location.pathname === '/officers/new' || location.pathname === '/officers/new-staff' || /^\/officers\/[^/]+\/edit$/.test(location.pathname) ||
     location.pathname === '/register/new' || /^\/register\/[^/]+\/edit$/.test(location.pathname)
   );
 

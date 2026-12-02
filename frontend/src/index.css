@@ -230,6 +230,23 @@
     border-bottom: none;
   }
 
+  /* Rank heading inside a district roster (All Officers → one district): SP, DySP, PI, PSI… */
+  .data-table tbody tr.rank-row,
+  .data-table tbody tr.rank-empty-row {
+    cursor: default;
+  }
+  .data-table tbody tr.rank-row td {
+    @apply py-2.5 bg-[#EEF2FB] border-t border-b border-[#CBD8EF];
+    box-shadow: inset 3px 0 0 #000E89;
+  }
+  .data-table tbody tr.rank-empty-row td {
+    @apply py-2.5 bg-white;
+  }
+  .data-table tbody tr.rank-row:hover,
+  .data-table tbody tr.rank-empty-row:hover {
+    background: transparent !important;
+  }
+
   /* Distinct Case Row Boundaries in Register Table */
   .data-table tbody tr.case-row-even td {
     background-color: #F8FAFD;
@@ -244,26 +261,26 @@
     background-color: #EEF4FD !important;
   }
 
-  /* Stamps / Official Seal Badges */
+  /* Status badges — straight pill with a colour dot; used by every module.
+     The tone class sets the colour; border and dot follow it. */
   .stamp {
-    @apply inline-flex items-center justify-center py-1 px-[11px] border-[1.5px] border-current rounded font-mono text-[10.5px] font-black tracking-[0.06em] uppercase relative -rotate-[1.2deg] whitespace-nowrap select-none;
-    box-shadow: 0 1px 2px rgba(16, 24, 38, 0.1);
+    @apply inline-flex items-center justify-center gap-1.5 py-[3px] pl-2 pr-2.5 rounded-full font-sans text-[10.5px] font-bold tracking-[0.05em] uppercase leading-[1.35] whitespace-nowrap select-none;
+    color: #4B5563;
+    background: #F3F4F6;
+    border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+    box-shadow: 0 1px 1.5px rgba(16, 24, 38, 0.06);
   }
-  .stamp::after {
+  .stamp::before {
     content: '';
-    @apply absolute inset-[2px] border border-current rounded-sm opacity-45 pointer-events-none;
+    @apply w-1.5 h-1.5 rounded-full flex-shrink-0;
+    background: currentColor;
   }
-  .stamp-pending {
-    @apply text-ink-text-faint bg-transparent border-dashed transform-none;
-  }
-  .stamp-pending::after {
-    display: none;
-  }
-  .stamp-success { color: var(--forest); background: var(--forest-bg); }
-  .stamp-warning { color: var(--rust); background: var(--rust-bg); }
-  .stamp-danger { color: var(--brick); background: var(--brick-bg); }
-  .stamp-info { color: var(--navy-stamp); background: var(--navy-stamp-bg); }
-  .stamp-neutral { color: var(--ink-text-soft); background: var(--neutral-bg); }
+  .stamp-success { color: #17683F; background: #E5F4EB; }
+  .stamp-warning { color: #A04A0C; background: #FDF0DF; }
+  .stamp-pending { color: #8A5B00; background: #FEF6DD; }
+  .stamp-danger { color: #B42318; background: #FDEBE8; }
+  .stamp-info { color: #1E3A8A; background: #E7EDFB; }
+  .stamp-neutral { color: #57534E; background: #F1EEE8; }
 
   /* Form Labels */
   .form-label {

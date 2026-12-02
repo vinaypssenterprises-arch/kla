@@ -41,7 +41,7 @@ function StatusRow({ label, sublabel, row, max, onClick, labelWidth = 128, unit 
       type="button"
       onClick={onClick}
       className="group w-full text-left px-2 py-1.5 -mx-2 rounded-lg hover:bg-parchment-2/60 transition-colors"
-      title={`${label}: ${row.total} ${unit} — petitions: ${row.pending} stay in force, ${row.vacated} vacated, ${row.quash} quashed`}
+      title={`${label}: ${row.total} ${unit} — petitions: ${row.pending} stay, ${row.vacated} vacated, ${row.quash} quashed`}
     >
       <div className="flex items-center gap-3">
         <div className="flex-shrink-0 min-w-0" style={{ width: labelWidth }}>
@@ -162,7 +162,7 @@ export default function CourtCasesDashboard() {
               </div>
               <h1 className="text-xl sm:text-2xl font-serif font-bold text-ink-text mt-1 leading-tight">High Court Stay Dashboard</h1>
               <p className="text-[12.5px] text-ink-text-soft mt-0.5">
-                Stays in force, outcomes, SPP follow-up and Supreme Court SLPs · <span className="font-semibold text-ink-text">{scopeLabel}</span>
+                Stays, outcomes, SPP follow-up and Supreme Court SLPs · <span className="font-semibold text-ink-text">{scopeLabel}</span>
               </p>
             </div>
           </div>
@@ -246,7 +246,7 @@ export default function CourtCasesDashboard() {
           </div>
           <h3 className="font-serif text-[19px] font-bold text-ink-text">No court cases registered yet</h3>
           <p className="text-[13px] text-ink-text-soft mt-1.5 max-w-md mx-auto">
-            Register High Court stay matters to track stays in force, SPP follow-up, vacate / quash outcomes and Supreme Court SLPs here.
+            Register High Court stay matters to track stays, SPP follow-up, vacate / quash outcomes and Supreme Court SLPs here.
           </p>
           <button type="button" className="btn btn-primary mt-5" onClick={() => navigate('/court-cases/new')}>
             <FilePlus2 className="w-4 h-4" /> Add the First Court Case
@@ -267,7 +267,7 @@ export default function CourtCasesDashboard() {
             />
             <KpiCard
               icon={Hourglass}
-              label="Stay in Force"
+              label="Stay"
               value={t.pending}
               accent="#FBBF24"
               badge={`${pct(t.pending, petitionTotal)}% of Petitions`}
@@ -333,7 +333,7 @@ export default function CourtCasesDashboard() {
               {/* How far the stays in force reach: AGOs who did not file stay under investigation */}
               <div className="mt-3 pt-3 border-t border-rule/40 space-y-1.5 text-[12.5px]">
                 {[
-                  { label: 'Cases fully under stay', value: t.fullStayCases, hint: 'Every AGO in the case is covered by a stay in force' },
+                  { label: 'Cases fully under stay', value: t.fullStayCases, hint: 'Every AGO in the case is on stay' },
                   { label: 'Partial stay cases', value: t.partialStayCases, hint: 'Some AGOs are on stay; the others are under investigation or charge sheeted' },
                   { label: 'AGOs on stay', value: t.agosOnStay, hint: 'AGOs whose status is Stay' },
                   { label: 'AGOs charge sheeted', value: t.agosChargeSheeted, hint: 'AGOs whose status is Charge Sheeted' },
@@ -365,7 +365,7 @@ export default function CourtCasesDashboard() {
                   <StatusRow
                     key={b.bench}
                     label={b.bench === 'Not recorded' ? 'Bench not recorded' : `${b.bench} Bench`}
-                    sublabel={`${b.pending} in force · ${b.vacated} vacated · ${b.quash} quashed`}
+                    sublabel={`${b.pending} stay · ${b.vacated} vacated · ${b.quash} quashed`}
                     row={b}
                     max={benchMax}
                     labelWidth={190}
@@ -413,7 +413,7 @@ export default function CourtCasesDashboard() {
                       <span className={`font-semibold truncate group-hover:text-maroon ${s.assigned ? 'text-ink-text' : 'text-ink-text-faint italic'}`}>{s.spp}</span>
                       <span className="flex items-center gap-2 flex-shrink-0">
                         {s.notInformed > 0 && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200" title="Stays in force where this SPP has not been informed">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200" title="Stays where this SPP has not been informed">
                             {s.notInformed} not informed
                           </span>
                         )}
@@ -425,7 +425,7 @@ export default function CourtCasesDashboard() {
                         <div className="h-full rounded-full bg-brass" style={{ width: `${Math.max(3, (s.total / sppMax) * 100)}%` }} />
                       </div>
                       <span className="text-[10.5px] text-ink-text-soft whitespace-nowrap">
-                        {s.pending} in force{s.avgLagDays !== null ? ` · ${s.avgLagDays}d avg` : ''}
+                        {s.pending} stay{s.avgLagDays !== null ? ` · ${s.avgLagDays}d avg` : ''}
                       </span>
                     </div>
                   </Link>
@@ -436,8 +436,8 @@ export default function CourtCasesDashboard() {
 
           {/* Aging · monthly · stay types */}
           <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <Card icon={Hourglass} title="Age of Stays in Force" subtitle="Time since the stay was granted">
-              {pendingTotal === 0 ? <EmptyState icon={Hourglass} label="No stays in force." /> : (
+            <Card icon={Hourglass} title="Age of Stays" subtitle="Time since the stay was granted">
+              {pendingTotal === 0 ? <EmptyState icon={Hourglass} label="No stays." /> : (
                 <>
                   <div className="flex h-4 w-full rounded-full overflow-hidden bg-parchment-2 gap-[2px]" role="img" aria-label="Stay age distribution">
                     {aging.filter(a => a.count > 0).map(a => (
@@ -504,12 +504,12 @@ export default function CourtCasesDashboard() {
           <section className="grid grid-cols-1 xl:grid-cols-5 gap-5 items-start">
             <Card
               icon={Hourglass}
-              title="Longest Stays in Force"
+              title="Longest Stays"
               subtitle="Pending stays, oldest first — priority for vacate applications"
               className="xl:col-span-3"
               action={t.longPending > 0 && <span className="stamp stamp-danger">{t.longPending} over 1 yr</span>}
             >
-              {watchTop.length === 0 ? <EmptyState icon={Hourglass} label="No stays in force with a recorded stay date." /> : (
+              {watchTop.length === 0 ? <EmptyState icon={Hourglass} label="No stays with a recorded stay date." /> : (
                 <div className="overflow-x-auto -mx-5">
                   <table className="w-full text-[12.5px]">
                     <thead>
@@ -549,11 +549,11 @@ export default function CourtCasesDashboard() {
             <Card
               icon={Send}
               title="SPP Not Informed"
-              subtitle="Stays in force with no information date to the SPP"
+              subtitle="Stays with no information date to the SPP"
               className="xl:col-span-2"
               action={t.sppNotInformed > 0 && <span className="stamp stamp-warning">{t.sppNotInformed} pending</span>}
             >
-              {notInformedTop.length === 0 ? <EmptyState icon={Send} label="The SPP has been informed for every stay in force." /> : (
+              {notInformedTop.length === 0 ? <EmptyState icon={Send} label="The SPP has been informed for every stay." /> : (
                 <>
                   <div className="divide-y divide-rule/40">
                     {notInformedTop.map(c => (

@@ -1,21 +1,60 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Search, Plus, ShieldOff, Eye, Pencil, Trash2, Download, RotateCcw, MapPin, AlertTriangle, UserCheck, UserX, FileClock, ArrowRightLeft } from 'lucide-react';
+import { Search, Plus, ShieldOff, Eye, Pencil, Trash2, Download, RotateCcw, MapPin, AlertTriangle, UserCheck, UserX, FileClock, ArrowRightLeft, ArrowLeft, ChevronRight } from 'lucide-react';
 import { exportOfficersToExcel } from '../lib/exports';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Modal from '../components/ui/Modal';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
-import { OFFICER_RANK_OPTIONS, compareDesignationsByRank } from '../lib/officerAnalytics';
+import { OFFICER_RANK_OPTIONS, getOfficerRank } from '../lib/officerAnalytics';
+import { canWriteStaff, fetchStaffStrength } from '../lib/staff';
 import OfficerLifecycleModal from '../components/officers/OfficerLifecycleModal';
 import OfficerLifecycleRequestsModal from '../components/officers/OfficerLifecycleRequestsModal';
 
 const PAGE_SIZE = 10;
 
+const formatDate = (d) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+
+const summarizePlaces = (places) => {
+  if (!places || places.length === 0) return '—';
+  return places.slice(0, 2).map(p => {
+    const parts = [p.designation, p.policeStation, p.district].filter(Boolean);
+    const label = parts.length > 0 ? parts.join(', ') : (p.place || '—');
+    const fromStr = p.fromDate ? formatDate(p.fromDate) : p.fromYear;
+    const toStr = p.toDate ? formatDate(p.toDate) : p.toYear;
+    const duration = fromStr || toStr ? ` (${fromStr || ''}${toStr ? '–' + toStr : ''})` : '';
+    return `${label}${duration}`;
+  }).join('; ') + (places.length > 2 ? `; +${places.length - 2} more` : '');
+};
+
+const isVacantPost = (o) => {
+  const name = (o.name || '').trim().toLowerCase();
+  return (o.workingStatus || 'Working') === 'Vacant' || !name || name.startsWith('vacant');
+};
+
+// "Civil Head Constable (CHC)" → "CHC"
+const shortOf = (name) => /\(([^)]+)\)\s*$/.exec(name || '')?.[1]?.trim() || name;
+
+// Where a record sits in the district hierarchy: officers by the rank read from the post name
+// (SP, DySP, PI…), staff by their designation from Masters (PSI, ASI, CHC, CPC…)
+const groupOf = (o) => {
+  const rank = getOfficerRank(o.designation);
+  if (o.isStaff) {
+    return { key: `staff:${o.designation}`, label: o.designation, short: shortOf(o.designation), weight: rank.weight, staff: true };
+  }
+  return {
+    key: `rank:${rank.key}`,
+    label: rank.key === 'OTHER' ? rank.label : `${rank.label} (${rank.short})`,
+    short: rank.short,
+    weight: rank.weight,
+    staff: false
+  };
+};
+
 export default function OfficersList() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [officers, setOfficers] = useState([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -28,8 +67,9 @@ export default function OfficersList() {
   const userDistrictId = localStorage.getItem('districtId') || '';
   const userDistrictName = localStorage.getItem('districtName') || '';
   const isGlobalUser = role === 'admin' || isHeadOffice;
+  const canAddStaff = canWriteStaff();
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(searchParams.get('search') || '');
   // Dashboard / report drilldowns land here with ?districtId=, ?designation= and ?rank= pre-applied
   const [districtId, setDistrictId] = useState(!isGlobalUser && userDistrictId ? userDistrictId : (searchParams.get('districtId') || ''));
   const [designation, setDesignation] = useState(searchParams.get('designation') || '');
@@ -38,6 +78,13 @@ export default function OfficersList() {
 
   const [districts, setDistricts] = useState([]);
   const [designations, setDesignations] = useState([]);
+  const [strength, setStrength] = useState(null);
+  const [strengthTick, setStrengthTick] = useState(0);
+
+  // One district open: its officers and staff on one page in order of rank.
+  // All districts: a paged list, district by district.
+  const districtView = !!districtId;
+  const narrowed = !!(search || designation || rank || postStatus);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -147,15 +194,36 @@ export default function OfficersList() {
       .then(res => res.ok ? res.json() : [])
       .then(data => setDistricts(data.filter(d => d.isActive)))
       .catch(err => console.error('Failed to load districts', err));
-    apiFetch('/officers/meta/designations')
+    // Officer designations on record plus the staff designations from Masters, in order of rank
+    apiFetch('/officers/meta/designations?type=all')
       .then(res => res.ok ? res.json() : [])
-      .then(data => setDesignations([...data].sort(compareDesignationsByRank)))
+      .then(setDesignations)
       .catch(err => console.error('Failed to load designations', err));
   }, []);
 
+  // Filters live in the URL, so Back from a profile returns to the same district and filters
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (search) next.set('search', search);
+    if (isGlobalUser && districtId) next.set('districtId', districtId);
+    if (designation) next.set('designation', designation);
+    if (rank) next.set('rank', rank);
+    if (postStatus) next.set('postStatus', postStatus);
+    if (next.toString() !== new URLSearchParams(window.location.search).toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [search, districtId, designation, rank, postStatus, isGlobalUser, setSearchParams]);
+
   const fetchOfficers = useCallback(() => {
     setLoading(true);
-    const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+    // type=all: officers and staff together, district by district in order of rank
+    const params = new URLSearchParams({ type: 'all' });
+    if (districtView) {
+      params.set('all', 'true');
+    } else {
+      params.set('page', String(page));
+      params.set('pageSize', String(PAGE_SIZE));
+    }
     if (search) params.set('search', search);
     if (districtId) params.set('districtId', districtId);
     if (designation) params.set('designation', designation);
@@ -171,7 +239,7 @@ export default function OfficersList() {
       })
       .catch(err => console.error('Failed to load officers', err))
       .finally(() => setLoading(false));
-  }, [page, search, districtId, designation, rank, postStatus]);
+  }, [districtView, page, search, districtId, designation, rank, postStatus]);
 
   useEffect(() => {
     const timer = setTimeout(fetchOfficers, 250);
@@ -179,6 +247,19 @@ export default function OfficersList() {
   }, [fetchOfficers]);
 
   useEffect(() => { setPage(1); }, [search, districtId, designation, rank, postStatus]);
+
+  // The open district's staff strength: sanctioned, working and vacant per staff designation
+  useEffect(() => {
+    if (!districtId) {
+      setStrength(null);
+      return undefined;
+    }
+    let alive = true;
+    fetchStaffStrength(districtId)
+      .then(data => { if (alive) setStrength(data); })
+      .catch(() => { if (alive) setStrength(null); });
+    return () => { alive = false; };
+  }, [districtId, strengthTick]);
 
   const fetchPendingCount = useCallback(() => {
     apiFetch('/officers/lifecycle/pending-count')
@@ -191,6 +272,39 @@ export default function OfficersList() {
     fetchPendingCount();
   }, [fetchPendingCount]);
 
+  const refreshAll = () => {
+    fetchOfficers();
+    fetchPendingCount();
+    setStrengthTick(t => t + 1);
+  };
+
+  // The open district grouped by rank: SP → DySP → PI → PSI → ASI → CHC → CPC
+  const hierarchy = useMemo(() => {
+    if (!districtView) return [];
+    const groups = new Map();
+    officers.forEach(o => {
+      const g = groupOf(o);
+      if (!groups.has(g.key)) groups.set(g.key, { ...g, rows: [] });
+      groups.get(g.key).rows.push(o);
+    });
+    // Staff groups carry the sanctioned strength. A sanctioned designation with nobody on record
+    // still gets its heading, so its vacancies show (not while other filters narrow the list).
+    (strength?.designations || []).forEach((d, i) => {
+      const key = `staff:${d.name}`;
+      const cell = strength.byDesignation?.[d.id];
+      if (groups.has(key)) {
+        Object.assign(groups.get(key), { cell, order: i, short: d.short });
+      } else if (!narrowed && cell?.sanctioned > 0) {
+        groups.set(key, { key, label: d.name, short: d.short, weight: getOfficerRank(d.name).weight, staff: true, rows: [], cell, order: i });
+      }
+    });
+    return [...groups.values()].sort((a, b) =>
+      a.weight - b.weight ||
+      Number(a.staff) - Number(b.staff) ||
+      (a.order ?? 1e6) - (b.order ?? 1e6) ||
+      a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }));
+  }, [districtView, officers, strength, narrowed]);
+
   const resetFilters = () => {
     setSearch('');
     setDistrictId(!isGlobalUser && userDistrictId ? userDistrictId : '');
@@ -201,7 +315,7 @@ export default function OfficersList() {
 
   const handleExport = async () => {
     try {
-      await exportOfficersToExcel({ search, districtId, designation, rank, postStatus });
+      await exportOfficersToExcel({ type: 'all', search, districtId, designation, rank, postStatus });
     } catch (err) {
       console.error('Export failed', err);
       showError('Failed to export officers to Excel.');
@@ -215,40 +329,222 @@ export default function OfficersList() {
       const res = await apiFetch(`/officers/${deleteTarget.id}`, { method: 'DELETE' });
       if (res.ok) {
         setDeleteTarget(null);
-        fetchOfficers();
-        fetchPendingCount();
+        refreshAll();
       } else {
         const data = await res.json().catch(() => ({}));
-        showError(data.error || 'Failed to delete officer.');
+        showError(data.error || 'Failed to delete the record.');
       }
     } catch (err) {
       console.error('Delete officer error', err);
-      showError('Error deleting officer.');
+      showError('Error deleting the record.');
     } finally {
       setDeleting(false);
     }
   };
 
-  const formatDate = (d) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+  // Officers are added by the administrator; staff by anyone who may edit records
+  const addStaffPath = (forDesignation = '') => {
+    const qs = new URLSearchParams();
+    if (isGlobalUser && districtId) qs.set('districtId', districtId);
+    if (forDesignation) qs.set('designation', forDesignation);
+    return `/officers/new-staff${qs.toString() ? `?${qs}` : ''}`;
+  };
+  const canTouch = (o) =>
+    (!o.isStaff || canAddStaff) &&
+    (role === 'admin' || isHeadOffice || (userDistrictId && o.districtId === userDistrictId) || o.createdById === currentUserId);
+  const canDelete = (o) => (o.isStaff
+    ? role === 'admin' || isHeadOffice || (canAddStaff && userDistrictId && o.districtId === userDistrictId)
+    : role === 'admin');
 
-  const summarizePlaces = (places) => {
-    if (!places || places.length === 0) return '—';
-    return places.slice(0, 2).map(p => {
-      const parts = [p.designation, p.policeStation, p.district].filter(Boolean);
-      const label = parts.length > 0 ? parts.join(', ') : (p.place || '—');
-      const fromStr = p.fromDate ? formatDate(p.fromDate) : p.fromYear;
-      const toStr = p.toDate ? formatDate(p.toDate) : p.toYear;
-      const duration = fromStr || toStr ? ` (${fromStr || ''}${toStr ? '–' + toStr : ''})` : '';
-      return `${label}${duration}`;
-    }).join('; ') + (places.length > 2 ? `; +${places.length - 2} more` : '');
+  const districtName = !isGlobalUser
+    ? userDistrictName
+    : (districts.find(d => d.id === districtId)?.name || '');
+  const staffCount = officers.filter(o => o.isStaff).length;
+  const officerCount = officers.length - staffCount;
+  const colCount = districtView ? 9 : 10;
+
+  const scrollToGroup = (i) => {
+    document.getElementById(`rank-group-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const renderStatus = (o) => {
+    const working = (o.workingStatus || 'Working') === 'Working';
+    // Staff are recorded person by person and are always Working; only officer posts toggle
+    if (role === 'admin' && !o.isStaff) {
+      return (
+        <button
+          type="button"
+          onClick={() => handleInitiateStatusChange(o)}
+          disabled={statusSubmitting}
+          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-bold border tracking-wide transition-all duration-200 cursor-pointer shadow-xs hover:scale-105 active:scale-95 ${
+            working
+              ? 'bg-[#EBF7EE] text-[#1E6935] border-[#BBE5C6] hover:bg-[#DDF3E3]'
+              : 'bg-[#FEF6E7] text-[#9A6700] border-[#F2C94C] hover:bg-[#FDECC8]'
+          }`}
+          title={`Admin: Click to change status (${working ? 'Mark as Vacant' : 'Mark as Working'})`}
+        >
+          <span className={`w-2 h-2 rounded-full ${working ? 'bg-[#1E6935]' : 'bg-[#E68A00]'}`} />
+          <span>{o.workingStatus || 'Working'}</span>
+          <span className="text-[10px] text-ink-text-faint ml-0.5">⇄</span>
+        </button>
+      );
+    }
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold border tracking-wide select-none ${
+          working ? 'bg-[#EBF7EE] text-[#1E6935] border-[#BBE5C6]' : 'bg-[#FEF6E7] text-[#9A6700] border-[#F2C94C]'
+        }`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${working ? 'bg-[#1E6935]' : 'bg-[#E68A00]'}`} />
+        {o.workingStatus || 'Working'}
+      </span>
+    );
+  };
+
+  const renderRow = (o, sl) => (
+    <tr key={o.id} onClick={() => navigate(`/officers/${o.id}`)}>
+      <td className="font-mono font-bold text-ink-text">{sl}</td>
+      {!districtView && (
+        <td onClick={e => e.stopPropagation()}>
+          <button
+            type="button"
+            className="font-bold text-ink-text hover:text-[#000E89] hover:underline text-left"
+            title={`Open ${o.district?.name}: its officers and staff in order of rank`}
+            onClick={() => setDistrictId(o.districtId)}
+          >
+            {o.district?.name}
+          </button>
+        </td>
+      )}
+      <td className="font-bold text-maroon text-[13.5px]">
+        <div>
+          {o.name && o.name.trim() && o.name.trim().toLowerCase() !== 'vacant' ? (
+            o.name
+          ) : (
+            <span className="text-ink-text-faint font-normal italic text-[12.5px]">—</span>
+          )}
+        </div>
+        {o.kgidNumber && <div className="text-[11px] font-mono text-ink-text-soft font-semibold">KGID: {o.kgidNumber}</div>}
+      </td>
+      <td>
+        <span
+          className={`inline-flex items-center px-2.5 py-1 rounded text-[11px] font-bold tracking-wide uppercase border font-mono shadow-2xs ${
+            o.isStaff ? 'bg-[#ECF6EF] text-[#17683F] border-[#C3E0CC]' : 'bg-[#E8EEF9] text-[#000E89] border-[#CBD8EF]'
+          }`}
+        >
+          {o.designation}
+        </span>
+      </td>
+      <td onClick={e => e.stopPropagation()}>{renderStatus(o)}</td>
+      <td className="max-w-[260px]"><span className="text-[12px] text-ink-text font-medium">{summarizePlaces(o.previousPlaces)}</span></td>
+      <td className="font-semibold text-ink-text whitespace-nowrap">{formatDate(o.reportingDate)}</td>
+      <td className="max-w-[220px]"><span className="text-[12px] text-ink-text-soft truncate block">{o.presentAddress}</span></td>
+      <td className="font-mono text-xs font-bold text-ink-text">
+        <div>{o.mobile || '—'}</div>
+        {o.personalMobile && <div className="text-[11px] text-ink-text-soft font-normal">Personal: {o.personalMobile}</div>}
+      </td>
+      <td onClick={e => e.stopPropagation()}>
+        <div className="flex gap-1">
+          <button type="button" className="icon-btn" title="View" onClick={() => navigate(`/officers/${o.id}`)}>
+            <Eye className="w-4 h-4" />
+          </button>
+          {canTouch(o) && (
+            <button type="button" className="icon-btn hover:!text-maroon" title="Edit" onClick={() => navigate(`/officers/${o.id}/edit`)}>
+              <Pencil className="w-4 h-4" />
+            </button>
+          )}
+          {canTouch(o) && !isVacantPost(o) && (
+            <button
+              type="button"
+              className="icon-btn hover:!text-[#000E89]"
+              title="Internal Transfer / Retire / Relieve"
+              onClick={() => setLifecycleOfficer(o)}
+            >
+              <ArrowRightLeft className="w-4 h-4 text-brass" />
+            </button>
+          )}
+          {canDelete(o) && (
+            <button type="button" className="icon-btn hover:!bg-brick-bg hover:!text-brick" title="Delete" onClick={() => setDeleteTarget(o)}>
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+
+  // Heading row for one rank: how many are in position, and for staff the sanctioned strength
+  const renderGroupHeading = (g, i) => {
+    const vacantPosts = g.staff ? 0 : g.rows.filter(isVacantPost).length;
+    const cell = g.cell;
+    let detail;
+    if (!g.staff) {
+      detail = `${g.rows.length - vacantPosts} in position of ${g.rows.length} post${g.rows.length === 1 ? '' : 's'}`;
+    } else if (cell && cell.sanctioned > 0) {
+      detail = `${cell.working} working of ${cell.sanctioned} sanctioned`;
+    } else if (cell) {
+      detail = `${cell.working} working · sanctioned strength not set`;
+    } else {
+      detail = `${g.rows.length} on record`;
+    }
+    return (
+      <tr key={`group-${g.key}`} id={`rank-group-${i}`} className="rank-row">
+        <td colSpan={colCount}>
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="font-serif font-bold text-[14.5px] text-ink-text">{g.label}</span>
+            <span className="text-[12px] text-ink-text-soft">{detail}</span>
+            {vacantPosts > 0 && <span className="stamp stamp-warning">{vacantPosts} vacant</span>}
+            {cell?.vacant > 0 && <span className="stamp stamp-warning">{cell.vacant} vacant</span>}
+            {cell?.excess > 0 && <span className="stamp stamp-info">+{cell.excess} over sanctioned</span>}
+            {cell && cell.sanctioned > 0 && cell.vacant === 0 && cell.excess === 0 && <span className="stamp stamp-success">Full</span>}
+          </div>
+        </td>
+      </tr>
+    );
+  };
+
+  const renderHierarchy = () => {
+    let sl = 0;
+    return hierarchy.flatMap((g, i) => [
+      renderGroupHeading(g, i),
+      ...(g.rows.length === 0
+        ? [(
+          <tr key={`empty-${g.key}`} className="rank-empty-row">
+            <td colSpan={colCount}>
+              <span className="text-[12.5px] italic text-ink-text-soft">No {g.short || g.label} on record — all {g.cell?.sanctioned} sanctioned posts are vacant.</span>
+              {canAddStaff && (
+                <button type="button" className="ml-3 text-[12.5px] font-semibold text-maroon hover:underline" onClick={() => navigate(addStaffPath(g.label))}>
+                  Add {g.short || 'staff'}
+                </button>
+              )}
+            </td>
+          </tr>
+        )]
+        : g.rows.map(o => renderRow(o, ++sl)))
+    ]);
   };
 
   return (
     <div>
       <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
         <div>
-          <h2 className="text-[21px] font-serif font-semibold text-ink-text">Officers — All Officers</h2>
-          <p className="text-[13.5px] text-ink-text-soft mt-1">{total} officer{total === 1 ? '' : 's'} on record.</p>
+          {districtView && isGlobalUser && (
+            <button
+              type="button"
+              onClick={() => setDistrictId('')}
+              className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-ink-text-soft hover:text-ink-text mb-1 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> All districts
+            </button>
+          )}
+          <h2 className="text-[21px] font-serif font-semibold text-ink-text">
+            {districtView ? `All Officers — ${districtName || 'District'}` : 'Officers — All Officers'}
+          </h2>
+          <p className="text-[13.5px] text-ink-text-soft mt-1">
+            {districtView
+              ? `${officerCount} officer${officerCount === 1 ? '' : 's'} · ${staffCount} staff${narrowed ? ' match the filters' : ''} — in order of rank: SP → DySP → PI → PSI → ASI → CHC → CPC.`
+              : `${total} on record (officers and staff). Click a district to see its officers and staff in order of rank.`}
+          </p>
         </div>
         <div className="flex items-center gap-2.5">
           <button
@@ -325,29 +621,80 @@ export default function OfficersList() {
           <RotateCcw className="w-[15px] h-[15px]" />
           Reset
         </button>
-        {role === 'admin' && (
-          <button type="button" className="btn btn-primary md:ml-auto" onClick={() => navigate('/officers/new')}>
-            <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
-            Add Officer
-          </button>
+        {(canAddStaff || role === 'admin') && (
+          <div className="flex items-center gap-2.5 md:ml-auto">
+            {canAddStaff && (
+              <button type="button" className="btn btn-secondary" onClick={() => navigate(addStaffPath())}>
+                <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
+                Add Staff
+              </button>
+            )}
+            {role === 'admin' && (
+              <button type="button" className="btn btn-primary" onClick={() => navigate('/officers/new')}>
+                <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
+                Add Officer
+              </button>
+            )}
+          </div>
         )}
       </section>
 
+      {/* Hierarchy at a glance for the open district; click a rank to jump to it */}
+      {districtView && !loading && hierarchy.length > 0 && (
+        <nav className="mb-4 bg-[#FFFDF7] border border-rule rounded-xl shadow-soft px-4 py-3 flex items-center gap-1.5 flex-wrap" aria-label="Ranks in this district">
+          {hierarchy.map((g, i) => {
+            const vacant = g.staff ? (g.cell?.vacant || 0) : g.rows.filter(isVacantPost).length;
+            let count;
+            if (!g.staff) count = `${g.rows.length - vacant}/${g.rows.length}`;
+            else if (g.cell?.sanctioned > 0) count = `${g.cell.working}/${g.cell.sanctioned}`;
+            else count = String(g.cell?.working ?? g.rows.length);
+            return (
+              <React.Fragment key={g.key}>
+                {i > 0 && <ChevronRight className="w-3.5 h-3.5 text-ink-text-faint" />}
+                <button
+                  type="button"
+                  onClick={() => scrollToGroup(i)}
+                  title={`${g.label} — click to jump`}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[12.5px] transition-colors hover:border-[#000E89]/50 ${
+                    vacant > 0 ? 'border-[#F2C94C] bg-[#FFF9EC]' : 'border-rule bg-white'
+                  }`}
+                >
+                  <span className="font-bold text-ink-text">{g.short}</span>
+                  <span className="font-mono tabular-nums text-ink-text-soft">{count}</span>
+                  {vacant > 0 && <span className="text-[11px] font-semibold text-[#9A6700]">−{vacant}</span>}
+                </button>
+              </React.Fragment>
+            );
+          })}
+          <span className="ml-auto text-[11.5px] text-ink-text-soft">
+            in position / sanctioned posts · <span className="text-[#9A6700] font-semibold">−n</span> vacant
+          </span>
+        </nav>
+      )}
+
       {loading ? (
         <div className="flex justify-center items-center py-20 text-ink-text-soft">Loading...</div>
-      ) : officers.length === 0 ? (
+      ) : officers.length === 0 && hierarchy.length === 0 ? (
         <div className="flex flex-col items-center text-center py-20 px-5">
           <ShieldOff className="w-[52px] h-[52px] text-ink-text-faint mb-[18px]" strokeWidth={1.5} />
-          <h3 className="text-[19px] text-ink-text mb-2 font-serif">No officers found</h3>
+          <h3 className="text-[19px] text-ink-text mb-2 font-serif">No officers or staff found</h3>
           <p className="text-[13.5px] text-ink-text-soft mb-6 max-w-[340px]">
-            {search || districtId || designation || rank || postStatus ? 'No officers match these filters.' : 'Add the first officer to begin the roster.'}
+            {narrowed || districtView ? 'No officers or staff match these filters.' : 'Add the first officer to begin the roster.'}
           </p>
-          {role === 'admin' && (
-            <button type="button" className="btn btn-primary" onClick={() => navigate('/officers/new')}>
-              <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
-              Add Officer
-            </button>
-          )}
+          <div className="flex items-center gap-2.5">
+            {canAddStaff && (
+              <button type="button" className="btn btn-secondary" onClick={() => navigate(addStaffPath())}>
+                <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
+                Add Staff
+              </button>
+            )}
+            {role === 'admin' && (
+              <button type="button" className="btn btn-primary" onClick={() => navigate('/officers/new')}>
+                <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
+                Add Officer
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <>
@@ -357,8 +704,8 @@ export default function OfficersList() {
                 <thead>
                   <tr>
                     <th>Sl No</th>
-                    <th>District</th>
-                    <th>Officer Name</th>
+                    {!districtView && <th>District</th>}
+                    <th>Name</th>
                     <th>Designation</th>
                     <th>Status</th>
                     <th>Previous Working Places</th>
@@ -369,114 +716,26 @@ export default function OfficersList() {
                   </tr>
                 </thead>
                 <tbody>
-                  {officers.map((o, idx) => (
-                    <tr key={o.id} onClick={() => navigate(`/officers/${o.id}`)}>
-                      <td className="font-mono font-bold text-ink-text">{(page - 1) * PAGE_SIZE + idx + 1}</td>
-                      <td className="font-bold text-ink-text">{o.district?.name}</td>
-                      <td className="font-bold text-maroon text-[13.5px]">
-                        <div>
-                          {o.name && o.name.trim() && o.name.trim().toLowerCase() !== 'vacant' ? (
-                            o.name
-                          ) : (
-                            <span className="text-ink-text-faint font-normal italic text-[12.5px]">—</span>
-                          )}
-                        </div>
-                        {o.kgidNumber && <div className="text-[11px] font-mono text-ink-text-soft font-semibold">KGID: {o.kgidNumber}</div>}
-                      </td>
-                      <td>
-                        <span className="inline-flex items-center px-2.5 py-1 rounded text-[11px] font-bold tracking-wide uppercase bg-[#E8EEF9] text-[#000E89] border border-[#CBD8EF] font-mono shadow-2xs">
-                          {o.designation}
-                        </span>
-                      </td>
-                      <td onClick={e => e.stopPropagation()}>
-                        {role === 'admin' ? (
-                          <button
-                            type="button"
-                            onClick={() => handleInitiateStatusChange(o)}
-                            disabled={statusSubmitting}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-bold border tracking-wide transition-all duration-200 cursor-pointer shadow-xs hover:scale-105 active:scale-95 ${
-                              (o.workingStatus || 'Working') === 'Working'
-                                ? 'bg-[#EBF7EE] text-[#1E6935] border-[#BBE5C6] hover:bg-[#DDF3E3]'
-                                : 'bg-[#FEF6E7] text-[#9A6700] border-[#F2C94C] hover:bg-[#FDECC8]'
-                            }`}
-                            title={`Admin: Click to change status (${(o.workingStatus || 'Working') === 'Working' ? 'Mark as Vacant' : 'Mark as Working'})`}
-                          >
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                (o.workingStatus || 'Working') === 'Working' ? 'bg-[#1E6935]' : 'bg-[#E68A00]'
-                              }`}
-                            />
-                            <span>{o.workingStatus || 'Working'}</span>
-                            <span className="text-[10px] text-ink-text-faint ml-0.5">⇄</span>
-                          </button>
-                        ) : (
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold border tracking-wide select-none ${
-                              (o.workingStatus || 'Working') === 'Working'
-                                ? 'bg-[#EBF7EE] text-[#1E6935] border-[#BBE5C6]'
-                                : 'bg-[#FEF6E7] text-[#9A6700] border-[#F2C94C]'
-                            }`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                (o.workingStatus || 'Working') === 'Working' ? 'bg-[#1E6935]' : 'bg-[#E68A00]'
-                              }`}
-                            />
-                            {o.workingStatus || 'Working'}
-                          </span>
-                        )}
-                      </td>
-                      <td className="max-w-[260px]"><span className="text-[12px] text-ink-text font-medium">{summarizePlaces(o.previousPlaces)}</span></td>
-                      <td className="font-semibold text-ink-text">{formatDate(o.reportingDate)}</td>
-                      <td className="max-w-[220px]"><span className="text-[12px] text-ink-text-soft truncate block">{o.presentAddress}</span></td>
-                      <td className="font-mono text-xs font-bold text-ink-text">
-                        <div>{o.mobile || '—'}</div>
-                        {o.personalMobile && <div className="text-[11px] text-ink-text-soft font-normal">Personal: {o.personalMobile}</div>}
-                      </td>
-                      <td onClick={e => e.stopPropagation()}>
-                        <div className="flex gap-1">
-                          <button type="button" className="icon-btn" title="View" onClick={() => navigate(`/officers/${o.id}`)}>
-                            <Eye className="w-4 h-4" />
-                          </button>
-                          {(role === 'admin' || isHeadOffice || (userDistrictId && o.districtId === userDistrictId) || o.createdById === currentUserId) && (
-                            <button type="button" className="icon-btn hover:!text-maroon" title="Edit" onClick={() => navigate(`/officers/${o.id}/edit`)}>
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                          )}
-                          {(role === 'admin' || isHeadOffice || (userDistrictId && o.districtId === userDistrictId) || o.createdById === currentUserId) && (o.workingStatus || 'Working') === 'Working' && o.name && o.name.toLowerCase() !== 'vacant' && (
-                            <button
-                              type="button"
-                              className="icon-btn hover:!text-[#000E89]"
-                              title="Transfer / Retire / Relieve"
-                              onClick={() => setLifecycleOfficer(o)}
-                            >
-                              <ArrowRightLeft className="w-4 h-4 text-brass" />
-                            </button>
-                          )}
-                          {role === 'admin' && (
-                            <button type="button" className="icon-btn hover:!bg-brick-bg hover:!text-brick" title="Delete" onClick={() => setDeleteTarget(o)}>
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {districtView
+                    ? renderHierarchy()
+                    : officers.map((o, idx) => renderRow(o, (page - 1) * PAGE_SIZE + idx + 1))}
                 </tbody>
               </table>
             </div>
           </section>
 
-          <div className="flex items-center justify-between mt-4 flex-wrap gap-3">
-            <p className="text-[12.5px] text-ink-text-soft">
-              Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
-            </p>
-            <div className="flex items-center gap-1.5">
-              <button type="button" className="btn btn-secondary btn-sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
-              <span className="text-[12.5px] text-ink-text-soft px-2">Page {page} of {totalPages}</span>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>Next</button>
+          {!districtView && (
+            <div className="flex items-center justify-between mt-4 flex-wrap gap-3">
+              <p className="text-[12.5px] text-ink-text-soft">
+                Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button type="button" className="btn btn-secondary btn-sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+                <span className="text-[12.5px] text-ink-text-soft px-2">Page {page} of {totalPages}</span>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>Next</button>
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
 
@@ -642,8 +901,12 @@ export default function OfficersList() {
 
       <ConfirmDialog
         open={!!deleteTarget}
-        title="Delete Officer Record?"
-        message={deleteTarget ? `Are you sure you want to delete ${deleteTarget.name}'s record? This action cannot be undone.` : ''}
+        title={deleteTarget?.isStaff ? 'Delete Staff Record?' : 'Delete Officer Record?'}
+        message={deleteTarget
+          ? (deleteTarget.isStaff
+            ? `Delete ${deleteTarget.name} (${deleteTarget.designation})? Use this only for a record entered by mistake — for a transfer or retirement use Internal Transfer / Retire instead.`
+            : `Are you sure you want to delete ${deleteTarget.name || deleteTarget.designation}'s record? This action cannot be undone.`)
+          : ''}
         confirmLabel="Delete"
         loading={deleting}
         onConfirm={confirmDelete}
@@ -657,10 +920,7 @@ export default function OfficersList() {
           onClose={() => setLifecycleOfficer(null)}
           officer={lifecycleOfficer}
           districts={districts}
-          onSuccess={() => {
-            fetchOfficers();
-            fetchPendingCount();
-          }}
+          onSuccess={refreshAll}
         />
       )}
 
@@ -669,10 +929,7 @@ export default function OfficersList() {
         <OfficerLifecycleRequestsModal
           open={requestsModalOpen}
           onClose={() => setRequestsModalOpen(false)}
-          onActionCompleted={() => {
-            fetchOfficers();
-            fetchPendingCount();
-          }}
+          onActionCompleted={refreshAll}
         />
       )}
     </div>

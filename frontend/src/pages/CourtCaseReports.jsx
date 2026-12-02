@@ -134,7 +134,7 @@ export default function CourtCaseReports() {
       // the first column counts cases for districts and SPPs, petitions for benches
       const statusCols = (totalHeader) => [
         { header: totalHeader, key: 'total', width: 11, bold: true },
-        { header: 'Stay in Force (Petitions)', key: 'pending', width: 13 },
+        { header: 'Stay (Petitions)', key: 'pending', width: 13 },
         { header: 'Vacated (Petitions)', key: 'vacated', width: 12 },
         { header: 'Quashed (Petitions)', key: 'quash', width: 12 }
       ];
@@ -197,14 +197,14 @@ export default function CourtCaseReports() {
       } else {
         await exportTabularReportExcel({
           bannerTitle: BANNER,
-          reportTitle: 'Age of Stays in Force — District-wise',
+          reportTitle: 'Age of Stays — District-wise',
           sheetName: 'Stay Aging',
           scopeLabel,
           columns: [
             { header: 'Sl No', key: 'sl', width: 7 },
             { header: 'District', key: 'district', width: 22, align: 'left', bold: true },
             ...agingBuckets.map(b => ({ header: b.label, key: b.key, width: 14 })),
-            { header: 'Stays in Force', key: 'pending', width: 12, bold: true }
+            { header: 'Stays', key: 'pending', width: 12, bold: true }
           ],
           rows: districtRows.map((r, i) => ({ sl: i + 1, district: r.district, ...r.aging, pending: r.pending })),
           totalsRow: { sl: '', district: 'TOTAL', ...agingTotals, pending: t.pending || 0 },
@@ -221,8 +221,8 @@ export default function CourtCaseReports() {
     try {
       await exportTabularReportExcel({
         bannerTitle: BANNER,
-        reportTitle: 'Stays in Force — Oldest First',
-        sheetName: 'Stays in Force',
+        reportTitle: 'Stays — Oldest First',
+        sheetName: 'Stays',
         scopeLabel,
         columns: [
           { header: 'Sl No', key: 'sl', width: 7 },
@@ -234,7 +234,7 @@ export default function CourtCaseReports() {
           { header: 'Name of the SPP', key: 'sppName', width: 22, align: 'left' },
           { header: 'Stay Date', key: 'stayDate', width: 13 },
           { header: 'Stay Type', key: 'stayType', width: 20, align: 'left' },
-          { header: 'Days in Force', key: 'days', width: 11, bold: true }
+          { header: 'Days on Stay', key: 'days', width: 11, bold: true }
         ],
         rows: pendingRegister.map((c, i) => ({ sl: i + 1, ...c, stayDate: formatCaseDate(c.stayDate) })),
         fileSlug: 'Court_Cases_Stays_In_Force'
@@ -366,7 +366,7 @@ export default function CourtCaseReports() {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           <MiniKpi icon={Gavel} label="Total Cases" value={t.total} />
           <MiniKpi icon={Landmark} label="HC Petitions" value={t.petitions} />
-          <MiniKpi icon={Hourglass} label="Stay in Force" value={t.pending} color={STATUS_META.Pending.color} />
+          <MiniKpi icon={Hourglass} label="Stay" value={t.pending} color={STATUS_META.Pending.color} />
           <MiniKpi icon={ShieldCheck} label="Vacated" value={t.vacated} color={STATUS_META.Vacated.color} />
           <MiniKpi icon={ShieldX} label="Quashed" value={t.quash} color={STATUS_META.Quash.color} />
           <MiniKpi icon={Scale} label="SLPs Filed" value={t.slpFiled} />
@@ -391,7 +391,7 @@ export default function CourtCaseReports() {
       ) : (
         <>
           {activeTab === 'district' && (
-            <ReportSection title="District-wise Court Case Status" subtitle="Stay in Force, Vacated and Quashed count High Court petitions — a case can have more than one. Click a number to open those cases.">
+            <ReportSection title="District-wise Court Case Status" subtitle="Stay, Vacated and Quashed count High Court petitions — a case can have more than one. Click a number to open those cases.">
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse">
                   <thead>
@@ -527,7 +527,7 @@ export default function CourtCaseReports() {
           {activeTab === 'aging' && (
             <>
               <ReportSection
-                title="Age of Stays in Force — District-wise"
+                title="Age of Stays — District-wise"
                 subtitle="Pending stays grouped by time since the stay was granted."
                 actions={
                   <div className="flex items-center gap-3 flex-wrap text-[11px] text-ink-text-soft">
@@ -547,7 +547,7 @@ export default function CourtCaseReports() {
                         <th className={`${thClass} w-12 text-center`}>Sl</th>
                         <th className={`${thClass} text-left min-w-[170px]`}>District</th>
                         {agingBuckets.map(b => <th key={b.key} className={`${thClass} text-center`}>{b.label}</th>)}
-                        <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>Stays in Force</th>
+                        <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>Stays</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -579,7 +579,7 @@ export default function CourtCaseReports() {
               </ReportSection>
 
               <ReportSection
-                title="Stays in Force — Oldest First"
+                title="Stays — Oldest First"
                 subtitle={`${(data.watchlist || []).length} pending stays with a recorded stay date.`}
                 actions={
                   <div className="flex items-center gap-2 flex-wrap">
@@ -600,7 +600,7 @@ export default function CourtCaseReports() {
                 }
               >
                 {pendingRegister.length === 0 ? (
-                  <p className="px-5 py-10 text-center text-[13px] text-ink-text-soft">{needle ? 'No stays match this search.' : 'No stays in force with a recorded stay date.'}</p>
+                  <p className="px-5 py-10 text-center text-[13px] text-ink-text-soft">{needle ? 'No stays match this search.' : 'No stays with a recorded stay date.'}</p>
                 ) : (
                   <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
                     <table className="w-full border-collapse">
@@ -612,7 +612,7 @@ export default function CourtCaseReports() {
                           <th className={`${thClass} text-left`}>District</th>
                           <th className={`${thClass} text-left`}>SPP</th>
                           <th className={`${thClass} text-left`}>Stay Date · Type</th>
-                          <th className={`${thClass} text-center`}>In Force For</th>
+                          <th className={`${thClass} text-center`}>Stay Since</th>
                         </tr>
                       </thead>
                       <tbody>

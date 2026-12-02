@@ -17,8 +17,15 @@ const CATEGORIES = [
   'workingDistrict',
   'act',
   'actSection',
-  'courtName'
+  'courtName',
+  'staffDesignation'
 ];
+
+// Staff records store their designation by name, and Staff Strength counts them by it
+const STAFF_DESIGNATION = 'staffDesignation';
+const clearStaffCaches = async () => {
+  try { await redisClient.delPattern('officers:'); } catch (e) { /* ignore */ }
+};
 
 router.use(authMiddleware);
 
@@ -70,6 +77,7 @@ router.post('/:category', checkCategory, adminMiddleware, async (req, res) => {
       data: { category: req.params.category, name: name.trim(), parentId: parentId || null }
     });
 
+    if (req.params.category === STAFF_DESIGNATION) await clearStaffCaches();
     await redisClient.del(`master-items:${req.params.category}`);
     res.status(201).json(item);
   } catch (error) {
@@ -86,10 +94,22 @@ router.put('/:category/:id', checkCategory, adminMiddleware, async (req, res) =>
       return res.status(400).json({ error: 'Name is required' });
     }
 
-    const item = await prisma.masterItem.update({
-      where: { id: req.params.id },
-      data: { name: name.trim(), isActive: isActive !== false, parentId: parentId !== undefined ? parentId : undefined }
-    });
+    const data = { name: name.trim(), isActive: isActive !== false, parentId: parentId !== undefined ? parentId : undefined };
+    let item;
+    if (req.params.category === STAFF_DESIGNATION) {
+      // A renamed staff designation carries its staff along with it
+      item = await prisma.$transaction(async (tx) => {
+        const before = await tx.masterItem.findUnique({ where: { id: req.params.id } });
+        const updated = await tx.masterItem.update({ where: { id: req.params.id }, data });
+        if (before && before.name !== updated.name) {
+          await tx.officer.updateMany({ where: { isStaff: true, designation: before.name }, data: { designation: updated.name } });
+        }
+        return updated;
+      });
+      await clearStaffCaches();
+    } else {
+      item = await prisma.masterItem.update({ where: { id: req.params.id }, data });
+    }
 
     await redisClient.del(`master-items:${req.params.category}`);
     res.json(item);
@@ -104,7 +124,23 @@ router.put('/:category/:id', checkCategory, adminMiddleware, async (req, res) =>
 // Delete an item (admin only)
 router.delete('/:category/:id', checkCategory, adminMiddleware, async (req, res) => {
   try {
-    await prisma.masterItem.delete({ where: { id: req.params.id } });
+    if (req.params.category === STAFF_DESIGNATION) {
+      const item = await prisma.masterItem.findUnique({ where: { id: req.params.id } });
+      if (!item) return res.status(404).json({ error: 'Item not found' });
+      const inUse = await prisma.officer.count({ where: { isStaff: true, isActive: true, designation: item.name } });
+      if (inUse > 0) {
+        return res.status(409).json({
+          error: `${inUse} staff member${inUse === 1 ? ' has' : 's have'} the designation "${item.name}". Change their designation first, or mark this entry inactive instead of deleting it.`
+        });
+      }
+      await prisma.$transaction([
+        prisma.staffSanction.deleteMany({ where: { designationId: item.id } }),
+        prisma.masterItem.delete({ where: { id: item.id } })
+      ]);
+      await clearStaffCaches();
+    } else {
+      await prisma.masterItem.delete({ where: { id: req.params.id } });
+    }
     await redisClient.del(`master-items:${req.params.category}`);
     res.status(204).send();
   } catch (error) {

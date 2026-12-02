@@ -162,7 +162,7 @@ const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, op
               </Field>
               <Field label="Orders of the Court">
                 <select className="app-input" value={p.hcCourtOrders} onChange={set('hcCourtOrders')}>
-                  <option value="">Pending / stay in force</option>
+                  <option value="">Pending (Stay)</option>
                   {HC_COURT_ORDERS.map(o => <option key={o} value={o}>{o}</option>)}
                   {p.hcCourtOrders && !HC_COURT_ORDERS.includes(p.hcCourtOrders) && <option value={p.hcCourtOrders}>{p.hcCourtOrders} (current)</option>}
                 </select>

@@ -1,6 +1,6 @@
 import { apiFetch } from '../lib/api';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -8,6 +8,7 @@ import { ArrowLeft, Save, Plus, X } from 'lucide-react';
 import { useToast } from '../components/ui/ToastProvider';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { compareDesignationsByRank } from '../lib/officerAnalytics';
+import { canWriteStaff, sortStaffDesignations } from '../lib/staff';
 
 const formSchema = z.object({
   districtId: z.string().min(1, 'District is required'),
@@ -67,24 +68,29 @@ const formSchema = z.object({
 
 const toDateInput = (d) => d ? new Date(d).toISOString().slice(0, 10) : '';
 
-export default function OfficerForm() {
+// kind="staff" (/officers/new-staff) adds staff — PSI, ASI, CHC, CPC… — with the same form;
+// a staff record is edited as staff from /officers/:id/edit
+export default function OfficerForm({ kind } = {}) {
   const { id } = useParams();
   const isEdit = !!id;
   const navigate = useNavigate();
   const { showError } = useToast();
   const isAdmin = localStorage.getItem('role') === 'admin';
+  const staffMode = kind === 'staff';
 
   const [initialData, setInitialData] = useState(null);
   const [districts, setDistricts] = useState([]);
   const [designations, setDesignations] = useState([]);
   const [workingDesignations, setWorkingDesignations] = useState([]);
   const [workingDistricts, setWorkingDistricts] = useState([]);
+  const [staffDesignations, setStaffDesignations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
-    if (!isEdit && !isAdmin) {
-      showError('Only administrators can add new officers.');
+    // Officers are added by the administrator; staff by anyone who may edit records
+    if (!isEdit && !(staffMode ? canWriteStaff() : isAdmin)) {
+      showError(staffMode ? 'You do not have permission to add staff.' : 'Only administrators can add new officers.');
       navigate('/officers', { replace: true });
       return;
     }
@@ -109,6 +115,11 @@ export default function OfficerForm() {
       .then(data => setWorkingDistricts(Array.isArray(data) ? data.filter(d => d.isActive) : []))
       .catch(err => console.error('Failed to load working districts', err));
 
+    const staffDesignationsPromise = apiFetch(`/master-items/staffDesignation`)
+      .then(res => res.json())
+      .then(data => setStaffDesignations(Array.isArray(data) ? sortStaffDesignations(data.filter(d => d.isActive)) : []))
+      .catch(err => console.error('Failed to load staff designations', err));
+
     const officerPromise = isEdit
       ? apiFetch(`/officers/${id}`)
           .then(res => res.json())
@@ -121,9 +132,10 @@ export default function OfficerForm() {
       designationsPromise,
       workingDesignationsPromise,
       workingDistrictsPromise,
+      staffDesignationsPromise,
       officerPromise
     ]).finally(() => setLoading(false));
-  }, [id, isEdit, isAdmin, navigate, showError]);
+  }, [id, isEdit, isAdmin, staffMode, navigate, showError]);
 
   if (loading) return <div className="min-h-screen flex items-center justify-center text-ink-text-soft">Loading...</div>;
   if (isEdit && notFound) return <div className="min-h-screen flex items-center justify-center text-ink-text-soft">Officer not found.</div>;
@@ -135,6 +147,8 @@ export default function OfficerForm() {
       allDesignations={designations}
       workingDesignations={workingDesignations}
       workingDistricts={workingDistricts}
+      staffDesignations={staffDesignations}
+      staffMode={staffMode}
     />
   );
 }
@@ -144,11 +158,27 @@ function OfficerFormInner({
   districts,
   allDesignations = [],
   workingDesignations = [],
-  workingDistricts = []
+  workingDistricts = [],
+  staffDesignations = [],
+  staffMode = false
 }) {
   const navigate = useNavigate();
   const isEdit = !!initialData;
   const { showError, showSuccess } = useToast();
+  // A staff record is edited as staff wherever it was opened from
+  const isStaff = staffMode || !!initialData?.isStaff;
+  const noun = isStaff ? 'Staff' : 'Officer';
+  // "Add Staff" from an open district (or for a rank with vacancies) arrives with them filled in
+  const [searchParams] = useSearchParams();
+  const presetDistrictId = searchParams.get('districtId') || '';
+  const presetDesignation = isStaff && staffDesignations.some(d => d.name === searchParams.get('designation'))
+    ? searchParams.get('designation')
+    : '';
+  // Back / Cancel return to where the form was opened from (the district roster keeps its filters)
+  const goBack = () => {
+    if (window.history.state?.idx > 0) navigate(-1);
+    else navigate(isEdit ? `/officers/${initialData.id}` : '/officers');
+  };
 
   const role = localStorage.getItem('role');
   const isAdmin = role === 'admin';
@@ -190,8 +220,8 @@ function OfficerFormInner({
           }))
         : [{ designation: '', policeStation: '', district: '', fromDate: '', toDate: '', place: '', fromYear: '', toYear: '' }]
     } : {
-      districtId: canSelectAnyDistrict ? '' : userDistrictId, 
-      name: '', designation: '', workingStatus: 'Working', mobile: '',
+      districtId: canSelectAnyDistrict ? (isStaff ? presetDistrictId : '') : userDistrictId,
+      name: '', designation: presetDesignation, workingStatus: 'Working', mobile: '',
       kgidNumber: '', dateOfJoiningDept: '', trainingPlace: '',
       trainingFromDate: '', trainingToDate: '', nativePlace: '',
       educationQualification: '', reportingDate: '',
@@ -249,8 +279,16 @@ function OfficerFormInner({
     return workingDistrictOptions;
   }, [workingDistrictOptions]);
 
-  // Filter designations belonging to the currently selected district (sorted by Rank Hierarchy)
+  // Filter designations belonging to the currently selected district (sorted by Rank Hierarchy).
+  // Staff pick from the staff designation master, which is the same for every district.
   const designationOptions = useMemo(() => {
+    if (isStaff) {
+      const opts = staffDesignations.map(d => ({ value: d.name, label: d.name }));
+      if (isEdit && initialData?.designation && !opts.some(o => o.value === initialData.designation)) {
+        opts.unshift({ value: initialData.designation, label: `${initialData.designation} (Current)` });
+      }
+      return opts;
+    }
     if (!watchedDistrictId) return [];
     const matching = allDesignations.filter(d => !d.districtId || d.districtId === watchedDistrictId);
     matching.sort((a, b) => compareDesignationsByRank(a.name, b.name));
@@ -265,21 +303,25 @@ function OfficerFormInner({
     }
 
     return opts;
-  }, [allDesignations, watchedDistrictId, isEdit, initialData?.designation]);
+  }, [isStaff, staffDesignations, allDesignations, watchedDistrictId, isEdit, initialData?.designation]);
 
   // When user changes district, clear the designation field if it was set for another district
-  const prevDistrictRef = useRef(isEdit ? initialData?.districtId : (canSelectAnyDistrict ? '' : userDistrictId));
+  const prevDistrictRef = useRef(isEdit ? initialData?.districtId : (canSelectAnyDistrict ? (isStaff ? presetDistrictId : '') : userDistrictId));
   useEffect(() => {
-    if (prevDistrictRef.current && prevDistrictRef.current !== watchedDistrictId) {
+    if (!isStaff && prevDistrictRef.current && prevDistrictRef.current !== watchedDistrictId) {
       setValue('designation', '', { shouldValidate: true });
     }
     prevDistrictRef.current = watchedDistrictId;
-  }, [watchedDistrictId, setValue]);
+  }, [isStaff, watchedDistrictId, setValue]);
+
+  // Staff names are entered by the district, so district users may edit them; officer names are admin-only
+  const nameLocked = !isAdmin && !isStaff;
 
   const onSubmit = async (data) => {
-    const isVacant = data.workingStatus === 'Vacant';
+    const isVacant = !isStaff && data.workingStatus === 'Vacant';
     const payload = {
       ...data,
+      ...(isStaff ? { isStaff: true, workingStatus: 'Working' } : {}),
       name: isVacant ? '' : (data.name ? data.name.trim() : ''),
       kgidNumber: data.kgidNumber && data.kgidNumber.trim() ? data.kgidNumber.trim() : null,
       dateOfJoiningDept: data.dateOfJoiningDept || null,
@@ -321,15 +363,18 @@ function OfficerFormInner({
       });
 
       if (res.ok) {
-        showSuccess?.(isEdit ? 'Officer updated successfully.' : 'Officer added successfully.');
-        navigate(isEdit ? `/officers/${initialData.id}` : '/officers');
+        showSuccess?.(isEdit ? `${noun} updated successfully.` : `${noun} added successfully.`);
+        // An edit returns to the page it came from (it reloads); a new record opens its district's
+        // roster, in order of rank, so it can be seen in place
+        if (isEdit && window.history.state?.idx > 0) navigate(-1);
+        else navigate(isEdit ? `/officers/${initialData.id}` : `/officers?districtId=${encodeURIComponent(data.districtId)}`, { replace: true });
       } else {
         const err = await res.json().catch(() => ({}));
-        showError(err.error || (isEdit ? 'Failed to update officer.' : 'Failed to save officer.'));
+        showError(err.error || (isEdit ? `Failed to update ${noun.toLowerCase()}.` : `Failed to save ${noun.toLowerCase()}.`));
       }
     } catch (error) {
       console.error('Save officer error', error);
-      showError(isEdit ? 'Error updating officer.' : 'Error saving officer.');
+      showError(isEdit ? `Error updating ${noun.toLowerCase()}.` : `Error saving ${noun.toLowerCase()}.`);
     }
   };
 
@@ -339,32 +384,36 @@ function OfficerFormInner({
         <div>
           <button
             type="button"
-            onClick={() => navigate('/officers')}
+            onClick={goBack}
             className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink-text-soft hover:text-ink-text mb-2 transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" /> Back to Officers
+            <ArrowLeft className="w-4 h-4" /> Back
           </button>
           <h2 className="text-[22px] font-serif font-bold text-ink-text">
-            {isEdit ? `Edit Officer — ${initialData?.name || initialData?.designation || ''}` : 'Deploy New Officer'}
+            {isEdit
+              ? `Edit ${noun} — ${initialData?.name || initialData?.designation || ''}`
+              : (isStaff ? 'Add Staff' : 'Deploy New Officer')}
           </h2>
           <p className="text-[13px] text-ink-text-soft mt-0.5">
-            Complete officer deployment details, postings history, and rank assignment.
+            {isStaff
+              ? 'PSI, ASI, CHC, CPC… working in the district — designation, contact, training, address and postings history.'
+              : 'Complete officer deployment details, postings history, and rank assignment.'}
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <button type="button" className="btn btn-secondary px-5" onClick={() => navigate('/officers')} disabled={isSubmitting}>
+          <button type="button" className="btn btn-secondary px-5" onClick={goBack} disabled={isSubmitting}>
             Cancel
           </button>
           <button type="button" className="btn btn-primary px-6 shadow-sm" onClick={handleSubmit(onSubmit)} disabled={isSubmitting}>
             <Save className="w-4 h-4" />
-            {isSubmitting ? 'Saving...' : isEdit ? 'Update Officer' : 'Save Officer'}
+            {isSubmitting ? 'Saving...' : isEdit ? `Update ${noun}` : `Save ${noun}`}
           </button>
         </div>
       </div>
 
       <form className="flex flex-col gap-5 w-full">
         <div className="bg-[#FFFDF7] border border-rule rounded-m p-6 shadow-soft">
-          <h4 className="text-[16px] text-ink-text mb-[18px] font-serif font-bold tracking-tight">Officer Information</h4>
+          <h4 className="text-[16px] text-ink-text mb-[18px] font-serif font-bold tracking-tight">{noun} Information</h4>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             <div className="flex flex-col gap-1.5">
               <label className="text-[12.5px] font-bold text-ink-text">District <span className="text-brick">*</span></label>
@@ -388,13 +437,13 @@ function OfficerFormInner({
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-[12.5px] font-bold text-ink-text">
-                  Officer Name {watchedWorkingStatus === 'Vacant' ? (
+                  {isStaff ? 'Name' : 'Officer Name'} {watchedWorkingStatus === 'Vacant' ? (
                     <span className="text-[11px] font-normal text-amber-700 italic">(Must be empty for Vacant post)</span>
                   ) : (
                     <span className="text-brick">*</span>
                   )}
                 </label>
-                {!isAdmin && (
+                {nameLocked && (
                   <span className="text-[10.5px] font-bold text-brass uppercase tracking-wider bg-[#FAF6ED] px-2 py-0.5 rounded border border-rule/60">
                     Admin Only
                   </span>
@@ -403,17 +452,17 @@ function OfficerFormInner({
               <input
                 type="text"
                 className={`app-input font-bold ${errors.name ? 'input-error' : ''} ${
-                  !isAdmin || watchedWorkingStatus === 'Vacant'
+                  nameLocked || watchedWorkingStatus === 'Vacant'
                     ? 'bg-[#F2ECE1] cursor-not-allowed text-ink-text-soft border-rule/80 select-none font-medium'
                     : ''
                 }`}
                 placeholder={watchedWorkingStatus === 'Vacant' ? "Empty (Vacant Post)" : "Full name"}
-                readOnly={!isAdmin || watchedWorkingStatus === 'Vacant'}
-                title={watchedWorkingStatus === 'Vacant' ? "Officer name is empty for vacant post" : (!isAdmin ? "Officer name can only be edited by Administrator" : "")}
+                readOnly={nameLocked || watchedWorkingStatus === 'Vacant'}
+                title={watchedWorkingStatus === 'Vacant' ? "Officer name is empty for vacant post" : (nameLocked ? "Officer name can only be edited by Administrator" : "")}
                 {...register('name')}
               />
               {errors.name && <span className="text-brick text-xs">{errors.name.message}</span>}
-              {!isAdmin && (
+              {nameLocked && (
                 <span className="text-[11px] text-ink-text-faint italic">
                   Officer name is locked for non-admins. Only Administrator can modify officer names.
                 </span>
@@ -430,17 +479,24 @@ function OfficerFormInner({
                     onChange={field.onChange}
                     options={designationOptions}
                     label="Select Designation"
-                    placeholder={watchedDistrictId ? (designationOptions.length > 0 ? "Select Designation" : "No designations for this district in Masters") : "Select District first"}
+                    placeholder={isStaff
+                      ? (designationOptions.length > 0 ? "Select Staff Designation" : "No staff designations in Masters")
+                      : (watchedDistrictId ? (designationOptions.length > 0 ? "Select Designation" : "No designations for this district in Masters") : "Select District first")}
                     error={!!errors.designation}
-                    disabled={!watchedDistrictId || designationOptions.length === 0}
+                    disabled={isStaff ? designationOptions.length === 0 : (!watchedDistrictId || designationOptions.length === 0)}
                   />
                 )}
               />
               {errors.designation && <span className="text-brick text-xs">{errors.designation.message}</span>}
-              {!watchedDistrictId && (
+              {!isStaff && !watchedDistrictId && (
                 <span className="text-ink-text-faint text-[11px]">Select a district above first</span>
               )}
+              {isStaff && (
+                <span className="text-ink-text-faint text-[11px]">PSI, ASI, CHC, CPC… — the list is kept in Masters → Staff Designations.</span>
+              )}
             </div>
+            {/* Staff have no Working / Vacant status: their vacancies come from the sanctioned strength */}
+            {!isStaff && (
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-[12.5px] font-bold text-ink-text">
@@ -475,6 +531,7 @@ function OfficerFormInner({
                 </span>
               )}
             </div>
+            )}
             <div className="flex flex-col gap-1.5">
               <label className="text-[12.5px] font-bold text-ink-text">Govt (CUG) Mobile Number</label>
               <input type="text" className={`app-input font-mono font-bold ${errors.mobile ? 'input-error' : ''}`} placeholder="10-digit CUG number" maxLength={10} {...register('mobile')} />
@@ -728,12 +785,12 @@ function OfficerFormInner({
         </div>
 
         <div className="sticky bottom-0 z-30 flex items-center justify-between p-4 bg-[#FFFDF7]/95 backdrop-blur-md border border-rule rounded-m shadow-soft">
-          <button type="button" className="btn btn-secondary px-5" onClick={() => navigate('/officers')} disabled={isSubmitting}>
+          <button type="button" className="btn btn-secondary px-5" onClick={goBack} disabled={isSubmitting}>
             Cancel
           </button>
           <button type="button" className="btn btn-primary px-6 shadow-sm" onClick={handleSubmit(onSubmit)} disabled={isSubmitting}>
             <Save className="w-4 h-4" />
-            {isSubmitting ? 'Saving...' : isEdit ? 'Update Officer' : 'Save Officer'}
+            {isSubmitting ? 'Saving...' : isEdit ? `Update ${noun}` : `Save ${noun}`}
           </button>
         </div>
       </form>

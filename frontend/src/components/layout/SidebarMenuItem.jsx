@@ -15,7 +15,8 @@ export default function SidebarMenuItem({ icon: Icon, label, path, end, matchPre
   );
 
   if (path) {
-    const isCustomActive = matchPrefix ? location.pathname.startsWith(matchPrefix) : undefined;
+    // `active` (when given) decides the highlight, e.g. for a link that also covers its detail pages
+    const isCustomActive = active !== undefined ? active : (matchPrefix ? location.pathname.startsWith(matchPrefix) : undefined);
     return (
       <NavLink
         to={path}

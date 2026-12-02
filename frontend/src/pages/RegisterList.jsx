@@ -1,5 +1,5 @@
 import { apiFetch } from '../lib/api';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Search, Plus, ArchiveX, Eye, Pencil, Trash2, X, Download, FileText, Calendar, Users,
@@ -115,6 +115,37 @@ export default function RegisterList() {
       window.removeEventListener('resize', runUpdate);
     };
   }, [entries, loading, updateScrollWidth]);
+
+  /* A respondent's name and designation can wrap onto several lines, which makes that row
+   * taller than the badge rows beside it. Give each Proposal / Permission row the height of
+   * its respondent row so every badge stays on its respondent's line. */
+  const syncRespondentRows = useCallback(() => {
+    const root = tableContainerRef.current;
+    if (!root) return;
+    const sources = root.querySelectorAll('[data-resp-row]');
+    const targets = root.querySelectorAll('[data-align-row]');
+    sources.forEach(el => { el.style.minHeight = ''; });
+    targets.forEach(el => { el.style.minHeight = ''; });
+    // Each line takes the tallest of its three cells (a badge can be taller than a one-line
+    // respondent), in whole pixels so fractions cannot add up down a long list
+    const heights = new Map();
+    const note = (key, el) => heights.set(key, Math.max(heights.get(key) || 0, Math.ceil(el.getBoundingClientRect().height)));
+    sources.forEach(el => note(el.dataset.respRow, el));
+    targets.forEach(el => note(el.dataset.alignRow, el));
+    sources.forEach(el => { el.style.minHeight = `${heights.get(el.dataset.respRow)}px`; });
+    targets.forEach(el => { el.style.minHeight = `${heights.get(el.dataset.alignRow)}px`; });
+  }, []);
+
+  useLayoutEffect(() => { syncRespondentRows(); }, [entries, expandedCases, tableDensity, loading, syncRespondentRows]);
+
+  // Wrapping changes when the window is resized or the web fonts finish loading
+  useEffect(() => {
+    let frame = 0;
+    const onResize = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(syncRespondentRows); };
+    window.addEventListener('resize', onResize);
+    document.fonts?.ready.then(syncRespondentRows).catch(() => {});
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', onResize); };
+  }, [syncRespondentRows]);
 
   const handleTopScroll = () => {
     if (!tableContainerRef.current || !topScrollRef.current) return;
@@ -1389,6 +1420,7 @@ export default function RegisterList() {
                               visibleRespondents.map((r, i) => (
                                 <div
                                   key={r.id || i}
+                                  data-resp-row={`${entry.id}:${i}`}
                                   className={`${
                                     tableDensity === 'compact'
                                       ? 'min-h-[30px] px-2.5 py-1 text-[11.5px]'
@@ -1462,6 +1494,7 @@ export default function RegisterList() {
                               visibleRespondents.map((r, i) => (
                                 <div
                                   key={r.id || i}
+                                  data-align-row={`${entry.id}:${i}`}
                                   className={`${
                                     tableDensity === 'compact' ? 'min-h-[30px] px-2 py-1' : 'min-h-[34px] px-2.5 py-1.5'
                                   } flex items-center justify-center`}
@@ -1495,6 +1528,7 @@ export default function RegisterList() {
                               visibleRespondents.map((r, i) => (
                                 <div
                                   key={r.id || i}
+                                  data-align-row={`${entry.id}:${i}`}
                                   className={`${
                                     tableDensity === 'compact' ? 'min-h-[30px] px-2 py-1' : 'min-h-[34px] px-2.5 py-1.5'
                                   } flex items-center justify-center`}

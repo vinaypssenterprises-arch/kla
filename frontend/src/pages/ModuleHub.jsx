@@ -312,10 +312,10 @@ export default function ModuleHub({ onLogout }) {
     : !c.total
       ? { icon: Sparkles, tone: 'info', text: 'No court cases registered yet' }
       : c.sppNotInformed > 0
-        ? { icon: Send, tone: 'warning', text: `${c.sppNotInformed.toLocaleString('en-IN')} stay${c.sppNotInformed === 1 ? '' : 's'} in force — SPP not informed` }
+        ? { icon: Send, tone: 'warning', text: `${c.sppNotInformed.toLocaleString('en-IN')} stay${c.sppNotInformed === 1 ? '' : 's'} — SPP not informed` }
         : c.longPending > 0
-          ? { icon: Hourglass, tone: 'danger', text: `${c.longPending.toLocaleString('en-IN')} stay${c.longPending === 1 ? '' : 's'} in force for over 1 year` }
-          : { icon: Sparkles, tone: 'good', text: 'SPP informed for every stay in force' };
+          ? { icon: Hourglass, tone: 'danger', text: `${c.longPending.toLocaleString('en-IN')} stay${c.longPending === 1 ? '' : 's'} for over 1 year` }
+          : { icon: Sparkles, tone: 'good', text: 'SPP informed for every stay' };
 
   const tileConfig = {
     petitions: {
@@ -345,8 +345,8 @@ export default function ModuleHub({ onLogout }) {
       ],
       insight: officerInsight,
       links: [
+        { label: 'All Officers', icon: UserCog, to: '/officers' },
         { label: 'Dashboard', icon: LayoutDashboard, to: '/officers/dashboard' },
-        { label: 'Roster', icon: UserCog, to: '/officers' },
         { label: 'Reports', icon: BarChart3, to: '/officers/reports' }
       ]
     },
@@ -356,7 +356,7 @@ export default function ModuleHub({ onLogout }) {
       loading: loadingCourt,
       stats: [
         { label: 'Cases', value: courtData ? c.total : null },
-        { label: 'Stay in Force', value: courtData ? c.pending : null },
+        { label: 'Stay', value: courtData ? c.pending : null },
         { label: 'Vacated', value: courtData ? c.vacated : null }
       ],
       insight: courtInsight,

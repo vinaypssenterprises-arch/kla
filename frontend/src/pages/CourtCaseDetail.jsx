@@ -320,7 +320,7 @@ export default function CourtCaseDetail() {
                           {p.hcCourtOrders ? (
                             <span className={`stamp ${STATUS_META[pStatus].stamp}`}>{p.hcCourtOrders}</span>
                           ) : (
-                            <span className="text-ink-text-soft">Pending / In Force</span>
+                            <span className="text-ink-text-soft">Pending (Stay)</span>
                           )}
                         </Item>
                         <Item label="Name of the Counsel">{p.hcCounselName}</Item>
@@ -342,7 +342,7 @@ export default function CourtCaseDetail() {
 
                       {stayDays !== null && (
                         <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[12px] font-semibold text-amber-900 inline-flex items-center gap-2">
-                          Stay in force for {formatDuration(stayDays)} (since {formatCaseDate(p.hcStayDate)}).
+                          Stay for {formatDuration(stayDays)} (since {formatCaseDate(p.hcStayDate)}).
                         </div>
                       )}
 
