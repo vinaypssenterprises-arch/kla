@@ -241,7 +241,10 @@ export default function OfficersList() {
       .finally(() => setLoading(false));
   }, [districtView, page, search, districtId, designation, rank, postStatus]);
 
+  // Show Loading as soon as a filter changes, so rows of the previous district or page are
+  // never shown under the new heading while the debounced request is on its way
   useEffect(() => {
+    setLoading(true);
     const timer = setTimeout(fetchOfficers, 250);
     return () => clearTimeout(timer);
   }, [fetchOfficers]);
