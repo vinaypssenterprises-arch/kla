@@ -12,6 +12,7 @@ import Modal from '../components/ui/Modal';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
+import { isSingleDistrictUser, canUseDistrictName, visibleDistricts } from '../lib/userDistricts';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 
@@ -48,8 +49,8 @@ export default function RegisterList() {
   const [districtFilter, setDistrictFilter] = useState(() => {
     const p = new URLSearchParams(window.location.search);
     const d = p.get('district');
-    if (d) return d;
-    return localStorage.getItem('role') !== 'admin' && localStorage.getItem('isHeadOffice') !== '1' ? (localStorage.getItem('districtName') || '') : '';
+    if (isSingleDistrictUser()) return localStorage.getItem('districtName') || '';
+    return d && canUseDistrictName(d) ? d : '';
   });
   const [statusFilter, setStatusFilter] = useState('');
   const [proposalFilter, setProposalFilter] = useState('');
@@ -174,7 +175,7 @@ export default function RegisterList() {
       setDebouncedSearch(q);
       setPage(1);
     }
-    if (d !== null && d !== districtFilter) {
+    if (d !== null && d !== districtFilter && canUseDistrictName(d) && !isSingleDistrictUser()) {
       setDistrictFilter(d);
       setPage(1);
     }
@@ -461,7 +462,7 @@ export default function RegisterList() {
     return <span className="stamp stamp-info">{status.toUpperCase()}</span>;
   };
 
-  const activeDistricts = allDistricts.map(d => d.name).sort();
+  const activeDistricts = visibleDistricts(allDistricts).map(d => d.name).sort();
 
   // Skeleton rows for loading state
   const SkeletonRows = () => (
@@ -614,7 +615,7 @@ export default function RegisterList() {
           )}
         </div>
 
-        {!isGlobalUser && userDistrictName ? (
+        {isSingleDistrictUser() && userDistrictName ? (
           <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-3 py-2 rounded-lg shadow-2xs inline-flex items-center gap-1.5 flex-shrink-0">
             <MapPin className="w-3.5 h-3.5 text-brass" />
             {userDistrictName}
@@ -624,7 +625,7 @@ export default function RegisterList() {
             className="w-auto min-w-[170px]"
             value={districtFilter}
             onChange={v => setDistrictFilter(v)}
-            options={[{ value: '', label: 'All Districts' }, ...activeDistricts.map(d => ({ value: d, label: d }))]}
+            options={[{ value: '', label: isGlobalUser ? 'All Districts' : 'All My Districts' }, ...activeDistricts.map(d => ({ value: d, label: d }))]}
             label="Filter by District"
           />
         )}

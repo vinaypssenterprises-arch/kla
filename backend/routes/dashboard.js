@@ -4,6 +4,9 @@ const prisma = require('../prismaClient');
 const redisClient = require('../redisClient');
 const { authMiddleware } = require('./auth');
 const { requireModule } = require('../modulePermissions');
+const {
+  isGlobalUser: isGlobal, userDistrictIds, userDistrictNames, resolveDistrictNames, districtNameWhere, districtIdWhere
+} = require('../districtScope');
 
 router.use(authMiddleware);
 // Every dashboard endpoint here serves the Petitions module
@@ -11,16 +14,10 @@ router.use(requireModule('petitions'));
 
 router.get('/stats', async (req, res) => {
   try {
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    const userDistrictName = req.user.districtName;
-    const userDistrictId = req.user.districtId;
-
-    const petitionFilter = !isGlobalUser && userDistrictName
-      ? { district: { equals: userDistrictName, mode: 'insensitive' } }
-      : {};
-    const officerFilter = !isGlobalUser && userDistrictId
-      ? { districtId: userDistrictId, isActive: true, isStaff: false }
-      : { isActive: true, isStaff: false };
+    const isGlobalUser = isGlobal(req.user);
+    // A district user counts across all of their districts
+    const petitionFilter = isGlobalUser ? {} : districtNameWhere(userDistrictNames(req.user));
+    const officerFilter = { isActive: true, isStaff: false, ...(isGlobalUser ? {} : districtIdWhere(userDistrictIds(req.user))) };
 
     const [
       totalPetitions,
@@ -147,15 +144,19 @@ function normalizePeStatus(raw) {
 // District-wise and PE-status-wise breakdowns for the Reports page
 router.get('/reports', async (req, res) => {
   try {
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    const userDistrictName = req.user.districtName;
-    const userDistrictId = req.user.districtId;
+    const isGlobalUser = isGlobal(req.user);
+    // A district user sees their own district(s); ?district= narrows to one of them
+    const scope = resolveDistrictNames(req.user, req.query.district && req.query.district !== 'ALL' ? req.query.district.trim() : '');
+    if (scope.error) return res.status(scope.status).json({ error: scope.error });
+    const myNames = isGlobalUser ? null : userDistrictNames(req.user);
+    const myIds = isGlobalUser ? null : userDistrictIds(req.user);
 
     const fromDateStr = req.query.fromDate ? req.query.fromDate.trim() : null;
     const toDateStr = req.query.toDate ? req.query.toDate.trim() : null;
     let filterDistrict = req.query.district ? req.query.district.trim() : null;
-    if (!isGlobalUser && userDistrictName) {
-      filterDistrict = userDistrictName;
+    if (!isGlobalUser) {
+      // One district → filter to it; several and none chosen → all of theirs (rows are already limited)
+      filterDistrict = scope.names.length === 1 ? scope.names[0] : null;
     }
 
     let fromDate = fromDateStr ? new Date(`${fromDateStr}T00:00:00.000Z`) : null;
@@ -168,12 +169,12 @@ router.get('/reports', async (req, res) => {
       prisma.district.findMany({
         where: {
           isActive: true,
-          ...((!isGlobalUser && userDistrictId) ? { id: userDistrictId } : {})
+          ...districtIdWhere(myIds, 'id')
         },
         select: { id: true, name: true }
       }),
       prisma.petition.findMany({
-        where: (!isGlobalUser && userDistrictName) ? { district: { equals: userDistrictName, mode: 'insensitive' } } : {},
+        where: districtNameWhere(myNames),
         select: {
           id: true,
           district: true,
@@ -194,7 +195,7 @@ router.get('/reports', async (req, res) => {
       }),
       prisma.petition.groupBy({
         by: ['peStatus'],
-        where: (!isGlobalUser && userDistrictName) ? { district: { equals: userDistrictName, mode: 'insensitive' } } : {},
+        where: districtNameWhere(myNames),
         _count: { _all: true }
       }),
       prisma.officer.groupBy({
@@ -226,8 +227,8 @@ router.get('/reports', async (req, res) => {
     const districtNameById = Object.fromEntries(allDbDistricts.map(d => [d.id, d.name]));
 
     const activeDbList = allDbDistricts.map(d => normalizeDistrictName(d.name));
-    const orderedDistricts = (!isGlobalUser && userDistrictName)
-      ? [normalizeDistrictName(userDistrictName)]
+    const orderedDistricts = !isGlobalUser
+      ? myNames.map(normalizeDistrictName)
       : [...activeDbList].sort((a, b) => {
           const idxA = PREFERRED_DISTRICT_ORDER.indexOf(a);
           const idxB = PREFERRED_DISTRICT_ORDER.indexOf(b);
@@ -461,28 +462,28 @@ router.get('/reports', async (req, res) => {
 // Comprehensive analytics endpoint for Executive Visualization Dashboard
 router.get('/analytics', async (req, res) => {
   try {
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    const userDistrictName = req.user.districtName;
-    const userDistrictId = req.user.districtId;
-
-    let targetDistrict = req.query.district;
-    if (!isGlobalUser && userDistrictName) {
-      targetDistrict = userDistrictName;
-    }
+    const isGlobalUser = isGlobal(req.user);
+    const requested = req.query.district && req.query.district !== 'ALL' ? req.query.district : '';
+    // A district user sees their own district(s); ?district= narrows to one of them
+    const scope = resolveDistrictNames(req.user, requested);
+    if (scope.error) return res.status(scope.status).json({ error: scope.error });
+    const scopeNames = scope.names; // null = every district
+    const targetDistrict = scopeNames && scopeNames.length === 1 ? scopeNames[0] : (isGlobalUser ? requested : '');
+    const myIds = isGlobalUser ? null : userDistrictIds(req.user);
 
     const { timeframe } = req.query;
 
     // Cache analytics results — expensive query, 60s TTL per filter combo
-    const cacheKey = `analytics:${targetDistrict || 'ALL'}:${timeframe || 'all'}`;
+    const cacheKey = `analytics:${scopeNames ? [...scopeNames].map(n => n.toLowerCase()).sort().join(',') : 'ALL'}:${timeframe || 'all'}`;
     const cached = await redisClient.get(cacheKey);
     if (cached) return res.json(JSON.parse(cached));
 
     const petitionWhere = {};
     const officerWhere = { isActive: true, isStaff: false };
 
-    if (targetDistrict && targetDistrict !== 'ALL') {
-      petitionWhere.district = { equals: targetDistrict, mode: 'insensitive' };
-      officerWhere.district = { name: { equals: targetDistrict, mode: 'insensitive' } };
+    if (scopeNames) {
+      Object.assign(petitionWhere, districtNameWhere(scopeNames));
+      officerWhere.district = districtNameWhere(scopeNames, 'name');
     }
 
     if (timeframe && timeframe !== 'all') {
@@ -507,7 +508,7 @@ router.get('/analytics', async (req, res) => {
       prisma.district.findMany({
         where: {
           isActive: true,
-          ...((!isGlobalUser && userDistrictId) ? { id: userDistrictId } : {})
+          ...districtIdWhere(myIds, 'id')
         },
         select: { id: true, name: true },
         orderBy: { name: 'asc' }

@@ -9,26 +9,44 @@ const MODULE_LABELS = { petitions: 'Petitions', officers: 'Officers', courtCases
 const DEFAULT_USER_MODULES = ['petitions', 'officers'];
 
 const ACCESS_CACHE_TTL_SECONDS = 60;
-const accessCacheKey = (userId) => `user-access:${userId}`;
+// v2: the cached value also carries the user's districts
+const accessCacheKey = (userId) => `user-access:v2:${userId}`;
 
 const sanitizeModules = (modules) =>
   MODULE_KEYS.filter(key => Array.isArray(modules) && modules.includes(key));
 
 const modulesForRole = (role, modules) => (role === 'admin' ? [...MODULE_KEYS] : sanitizeModules(modules));
 
-// Current role / active flag / modules straight from the database (briefly cached), so an admin's
-// change applies within a minute instead of waiting for the user's 12h token to expire.
+// Current role / active flag / modules / districts straight from the database (briefly cached),
+// so an admin's change applies within a minute instead of waiting for the user's 12h token to expire.
+// districtIds / districtNames: the main district first, then the additional ones (see districtScope.js).
 async function getUserAccess(userId) {
   const cached = await redisClient.get(accessCacheKey(userId));
   if (cached) return JSON.parse(cached);
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { role: true, isActive: true, modules: true }
+    select: {
+      role: true, isActive: true, modules: true, isHeadOffice: true,
+      district: { select: { id: true, name: true } },
+      designation: { select: { district: { select: { id: true, name: true } } } },
+      extraDistricts: { select: { district: { select: { id: true, name: true } } }, orderBy: { createdAt: 'asc' } }
+    }
   });
-  const access = user
-    ? { role: user.role, isActive: user.isActive, modules: modulesForRole(user.role, user.modules) }
-    : null;
+  let access = null;
+  if (user) {
+    const main = user.district || user.designation?.district || null;
+    const districts = [main, ...user.extraDistricts.map(x => x.district)]
+      .filter((d, i, all) => d && all.findIndex(o => o?.id === d.id) === i);
+    access = {
+      role: user.role,
+      isActive: user.isActive,
+      modules: modulesForRole(user.role, user.modules),
+      isHeadOffice: user.isHeadOffice === true,
+      districtIds: districts.map(d => d.id),
+      districtNames: districts.map(d => d.name)
+    };
+  }
 
   await redisClient.setEx(accessCacheKey(userId), ACCESS_CACHE_TTL_SECONDS, JSON.stringify(access));
   return access;
@@ -52,6 +70,12 @@ const requireModule = (...keys) => async (req, res, next) => {
     }
     if (access.role === 'admin' || keys.some(k => access.modules.includes(k))) {
       req.userModules = access.modules;
+      // District scope as it is now, not as it was when the token was issued
+      req.user.isHeadOffice = access.isHeadOffice;
+      req.user.districtIds = access.districtIds;
+      req.user.districtNames = access.districtNames;
+      req.user.districtId = access.districtIds[0] || null;
+      req.user.districtName = access.districtNames[0] || null;
       return next();
     }
     return res.status(403).json({

@@ -1,4 +1,5 @@
 import { apiFetch } from '../lib/api';
+import { isSingleDistrictUser, visibleDistricts } from '../lib/userDistricts';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
@@ -409,7 +410,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
   const departmentOptions = departments.map(d => ({ value: d.name, label: d.name }));
   const getSubDeptOptions = (deptName) => getFilteredSubDepts(deptName).map(d => ({ value: d.name, label: d.name }));
   const districtOptions = withLegacyOption(
-    districts.map(d => ({
+    visibleDistricts(districts).map(d => ({
       value: d.name,
       label: d.shortName ? `${d.name} (${d.shortName})` : d.name
     })),
@@ -633,7 +634,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
                     options={districtOptions}
                     label="Select District"
                     placeholder="Select district"
-                    disabled={!canEditIandII || (!isAdmin && localStorage.getItem('isHeadOffice') !== '1')}
+                    disabled={!canEditIandII || isSingleDistrictUser()}
                   />
                 )}
               />

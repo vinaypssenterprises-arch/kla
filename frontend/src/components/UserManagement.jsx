@@ -10,6 +10,10 @@ import SearchableSelect from './ui/SearchableSelect';
 import { useToast } from './ui/ToastProvider';
 import { MODULES, MODULE_ORDER } from '../lib/modules';
 
+// Additional districts a district user handles besides the main one (e.g. an SP covering a
+// neighbouring district that has no SP of its own)
+const extraDistrictsOf = (user) => (user.extraDistricts || []).map(x => x.district).filter(Boolean);
+
 // Matches DEFAULT_USER_MODULES on the server
 const DEFAULT_MODULES = ['petitions', 'officers'];
 
@@ -65,6 +69,7 @@ const emptyForm = {
   supervisorDesignationId: '',
   supervisorUserId: '',
   districtId: '',
+  extraDistrictIds: [],
   isHeadOffice: false,
   role: 'user',
   isActive: true,
@@ -168,6 +173,7 @@ export default function UserManagement() {
       supervisorDesignationId: user.supervisorDesignationId || '',
       supervisorUserId: user.supervisorUserId || '',
       districtId: user.districtId || '',
+      extraDistrictIds: extraDistrictsOf(user).map(d => d.id),
       isHeadOffice: user.isHeadOffice || false,
       role: user.role,
       isActive: user.isActive !== false,
@@ -225,7 +231,9 @@ export default function UserManagement() {
         ...form,
         email: form.email.trim().toLowerCase(),
         fullName: form.fullName.trim(),
-        kgidNumber: form.kgidNumber.trim()
+        kgidNumber: form.kgidNumber.trim(),
+        // Head Office covers every district; the main district is never repeated as an extra one
+        extraDistrictIds: form.isHeadOffice ? [] : form.extraDistrictIds.filter(id => id && id !== form.districtId)
       };
       delete payload.confirmPassword;
       if (editingUser && !payload.password) delete payload.password;
@@ -341,7 +349,8 @@ export default function UserManagement() {
       const emailMatch = user.email?.toLowerCase().includes(q);
       const kgidMatch = user.kgidNumber?.toLowerCase().includes(q);
       const desigMatch = user.designation?.name?.toLowerCase().includes(q);
-      const distMatch = user.district?.name?.toLowerCase().includes(q);
+      const distMatch = user.district?.name?.toLowerCase().includes(q) ||
+        extraDistrictsOf(user).some(d => d.name.toLowerCase().includes(q));
       const roleMatch = user.role?.toLowerCase().includes(q);
 
       return nameMatch || emailMatch || kgidMatch || desigMatch || distMatch || roleMatch;
@@ -916,9 +925,16 @@ export default function UserManagement() {
                             Head Office (All Districts)
                           </span>
                         ) : (
-                          <div className="flex items-center gap-1 text-[13px] text-ink-text font-medium">
-                            <MapPin className="w-3.5 h-3.5 text-maroon flex-shrink-0" />
-                            <span>{user.district?.name || '—'}</span>
+                          <div>
+                            <div className="flex items-center gap-1 text-[13px] text-ink-text font-medium">
+                              <MapPin className="w-3.5 h-3.5 text-maroon flex-shrink-0" />
+                              <span>{user.district?.name || '—'}</span>
+                            </div>
+                            {extraDistrictsOf(user).length > 0 && (
+                              <div className="text-[11.5px] text-ink-text-soft mt-0.5 pl-[18px]" title="Additional districts">
+                                + {extraDistrictsOf(user).map(d => d.name).join(', ')}
+                              </div>
+                            )}
                           </div>
                         )}
                       </td>
@@ -1112,7 +1128,8 @@ export default function UserManagement() {
                       setForm({
                         ...form,
                         isHeadOffice: e.target.checked,
-                        districtId: e.target.checked ? '' : form.districtId
+                        districtId: e.target.checked ? '' : form.districtId,
+                        extraDistrictIds: e.target.checked ? [] : form.extraDistrictIds
                       })
                     }
                   />
@@ -1151,6 +1168,49 @@ export default function UserManagement() {
                     />
                   </div>
                 )}
+
+                {!form.isHeadOffice && (
+                  <div className="flex flex-col gap-1.5 mt-1" data-testid="extra-districts">
+                    <label className="text-[12px] font-semibold text-ink-text">
+                      Additional Districts <span className="font-normal text-ink-text-faint">(optional)</span>
+                    </label>
+                    <span className="text-[11.5px] text-ink-text-faint -mt-0.5">
+                      For an officer who also looks after other districts — e.g. the Mysuru SP handling Chamarajanagar and Kodagu.
+                      The user sees and works on records of every district listed here, in all modules.
+                    </span>
+                    {form.extraDistrictIds.filter(id => id !== form.districtId).length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {form.extraDistrictIds.filter(id => id !== form.districtId).map(id => (
+                          <span key={id} className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full text-[12px] font-semibold bg-white text-ink-text border border-rule shadow-2xs">
+                            <MapPin className="w-3 h-3 text-maroon" />
+                            {districts.find(d => d.id === id)?.name || extraDistrictsOf(editingUser || {}).find(d => d.id === id)?.name || 'District'}
+                            <button
+                              type="button"
+                              className="ml-0.5 p-0.5 rounded-full hover:bg-rose-50 text-ink-text-faint hover:text-brick"
+                              title="Remove this district"
+                              aria-label={`Remove ${districts.find(d => d.id === id)?.name || 'district'}`}
+                              onClick={() => setForm(prev => ({ ...prev, extraDistrictIds: prev.extraDistrictIds.filter(x => x !== id) }))}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <SearchableSelect
+                      value=""
+                      onChange={v => {
+                        if (!v) return;
+                        setForm(prev => (prev.extraDistrictIds.includes(v) ? prev : { ...prev, extraDistrictIds: [...prev.extraDistrictIds, v] }));
+                      }}
+                      options={districts
+                        .filter(d => d.id !== form.districtId && !form.extraDistrictIds.includes(d.id))
+                        .map(d => ({ value: d.id, label: d.name }))}
+                      label="Add District"
+                      placeholder="+ Add another district..."
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1182,6 +1242,7 @@ export default function UserManagement() {
                             ...prev,
                             designationId: v,
                             districtId: '',
+                            extraDistrictIds: [],
                             isHeadOffice: true
                           }));
                         }

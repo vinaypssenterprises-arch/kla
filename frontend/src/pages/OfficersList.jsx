@@ -9,6 +9,7 @@ import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
 import { OFFICER_RANK_OPTIONS, getOfficerRank } from '../lib/officerAnalytics';
 import { canWriteStaff, fetchStaffStrength } from '../lib/staff';
+import { isSingleDistrictUser, canUseDistrictId, visibleDistricts } from '../lib/userDistricts';
 import OfficerLifecycleModal from '../components/officers/OfficerLifecycleModal';
 import OfficerLifecycleRequestsModal from '../components/officers/OfficerLifecycleRequestsModal';
 
@@ -67,11 +68,17 @@ export default function OfficersList() {
   const userDistrictId = localStorage.getItem('districtId') || '';
   const userDistrictName = localStorage.getItem('districtName') || '';
   const isGlobalUser = role === 'admin' || isHeadOffice;
+  // One district → fixed to it; several (e.g. an SP covering a neighbouring district) → pick among them
+  const pinned = isSingleDistrictUser();
   const canAddStaff = canWriteStaff();
 
   const [search, setSearch] = useState(searchParams.get('search') || '');
   // Dashboard / report drilldowns land here with ?districtId=, ?designation= and ?rank= pre-applied
-  const [districtId, setDistrictId] = useState(!isGlobalUser && userDistrictId ? userDistrictId : (searchParams.get('districtId') || ''));
+  const [districtId, setDistrictId] = useState(() => {
+    if (pinned) return userDistrictId;
+    const asked = searchParams.get('districtId') || '';
+    return asked && canUseDistrictId(asked) ? asked : '';
+  });
   const [designation, setDesignation] = useState(searchParams.get('designation') || '');
   const [rank, setRank] = useState(searchParams.get('rank') || '');
   const [postStatus, setPostStatus] = useState(searchParams.get('postStatus') || '');
@@ -205,14 +212,14 @@ export default function OfficersList() {
   useEffect(() => {
     const next = new URLSearchParams();
     if (search) next.set('search', search);
-    if (isGlobalUser && districtId) next.set('districtId', districtId);
+    if (!pinned && districtId) next.set('districtId', districtId);
     if (designation) next.set('designation', designation);
     if (rank) next.set('rank', rank);
     if (postStatus) next.set('postStatus', postStatus);
     if (next.toString() !== new URLSearchParams(window.location.search).toString()) {
       setSearchParams(next, { replace: true });
     }
-  }, [search, districtId, designation, rank, postStatus, isGlobalUser, setSearchParams]);
+  }, [search, districtId, designation, rank, postStatus, pinned, setSearchParams]);
 
   const fetchOfficers = useCallback(() => {
     setLoading(true);
@@ -310,7 +317,7 @@ export default function OfficersList() {
 
   const resetFilters = () => {
     setSearch('');
-    setDistrictId(!isGlobalUser && userDistrictId ? userDistrictId : '');
+    setDistrictId(pinned ? userDistrictId : '');
     setDesignation('');
     setRank('');
     setPostStatus('');
@@ -348,20 +355,21 @@ export default function OfficersList() {
   // Officers are added by the administrator; staff by anyone who may edit records
   const addStaffPath = (forDesignation = '') => {
     const qs = new URLSearchParams();
-    if (isGlobalUser && districtId) qs.set('districtId', districtId);
+    if (!pinned && districtId) qs.set('districtId', districtId);
     if (forDesignation) qs.set('designation', forDesignation);
     return `/officers/new-staff${qs.toString() ? `?${qs}` : ''}`;
   };
   const canTouch = (o) =>
     (!o.isStaff || canAddStaff) &&
-    (role === 'admin' || isHeadOffice || (userDistrictId && o.districtId === userDistrictId) || o.createdById === currentUserId);
+    (role === 'admin' || isHeadOffice || canUseDistrictId(o.districtId) || o.createdById === currentUserId);
   const canDelete = (o) => (o.isStaff
-    ? role === 'admin' || isHeadOffice || (canAddStaff && userDistrictId && o.districtId === userDistrictId)
+    ? role === 'admin' || isHeadOffice || (canAddStaff && canUseDistrictId(o.districtId))
     : role === 'admin');
 
-  const districtName = !isGlobalUser
+  const districtOptions = visibleDistricts(districts);
+  const districtName = pinned
     ? userDistrictName
-    : (districts.find(d => d.id === districtId)?.name || '');
+    : (districtOptions.find(d => d.id === districtId)?.name || '');
   const staffCount = officers.filter(o => o.isStaff).length;
   const officerCount = officers.length - staffCount;
   const colCount = districtView ? 9 : 10;
@@ -531,7 +539,7 @@ export default function OfficersList() {
     <div>
       <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
         <div>
-          {districtView && isGlobalUser && (
+          {districtView && !pinned && (
             <button
               type="button"
               onClick={() => setDistrictId('')}
@@ -581,7 +589,7 @@ export default function OfficersList() {
             onChange={e => setSearch(e.target.value)}
           />
         </div>
-        {!isGlobalUser && userDistrictName ? (
+        {pinned && userDistrictName ? (
           <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-3 py-2 rounded-lg shadow-2xs inline-flex items-center gap-1.5 flex-shrink-0">
             <MapPin className="w-3.5 h-3.5 text-brass" />
             {userDistrictName}
@@ -591,7 +599,7 @@ export default function OfficersList() {
             className="w-auto min-w-[170px]"
             value={districtId}
             onChange={setDistrictId}
-            options={[{ value: '', label: 'All Districts' }, ...districts.map(d => ({ value: d.id, label: d.name }))]}
+            options={[{ value: '', label: isGlobalUser ? 'All Districts' : 'All My Districts' }, ...districtOptions.map(d => ({ value: d.id, label: d.name }))]}
             label="Filter by District"
           />
         )}

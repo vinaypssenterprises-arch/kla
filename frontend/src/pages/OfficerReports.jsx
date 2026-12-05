@@ -7,6 +7,7 @@ import {
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
+import { isSingleDistrictUser, visibleDistricts, myDistrictNames } from '../lib/userDistricts';
 import { exportTabularReportExcel } from '../lib/exports';
 import {
   fetchOfficerAnalytics, COMPLETENESS_LABELS, TENURE_COLORS, formatOfficerDate, pct
@@ -55,6 +56,8 @@ export default function OfficerReports() {
   const role = localStorage.getItem('role');
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
   const isGlobalUser = role === 'admin' || isHeadOffice;
+  // Admin / Head Office, or a district user with several districts, choose a district
+  const canPick = !isSingleDistrictUser();
   const userDistrictName = localStorage.getItem('districtName') || '';
   const currentUserId = localStorage.getItem('userId');
 
@@ -69,12 +72,12 @@ export default function OfficerReports() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (!isGlobalUser) return;
+    if (!canPick) return;
     apiFetch('/districts')
       .then(res => (res.ok ? res.json() : []))
-      .then(list => setDistricts(list.filter(d => d.isActive)))
+      .then(list => setDistricts(visibleDistricts(list.filter(d => d.isActive))))
       .catch(err => console.error('Failed to load districts', err));
-  }, [isGlobalUser]);
+  }, [canPick]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -98,9 +101,9 @@ export default function OfficerReports() {
   };
 
   const totals = data?.totals || {};
-  const scopeLabel = !isGlobalUser
+  const scopeLabel = !canPick
     ? `${userDistrictName} District`
-    : districtId ? (districts.find(d => d.id === districtId)?.name || 'Selected District') : 'State-wide (All Districts)';
+    : districtId ? (districts.find(d => d.id === districtId)?.name || 'Selected District') : (isGlobalUser ? 'State-wide (All Districts)' : myDistrictNames().join(', '));
 
   const rows = useMemo(
     () => (data?.byDistrict || []).filter(d => !hideEmpty || d.count > 0),
@@ -124,7 +127,7 @@ export default function OfficerReports() {
 
   const rosterLink = (dId, rank) => {
     const qs = new URLSearchParams();
-    if (isGlobalUser && dId) qs.set('districtId', dId);
+    if (canPick && dId) qs.set('districtId', dId);
     if (rank) qs.set('rank', rank);
     return `/officers${qs.toString() ? `?${qs}` : ''}`;
   };
@@ -316,7 +319,7 @@ export default function OfficerReports() {
             <Filter className="w-3.5 h-3.5 text-brass" />
             <span>Jurisdiction:</span>
           </div>
-          {!isGlobalUser ? (
+          {!canPick ? (
             <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-brass" />
               {userDistrictName}
@@ -326,12 +329,12 @@ export default function OfficerReports() {
               className="w-auto min-w-[220px]"
               value={districtId}
               onChange={setDistrictId}
-              options={[{ value: '', label: 'All Districts (State-wide)' }, ...districts.map(d => ({ value: d.id, label: d.name }))]}
+              options={[{ value: '', label: isGlobalUser ? 'All Districts (State-wide)' : 'All My Districts' }, ...districts.map(d => ({ value: d.id, label: d.name }))]}
               label="Filter by District"
             />
           )}
         </div>
-        {isGlobalUser && !districtId && (
+        {canPick && !districtId && (
           <button
             type="button"
             onClick={() => setHideEmpty(v => !v)}

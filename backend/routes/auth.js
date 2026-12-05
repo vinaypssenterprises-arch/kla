@@ -3,7 +3,7 @@ const router = express.Router();
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const prisma = require('../prismaClient');
-const { modulesForRole } = require('../modulePermissions');
+const { modulesForRole, getUserAccess } = require('../modulePermissions');
 
 // Login endpoint
 router.post('/login', async (req, res) => {
@@ -18,7 +18,8 @@ router.post('/login', async (req, res) => {
       where: { email },
       include: {
         district: true,
-        designation: { include: { district: true } }
+        designation: { include: { district: true } },
+        extraDistricts: { include: { district: true }, orderBy: { createdAt: 'asc' } }
       }
     });
 
@@ -29,6 +30,11 @@ router.post('/login', async (req, res) => {
     const effectiveDistrictId = user.districtId || user.designation?.districtId || null;
     const effectiveDistrictName = user.district?.name || user.designation?.district?.name || null;
     const isHeadOffice = user.isHeadOffice === true;
+    // Main district first, then any additional districts this user handles
+    const districtIds = [effectiveDistrictId, ...user.extraDistricts.map(x => x.districtId)]
+      .filter((id, i, all) => id && all.indexOf(id) === i);
+    const districtNames = [effectiveDistrictName, ...user.extraDistricts.map(x => x.district?.name)]
+      .filter((n, i, all) => n && all.indexOf(n) === i);
 
     const token = jwt.sign(
       { 
@@ -37,7 +43,9 @@ router.post('/login', async (req, res) => {
         role: user.role,
         districtId: effectiveDistrictId,
         isHeadOffice,
-        districtName: effectiveDistrictName
+        districtName: effectiveDistrictName,
+        districtIds,
+        districtNames
       },
       process.env.JWT_SECRET || 'supersecret17a',
       { expiresIn: '12h' }
@@ -52,6 +60,8 @@ router.post('/login', async (req, res) => {
       districtId: effectiveDistrictId,
       isHeadOffice,
       districtName: effectiveDistrictName,
+      districtIds,
+      districtNames,
       modules: modulesForRole(user.role, user.modules)
     });
   } catch (error) {
@@ -97,12 +107,17 @@ router.get('/me', authMiddleware, async (req, res) => {
     if (!user || !user.isActive) {
       return res.status(401).json({ error: 'Your account is no longer active. Please sign in again.' });
     }
+    // Districts as they are now (an admin may have added or removed one since sign-in)
+    const access = await getUserAccess(user.id);
     res.json({
       userId: user.id,
       email: user.email,
       fullName: user.fullName,
       role: user.role,
-      modules: modulesForRole(user.role, user.modules)
+      modules: modulesForRole(user.role, user.modules),
+      isHeadOffice: access?.isHeadOffice === true,
+      districtIds: access?.districtIds || [],
+      districtNames: access?.districtNames || []
     });
   } catch (error) {
     console.error('Fetch current user error:', error);

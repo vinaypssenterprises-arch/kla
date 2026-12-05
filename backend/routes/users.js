@@ -56,8 +56,27 @@ const userSelect = {
   designation: { select: { id: true, name: true } },
   supervisorDesignation: { select: { id: true, name: true } },
   district: { select: { id: true, name: true } },
-  supervisorUser: { select: { id: true, fullName: true, email: true } }
+  supervisorUser: { select: { id: true, fullName: true, email: true } },
+  extraDistricts: { select: { district: { select: { id: true, name: true } } }, orderBy: { createdAt: 'asc' } }
 };
+
+// Additional districts (besides the main one) a district user handles — e.g. an SP covering a
+// neighbouring district that has no SP. Head Office users see every district and keep none.
+const resolveExtraDistricts = async (extraDistrictIds, mainDistrictId, isHeadOffice) => {
+  if (extraDistrictIds === undefined) return { ids: undefined }; // older client: leave as is
+  if (isHeadOffice) return { ids: [] };
+  if (!Array.isArray(extraDistrictIds)) return { error: 'Additional districts must be a list' };
+  const ids = [...new Set(extraDistrictIds.map(String))].filter(id => id && id !== mainDistrictId);
+  if (ids.length === 0) return { ids };
+  const found = await prisma.district.count({ where: { id: { in: ids } } });
+  if (found !== ids.length) return { error: 'One of the additional districts does not exist' };
+  return { ids };
+};
+
+const saveExtraDistricts = (tx, userId, ids) => (ids === undefined ? [] : [
+  tx.userDistrict.deleteMany({ where: { userId } }),
+  ...(ids.length ? [tx.userDistrict.createMany({ data: ids.map(districtId => ({ userId, districtId })) })] : [])
+]);
 
 const VALID_ROLES = ['admin', 'user', 'viewer'];
 const normalizeRole = (role) => (VALID_ROLES.includes(role) ? role : 'user');
@@ -94,7 +113,7 @@ router.post('/', async (req, res) => {
     const { 
       email, password, fullName, kgidNumber, 
       designationId, supervisorDesignationId, supervisorUserId, districtId,
-      role, isActive, isHeadOffice, modules
+      role, isActive, isHeadOffice, modules, extraDistrictIds
     } = req.body;
 
     const moduleAccess = resolveModules(role, modules, [...DEFAULT_USER_MODULES]);
@@ -155,6 +174,9 @@ router.post('/', async (req, res) => {
       }
     }
 
+    const extra = await resolveExtraDistricts(extraDistrictIds || [], finalDistrictId, finalIsHeadOffice);
+    if (extra.error) return res.status(400).json({ error: extra.error });
+
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const user = await prisma.user.create({
@@ -170,7 +192,8 @@ router.post('/', async (req, res) => {
         role: normalizeRole(role),
         modules: moduleAccess.modules,
         isActive: isActive !== false,
-        isHeadOffice: finalIsHeadOffice
+        isHeadOffice: finalIsHeadOffice,
+        ...(extra.ids.length ? { extraDistricts: { create: extra.ids.map(id => ({ districtId: id })) } } : {})
       },
       select: userSelect
     });
@@ -227,7 +250,7 @@ router.put('/:id', async (req, res) => {
     const { 
       email, password, fullName, kgidNumber, 
       designationId, supervisorDesignationId, supervisorUserId, districtId,
-      role, isActive, isHeadOffice, modules
+      role, isActive, isHeadOffice, modules, extraDistrictIds
     } = req.body;
 
     const moduleAccess = resolveModules(role, modules, undefined);
@@ -273,6 +296,9 @@ router.put('/:id', async (req, res) => {
       }
     }
 
+    const extra = await resolveExtraDistricts(extraDistrictIds, finalDistrictId, finalIsHeadOffice);
+    if (extra.error) return res.status(400).json({ error: extra.error });
+
     const data = {
       email,
       fullName: fullName.trim(),
@@ -294,13 +320,13 @@ router.put('/:id', async (req, res) => {
       data.password = await bcrypt.hash(password, 10);
     }
 
-    const user = await prisma.user.update({
-      where: { id },
-      data,
-      select: userSelect
-    });
+    await prisma.$transaction([
+      prisma.user.update({ where: { id }, data }),
+      ...saveExtraDistricts(prisma, id, extra.ids)
+    ]);
+    const user = await prisma.user.findUnique({ where: { id }, select: userSelect });
 
-    // Role, status and module changes take effect on the user's next request
+    // Role, status, module and district changes take effect on the user's next request
     await invalidateUserAccess(id);
     res.json(user);
   } catch (error) {

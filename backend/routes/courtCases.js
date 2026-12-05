@@ -77,7 +77,9 @@ const canWrite = (req, res, next) => {
   next();
 };
 
-const isGlobalUser = (user) => user.role === 'admin' || user.isHeadOffice === true;
+const {
+  isGlobalUser, canAccessDistrictId, resolveDistrictIds, districtIdWhere, pickWritableDistrictId, userDistrictIds, scopeKey
+} = require('../districtScope');
 
 const invalidateCourtCaseCaches = async () => {
   try {
@@ -93,6 +95,26 @@ const parseDate = (v) => {
   if (!v) return null;
   const d = new Date(v);
   return isNaN(d.getTime()) ? undefined : d;
+};
+
+// Stage of the PT (trial), entered with the court details when the case is at PT
+const PT_STAGES = ['Hearing before charge', 'Framing of charge', 'Examination of witness', 'CrPC 313 / BNSS 351 statement', 'Judgement'];
+const PT_JUDGEMENT = 'Judgement';
+const JUDGEMENT_RESULTS = ['Acquittal', 'Conviction'];
+
+// Stage of the PT and, at Judgement, the result and its date. Cleared when the case is not at PT.
+const readTrialStage = (body) => {
+  if (body.caseStage !== 'PT') return { data: { ptStage: null, judgementResult: null, judgementDate: null } };
+  const ptStage = clean(body.ptStage);
+  if (ptStage && !PT_STAGES.includes(ptStage)) return { error: 'Select a valid Stage of the PT' };
+  if (ptStage !== PT_JUDGEMENT) return { data: { ptStage, judgementResult: null, judgementDate: null } };
+  const judgementResult = clean(body.judgementResult);
+  if (!JUDGEMENT_RESULTS.includes(judgementResult)) return { error: 'Judgement Result is required (Acquittal or Conviction)' };
+  const judgementDate = parseDate(body.judgementDate);
+  const label = judgementResult === 'Acquittal' ? 'Acquittal Date' : 'Conviction Date';
+  if (!judgementDate) return { error: `${label} is required` };
+  if (judgementDate.getTime() > Date.now()) return { error: `${label} cannot be in the future` };
+  return { data: { ptStage, judgementResult, judgementDate } };
 };
 
 const PETITION_TEXT_FIELDS = [
@@ -278,13 +300,9 @@ router.get('/', async (req, res) => {
     const pageSize = Math.min(Math.max(parseInt(req.query.pageSize) || 10, 1), 100);
     const search = (req.query.search || '').trim();
 
-    let districtId = req.query.districtId || undefined;
-    if (!isGlobalUser(req.user)) {
-      if (!req.user.districtId) {
-        return res.status(403).json({ error: 'Access denied: User is not assigned to any district or Head Office' });
-      }
-      districtId = req.user.districtId;
-    }
+    // A district user sees their own district(s); ?districtId= narrows to one of them
+    const scope = resolveDistrictIds(req.user, req.query.districtId || '');
+    if (scope.error) return res.status(scope.status).json({ error: scope.error });
 
     const hcStatus = req.query.hcStatus || undefined;
     const stage = req.query.caseStage || undefined;
@@ -339,7 +357,7 @@ router.get('/', async (req, res) => {
 
     const where = {
       isActive: true,
-      ...(districtId ? { districtId } : {}),
+      ...districtIdWhere(scope.ids),
       ...(stage ? { caseStage: stage } : {}),
       ...(caseType ? { caseType } : {}),
       ...(req.query.act ? { act: req.query.act } : {}),
@@ -376,21 +394,16 @@ router.get('/', async (req, res) => {
 // petition is its own matter before the court. The cases* totals count cases having such a petition.
 router.get('/meta/analytics', async (req, res) => {
   try {
-    let scopeDistrictId = req.query.districtId || null;
-    if (!isGlobalUser(req.user)) {
-      if (!req.user.districtId) {
-        return res.status(403).json({ error: 'Access denied: User is not assigned to any district or Head Office' });
-      }
-      scopeDistrictId = req.user.districtId;
-    }
+    const scope = resolveDistrictIds(req.user, req.query.districtId || '');
+    if (scope.error) return res.status(scope.status).json({ error: scope.error });
 
-    const cacheKey = `courtcases:analytics:${scopeDistrictId || 'ALL'}`;
+    const cacheKey = `courtcases:analytics:${scopeKey(scope.ids)}`;
     const cached = await redisClient.get(cacheKey);
     if (cached) return res.json(JSON.parse(cached));
 
     const [cases, districts] = await Promise.all([
       prisma.courtCase.findMany({
-        where: { isActive: true, ...(scopeDistrictId ? { districtId: scopeDistrictId } : {}) },
+        where: { isActive: true, ...districtIdWhere(scope.ids) },
         include: {
           district: { select: { id: true, name: true } },
           petitions: { orderBy: listOrder },
@@ -399,7 +412,7 @@ router.get('/meta/analytics', async (req, res) => {
         orderBy: { createdAt: 'desc' }
       }),
       prisma.district.findMany({
-        where: { isActive: true, ...(scopeDistrictId ? { id: scopeDistrictId } : {}) },
+        where: { isActive: true, ...districtIdWhere(scope.ids, 'id') },
         select: { id: true, name: true },
         orderBy: { name: 'asc' }
       })
@@ -602,7 +615,7 @@ router.get('/:id', async (req, res) => {
       where: {
         id: req.params.id,
         isActive: true,
-        ...(!isGlobalUser(req.user) && req.user.districtId ? { districtId: req.user.districtId } : {})
+        ...(isGlobalUser(req.user) ? {} : districtIdWhere(userDistrictIds(req.user)))
       },
       include: {
         ...caseInclude,
@@ -627,12 +640,14 @@ const readCasePayload = async (body, excludeCaseId) => {
 
   const validationError = validatePayload(body, agos, petitions);
   if (validationError) return { status: 400, error: validationError };
+  const trial = readTrialStage(body);
+  if (trial.error) return { status: 400, error: trial.error };
 
   const duplicate = await findDuplicatePetition(petitions, excludeCaseId);
   if (duplicate) return { status: 409, error: duplicate };
 
   // The case counts as stayed while any of its AGOs is on Stay
-  return { agos, petitions, isCaseStay: agos.some(a => a.status === AGO_STAY) ? 'Yes' : 'No' };
+  return { agos, petitions, trial: trial.data, isCaseStay: agos.some(a => a.status === AGO_STAY) ? 'Yes' : 'No' };
 };
 
 router.post('/', canWrite, async (req, res) => {
@@ -641,8 +656,11 @@ router.post('/', canWrite, async (req, res) => {
     if (payload.error) return res.status(payload.status).json({ error: payload.error });
 
     // Admin & Head Office can file for any district; district users stay locked to theirs
-    const districtId = isGlobalUser(req.user) ? req.body.districtId : (req.user.districtId || req.body.districtId);
-    const data = { ...buildData(req.body), isCaseStay: payload.isCaseStay };
+    // District users file only in their own district(s)
+    const target = pickWritableDistrictId(req.user, req.body.districtId);
+    if (target.error) return res.status(target.status).json({ error: target.error });
+    const districtId = target.id;
+    const data = { ...buildData(req.body), ...payload.trial, isCaseStay: payload.isCaseStay };
     const actSectionsList = parseActSections(req.body.actSections);
 
     if (actSectionsList.length > 0) {
@@ -678,15 +696,18 @@ router.put('/:id', canWrite, async (req, res) => {
   try {
     const existing = await prisma.courtCase.findFirst({ where: { id: req.params.id, isActive: true } });
     if (!existing) return res.status(404).json({ error: 'Court case not found' });
-    if (!isGlobalUser(req.user) && req.user.districtId && existing.districtId !== req.user.districtId) {
+    if (!canAccessDistrictId(req.user, existing.districtId)) {
       return res.status(403).json({ error: 'Access denied: You can only edit court cases in your assigned district' });
     }
 
     const payload = await readCasePayload(req.body, existing.id);
     if (payload.error) return res.status(payload.status).json({ error: payload.error });
 
-    const districtId = isGlobalUser(req.user) ? req.body.districtId : existing.districtId;
-    const data = { ...buildData(req.body), isCaseStay: payload.isCaseStay };
+    // A district user may move the case only between their own districts
+    const target = pickWritableDistrictId(req.user, req.body.districtId || existing.districtId);
+    if (target.error) return res.status(target.status).json({ error: target.error });
+    const districtId = target.id;
+    const data = { ...buildData(req.body), ...payload.trial, isCaseStay: payload.isCaseStay };
 
     const shouldUpdateActSections = req.body.actSections !== undefined;
     const actSectionsList = shouldUpdateActSections ? parseActSections(req.body.actSections) : [];
@@ -728,7 +749,7 @@ router.delete('/:id', canWrite, async (req, res) => {
   try {
     const existing = await prisma.courtCase.findFirst({ where: { id: req.params.id, isActive: true } });
     if (!existing) return res.status(404).json({ error: 'Court case not found' });
-    if (!isGlobalUser(req.user) && req.user.districtId && existing.districtId !== req.user.districtId) {
+    if (!canAccessDistrictId(req.user, existing.districtId)) {
       return res.status(403).json({ error: 'Access denied: You can only delete court cases in your assigned district' });
     }
 

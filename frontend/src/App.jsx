@@ -56,7 +56,7 @@ function AppRoutes() {
   const handleLogin = () => navigate('/home');
 
   const handleLogout = () => {
-    ['token', 'email', 'role', 'fullName', 'userId', 'districtId', 'districtName', 'isHeadOffice', 'activeModule', 'modules'].forEach(key => localStorage.removeItem(key));
+    ['token', 'email', 'role', 'fullName', 'userId', 'districtId', 'districtName', 'districts', 'isHeadOffice', 'activeModule', 'modules'].forEach(key => localStorage.removeItem(key));
     navigate('/login');
   };
 

@@ -130,7 +130,12 @@ const staffShortName = (name) => {
   return (name || '').split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase()).join('').slice(0, 5);
 };
 
-const isGlobal = (user) => user.role === 'admin' || user.isHeadOffice === true;
+const {
+  isGlobalUser: isGlobal, canAccessDistrictId, resolveDistrictIds, districtIdWhere, pickWritableDistrictId,
+  userDistrictIds, scopeKey
+} = require('../districtScope');
+// Conditions limiting a query to the user's own district(s) — nothing for admin / Head Office
+const myDistrictsWhere = (user, field = 'districtId') => (isGlobal(user) ? {} : districtIdWhere(userDistrictIds(user), field));
 
 // All officer routes require authentication
 router.use(authMiddleware);
@@ -241,21 +246,15 @@ router.get('/', async (req, res) => {
     const listAll = req.query.type === 'all';
     const listStaff = req.query.type === 'staff';
 
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    const userDistrictId = req.user.districtId;
-
-    let effectiveDistrictId = districtId;
-    if (!isGlobalUser) {
-      if (!userDistrictId) {
-        return res.status(403).json({ error: 'Access denied: User is not assigned to any district or Head Office' });
-      }
-      effectiveDistrictId = userDistrictId;
-    }
+    // A district user sees their own district(s); ?districtId= narrows to one of them
+    const scope = resolveDistrictIds(req.user, districtId);
+    if (scope.error) return res.status(scope.status).json({ error: scope.error });
+    const scopeWhere = districtIdWhere(scope.ids);
 
     const where = {
       isActive: true,
       ...(listAll ? {} : { isStaff: listStaff }),
-      ...(effectiveDistrictId ? { districtId: effectiveDistrictId } : {}),
+      ...scopeWhere,
       ...(designation ? { designation } : {}),
       // Post status sits under AND so a search (an OR of its own) can't replace it
       ...(!listStaff && req.query.postStatus === 'vacant' ? {
@@ -291,7 +290,7 @@ router.get('/', async (req, res) => {
     // Rank is derived from the designation text, so resolve it to matching ids
     if (rank) {
       const candidates = await prisma.officer.findMany({
-        where: { isActive: true, ...(listAll ? {} : { isStaff: listStaff }), ...(effectiveDistrictId ? { districtId: effectiveDistrictId } : {}) },
+        where: { isActive: true, ...(listAll ? {} : { isStaff: listStaff }), ...scopeWhere },
         select: { id: true, designation: true }
       });
       where.id = { in: candidates.filter(o => getOfficerRank(o.designation).key === rank).map(o => o.id) };
@@ -376,22 +375,16 @@ router.get('/meta/designations', async (req, res) => {
 // for the Officers dashboard, reports, and module hub.
 router.get('/meta/analytics', async (req, res) => {
   try {
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    let scopeDistrictId = req.query.districtId || null;
-    if (!isGlobalUser) {
-      if (!req.user.districtId) {
-        return res.status(403).json({ error: 'Access denied: User is not assigned to any district or Head Office' });
-      }
-      scopeDistrictId = req.user.districtId;
-    }
+    const scope = resolveDistrictIds(req.user, req.query.districtId || '');
+    if (scope.error) return res.status(scope.status).json({ error: scope.error });
 
-    const cacheKey = `officers:analytics:${scopeDistrictId || 'ALL'}`;
+    const cacheKey = `officers:analytics:${scopeKey(scope.ids)}`;
     const cached = await redisClient.get(cacheKey);
     if (cached) return res.json(JSON.parse(cached));
 
     const [officers, districts] = await Promise.all([
       prisma.officer.findMany({
-        where: { isActive: true, ...OFFICERS_ONLY, ...(scopeDistrictId ? { districtId: scopeDistrictId } : {}) },
+        where: { isActive: true, ...OFFICERS_ONLY, ...districtIdWhere(scope.ids) },
         select: {
           id: true,
           name: true,
@@ -409,7 +402,7 @@ router.get('/meta/analytics', async (req, res) => {
         orderBy: { createdAt: 'desc' }
       }),
       prisma.district.findMany({
-        where: { isActive: true, ...(scopeDistrictId ? { id: scopeDistrictId } : {}) },
+        where: { isActive: true, ...districtIdWhere(scope.ids, 'id') },
         select: { id: true, name: true },
         orderBy: { name: 'asc' }
       })
@@ -548,7 +541,7 @@ router.get('/meta/analytics', async (req, res) => {
     const vacantPosts = vacantList.length;
     const filledPosts = totalOfficers - vacantPosts;
     const result = {
-      scopeDistrictId,
+      scopeDistrictId: scope.ids && scope.ids.length === 1 ? scope.ids[0] : null,
       generatedAt: new Date(nowMs).toISOString(),
       longTenureYears: LONG_TENURE_YEARS,
       tenureBuckets: TENURE_BUCKETS,
@@ -603,23 +596,20 @@ router.get('/meta/analytics', async (req, res) => {
 // record), vacant (sanctioned − working) and excess (working beyond the sanctioned strength).
 router.get('/meta/staff-strength', async (req, res) => {
   try {
-    let scopeDistrictId = req.query.districtId || null;
-    if (!isGlobal(req.user)) {
-      if (!req.user.districtId) {
-        return res.status(403).json({ error: 'Access denied: User is not assigned to any district or Head Office' });
-      }
-      scopeDistrictId = req.user.districtId;
-    }
+    const scope = resolveDistrictIds(req.user, req.query.districtId || '');
+    if (scope.error) return res.status(scope.status).json({ error: scope.error });
+    // One district → its id (as before); several → null here, the rows are limited by scope.ids
+    const scopeDistrictId = scope.ids && scope.ids.length === 1 ? scope.ids[0] : null;
 
-    const cacheKey = `officers:staff-strength:${scopeDistrictId || 'ALL'}`;
+    const cacheKey = `officers:staff-strength:${scopeKey(scope.ids)}`;
     const cached = await redisClient.get(cacheKey);
     if (cached) return res.json(JSON.parse(cached));
 
-    const districtWhere = scopeDistrictId ? { districtId: scopeDistrictId } : {};
+    const districtWhere = districtIdWhere(scope.ids);
     const [designations, districts, sanctions, staff, officerPosts] = await Promise.all([
       getStaffDesignations(),
       prisma.district.findMany({
-        where: { isActive: true, ...(scopeDistrictId ? { id: scopeDistrictId } : {}) },
+        where: { isActive: true, ...districtIdWhere(scope.ids, 'id') },
         select: { id: true, name: true },
         orderBy: { name: 'asc' }
       }),
@@ -1117,14 +1107,12 @@ router.get('/lifecycle/target-posts', async (req, res) => {
 // List lifecycle requests (Pending, Approved, Rejected)
 router.get('/lifecycle/requests', async (req, res) => {
   try {
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    const userDistrictId = req.user.districtId;
     const { status, type } = req.query;
 
     const where = {
       type: type ? type : { in: ['OFFICER_TRANSFER', 'OFFICER_RETIREMENT', 'OFFICER_OUT'] },
       ...(status && status !== 'ALL' ? { status } : {}),
-      ...(!isGlobalUser && userDistrictId ? { districtId: userDistrictId } : {})
+      ...myDistrictsWhere(req.user)
     };
 
     const requests = await prisma.editRequest.findMany({
@@ -1169,14 +1157,11 @@ router.get('/lifecycle/requests', async (req, res) => {
 // Count of pending requests
 router.get('/lifecycle/pending-count', async (req, res) => {
   try {
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    const userDistrictId = req.user.districtId;
-
     const count = await prisma.editRequest.count({
       where: {
         type: { in: ['OFFICER_TRANSFER', 'OFFICER_RETIREMENT', 'OFFICER_OUT'] },
         status: 'PENDING',
-        ...(!isGlobalUser && userDistrictId ? { districtId: userDistrictId } : {})
+        ...myDistrictsWhere(req.user)
       }
     });
 
@@ -1350,8 +1335,8 @@ router.post('/:id/lifecycle-request', canWrite, async (req, res) => {
       }
     }
 
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    if (!isGlobalUser && req.user.districtId && sourceOfficer.districtId !== req.user.districtId) {
+    const isGlobalUser = isGlobal(req.user);
+    if (!canAccessDistrictId(req.user, sourceOfficer.districtId)) {
       return res.status(403).json({ error: 'Access denied: You can only initiate requests for officers in your assigned district' });
     }
 
@@ -1497,14 +1482,11 @@ router.post('/:id/lifecycle-request', canWrite, async (req, res) => {
 // Get a single officer with previous places + audit info
 router.get('/:id', async (req, res) => {
   try {
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    const userDistrictId = req.user.districtId;
-
     const officer = await prisma.officer.findFirst({
       where: {
         id: req.params.id,
         isActive: true,
-        ...((!isGlobalUser && userDistrictId) ? { districtId: userDistrictId } : {})
+        ...myDistrictsWhere(req.user)
       },
       include: {
         ...officerInclude,
@@ -1571,10 +1553,9 @@ router.post('/', canWrite, async (req, res) => {
     }
 
     // Admin & Head Office can assign to any district; regular district users stay locked to their district
-    let targetDistrictId = data.districtId;
-    if (req.user.role !== 'admin' && !req.user.isHeadOffice && req.user.districtId) {
-      targetDistrictId = req.user.districtId;
-    }
+    const target = pickWritableDistrictId(req.user, data.districtId);
+    if (target.error) return res.status(target.status).json({ error: target.error });
+    const targetDistrictId = target.id;
 
     const isVacant = data.workingStatus === 'Vacant';
     const reportingDateVal = (data.reportingPresentOfficeDate || data.reportingDate);
@@ -1623,8 +1604,8 @@ router.put('/:id', canWrite, async (req, res) => {
     const existingOfficer = await prisma.officer.findUnique({ where: { id } });
     if (!existingOfficer) return res.status(404).json({ error: 'Officer not found' });
 
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    if (!isGlobalUser && req.user.districtId && existingOfficer.districtId !== req.user.districtId) {
+    const isGlobalUser = isGlobal(req.user);
+    if (!canAccessDistrictId(req.user, existingOfficer.districtId)) {
       return res.status(403).json({ error: 'Access denied: You can only edit officers in your assigned district' });
     }
 
@@ -1657,10 +1638,10 @@ router.put('/:id', canWrite, async (req, res) => {
     }
 
     // Admin & Head Office can reassign to any district; regular district users stay locked to their district
-    let targetDistrictId = data.districtId;
-    if (!isGlobalUser && req.user.districtId) {
-      targetDistrictId = req.user.districtId;
-    }
+    // A district user may move the record only between their own districts
+    const target = pickWritableDistrictId(req.user, data.districtId || existingOfficer.districtId);
+    if (target.error) return res.status(target.status).json({ error: target.error });
+    const targetDistrictId = target.id;
 
     // Security: Only admin can change officer name. If Vacant, name is empty.
     const officerName = isVacant
@@ -1778,8 +1759,7 @@ router.delete('/:id', canWrite, async (req, res) => {
     const existingOfficer = await prisma.officer.findUnique({ where: { id: req.params.id } });
     if (!existingOfficer) return res.status(404).json({ error: 'Officer not found' });
 
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    if (!isGlobalUser && req.user.districtId && existingOfficer.districtId !== req.user.districtId) {
+    if (!canAccessDistrictId(req.user, existingOfficer.districtId)) {
       return res.status(403).json({ error: 'Access denied: You can only delete officers in your assigned district' });
     }
 

@@ -4,6 +4,9 @@ const prisma = require('../prismaClient');
 const redisClient = require('../redisClient');
 const { authMiddleware } = require('./auth');
 const { requireModule } = require('../modulePermissions');
+const {
+  isGlobalUser: isGlobal, canAccessDistrictName, resolveDistrictNames, districtNameWhere, pickWritableDistrictName
+} = require('../districtScope');
 
 // Middleware to apply auth to all petition routes
 router.use(authMiddleware);
@@ -59,21 +62,15 @@ router.get('/', async (req, res) => {
     const departmentFilter = (req.query.department || '').trim();
     const subDepartmentFilter = (req.query.subDepartment || '').trim();
 
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    const userDistrictName = req.user.districtName;
+    const isGlobalUser = isGlobal(req.user);
 
-    // Enforce district boundary:
-    // If not admin and not head office, user MUST ONLY see petitions of their assigned district
-    let effectiveDistrict = districtFilter;
-    if (!isGlobalUser) {
-      if (!userDistrictName) {
-        return res.status(403).json({ error: 'Access denied: User is not assigned to any district or Head Office' });
-      }
-      effectiveDistrict = userDistrictName;
-    }
+    // District boundary: a district user sees only their district(s); ?district= narrows to one of them
+    const scope = resolveDistrictNames(req.user, districtFilter);
+    if (scope.error) return res.status(scope.status).json({ error: scope.error });
+    const districtWhere = districtNameWhere(scope.names);
 
     const where = {
-      ...(effectiveDistrict ? { district: { equals: effectiveDistrict, mode: 'insensitive' } } : {}),
+      ...districtWhere,
       ...(statusFilter ? { peStatus: { equals: statusFilter, mode: 'insensitive' } } : {}),
       ...(proposalStatusFilter ? { proposalStatus: { equals: proposalStatusFilter, mode: 'insensitive' } } : {}),
       ...(typeFilter ? { type: { equals: typeFilter, mode: 'insensitive' } } : {}),
@@ -166,13 +163,13 @@ router.get('/', async (req, res) => {
       !proposalStatusFilter && !permissionStatusFilter && !typeFilter && !dateFrom && !dateTo &&
       !officerFilter && !departmentFilter && !subDepartmentFilter && sortBy === 'createdAt' && sortOrder === 'desc' && page === 1 && !isAll;
 
-    const cacheKey = `petitions:${isGlobalUser ? 'all' : effectiveDistrict}:p${page}:ps${pageSize}`;
+    const cacheKey = `petitions:all:p${page}:ps${pageSize}`;
     if (isUnfiltered) {
       const cached = await redisClient.get(cacheKey);
       if (cached) return res.json(JSON.parse(cached));
     }
 
-    const baseWhere = effectiveDistrict ? { district: { equals: effectiveDistrict, mode: 'insensitive' } } : {};
+    const baseWhere = districtWhere;
 
     const [petitions, total, peGroups] = await Promise.all([
       prisma.petition.findMany({
@@ -369,17 +366,10 @@ router.post('/', async (req, res) => {
       }
     }
 
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    const userDistrictName = req.user.districtName;
-
-    // District users can ONLY create petitions for their assigned district
-    let targetDistrict = data.district;
-    if (!isGlobalUser) {
-      if (!userDistrictName) {
-        return res.status(403).json({ error: 'Access denied: User is not assigned to any district' });
-      }
-      targetDistrict = userDistrictName;
-    }
+    // District users create petitions only in their own district(s) — the chosen one, else their main district
+    const target = pickWritableDistrictName(req.user, data.district);
+    if (target.error) return res.status(target.status).json({ error: target.error });
+    const targetDistrict = target.name;
 
     const newPetition = await prisma.petition.create({
       data: {
@@ -471,11 +461,8 @@ router.get('/:id', async (req, res) => {
 
     if (!petition) return res.status(404).json({ error: 'Petition not found' });
 
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    if (!isGlobalUser && req.user.districtName) {
-      if (petition.district?.toLowerCase() !== req.user.districtName.toLowerCase()) {
-        return res.status(403).json({ error: 'Access denied: This petition belongs to another district' });
-      }
+    if (!canAccessDistrictName(req.user, petition.district)) {
+      return res.status(403).json({ error: 'Access denied: This petition belongs to another district' });
     }
 
     res.json(petition);
@@ -498,11 +485,8 @@ router.post('/:id/action', async (req, res) => {
     
     if (!petition) return res.status(404).json({ error: 'Petition not found' });
 
-    const isGlobalUser = req.user.role === 'admin' || req.user.isHeadOffice === true;
-    if (!isGlobalUser && req.user.districtName) {
-      if (petition.district?.toLowerCase() !== req.user.districtName.toLowerCase()) {
-        return res.status(403).json({ error: 'Access denied: You cannot take action on petitions from another district' });
-      }
+    if (!canAccessDistrictName(req.user, petition.district)) {
+      return res.status(403).json({ error: 'Access denied: You cannot take action on petitions from another district' });
     }
 
     const isCreator = petition.createdById === req.user.userId;
@@ -531,7 +515,11 @@ router.post('/:id/action', async (req, res) => {
     } else if (action === 'RESUBMIT') {
       if (!isCreator && !isAdmin) return res.status(403).json({ error: 'Only creator can resubmit' });
       if (petition.status !== '17A_RETURNED') return res.status(400).json({ error: 'Invalid state for RESUBMIT' });
-      
+      // The district may change only to another one of the user's own
+      if (!payload.district || !canAccessDistrictName(req.user, payload.district)) {
+        return res.status(403).json({ error: 'That district is not assigned to you' });
+      }
+
       nextStatus = 'SUBMITTED_TO_SUPERVISOR';
       const respondentsData = payload.respondents || [];
       

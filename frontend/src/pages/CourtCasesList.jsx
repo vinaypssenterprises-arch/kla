@@ -4,6 +4,7 @@ import { Search, Plus, Eye, Pencil, Download, RotateCcw, MapPin, Landmark, Alert
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
+import { isSingleDistrictUser, visibleDistricts, myDistrictNames } from '../lib/userDistricts';
 import { exportCourtCasesToExcel } from '../lib/exports';
 import {
   HC_BENCHES, STATUS_META, PENDING, AGO_STATUSES, caseStaySummary, stayCoverageLabel, petitionStatus, petitionLabel,
@@ -23,6 +24,8 @@ export default function CourtCasesList() {
   const currentUserId = localStorage.getItem('userId');
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
   const isGlobalUser = role === 'admin' || isHeadOffice;
+  // Admin / Head Office, or a district user with several districts, choose a district
+  const canPick = !isSingleDistrictUser();
   const userDistrictName = localStorage.getItem('districtName') || '';
 
   // Dashboard / report drill-downs arrive as query params
@@ -41,9 +44,9 @@ export default function CourtCasesList() {
 
   useEffect(() => {
     const activeOnly = (d) => (Array.isArray(d) ? d.filter(x => x.isActive) : []);
-    if (isGlobalUser) apiFetch('/districts').then(r => r.json()).then(d => setDistricts(activeOnly(d))).catch(() => {});
+    if (canPick) apiFetch('/districts').then(r => r.json()).then(d => setDistricts(visibleDistricts(activeOnly(d)))).catch(() => {});
     apiFetch('/master-items/stayType').then(r => r.json()).then(d => setStayTypes(activeOnly(d))).catch(() => {});
-  }, [isGlobalUser]);
+  }, [canPick]);
 
   // Status tab counts follow the district filter
   useEffect(() => {
@@ -81,7 +84,7 @@ export default function CourtCasesList() {
 
   const handleExport = async () => {
     try {
-      const scope = filters.districtId ? (districts.find(d => d.id === filters.districtId)?.name || 'Selected District') : (isGlobalUser ? 'State-wide' : `${userDistrictName} District`);
+      const scope = filters.districtId ? (districts.find(d => d.id === filters.districtId)?.name || 'Selected District') : (isGlobalUser ? 'State-wide' : canPick ? myDistrictNames().join(', ') : `${userDistrictName} District`);
       await exportCourtCasesToExcel({ search, ...filters }, scope);
     } catch (err) {
       console.error('Export failed', err);
@@ -161,7 +164,7 @@ export default function CourtCasesList() {
             onChange={e => setSearch(e.target.value)}
           />
         </div>
-        {!isGlobalUser ? (
+        {!canPick ? (
           <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-3 py-2 rounded-lg inline-flex items-center gap-1.5 flex-shrink-0">
             <MapPin className="w-3.5 h-3.5 text-brass" />
             {userDistrictName}
@@ -171,7 +174,7 @@ export default function CourtCasesList() {
             className="w-auto min-w-[160px]"
             value={filters.districtId}
             onChange={(val) => setFilter('districtId', val)}
-            options={[{ value: '', label: 'All Districts' }, ...districts.map(d => ({ value: d.id, label: d.name }))]}
+            options={[{ value: '', label: isGlobalUser ? 'All Districts' : 'All My Districts' }, ...districts.map(d => ({ value: d.id, label: d.name }))]}
             label="Filter by District"
           />
         )}
@@ -305,6 +308,11 @@ export default function CourtCasesList() {
                               {c.caseStage}
                             </span>
                           ) : <span className="text-ink-text-faint">—</span>}
+                          {c.caseStage === 'PT' && c.ptStage && (
+                            <div className="text-[11px] text-ink-text-soft">
+                              {c.ptStage}{c.judgementResult ? ` · ${c.judgementResult}` : ''}
+                            </div>
+                          )}
                         </td>
                         <td className="text-[12px]">
                           <div className="text-ink-text font-medium truncate max-w-[140px]" title={c.courtName || ''}>{c.courtName || '—'}</div>

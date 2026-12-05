@@ -1,4 +1,5 @@
 import { apiFetch } from '../lib/api';
+import { isSingleDistrictUser, myDistrictNames } from '../lib/userDistricts';
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
@@ -257,15 +258,16 @@ export default function Reports() {
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
   const userDistrictName = localStorage.getItem('districtName') || '';
   const isGlobalUser = role === 'admin' || isHeadOffice;
+  const pinned = isSingleDistrictUser() && !!userDistrictName;
 
   // Filters state (Defaults to 'ALL' - All Years Cumulative)
   const [focusYear, setFocusYear] = useState('ALL');
-  const [selectedDistrict, setSelectedDistrict] = useState(!isGlobalUser && userDistrictName ? normalizeDistrictName(userDistrictName) : '');
+  const [selectedDistrict, setSelectedDistrict] = useState(pinned ? normalizeDistrictName(userDistrictName) : '');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
 
   // Applied filters (applied only when "Apply Filter" is clicked)
-  const [appliedDistrict, setAppliedDistrict] = useState(!isGlobalUser && userDistrictName ? normalizeDistrictName(userDistrictName) : '');
+  const [appliedDistrict, setAppliedDistrict] = useState(pinned ? normalizeDistrictName(userDistrictName) : '');
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
 
@@ -309,8 +311,10 @@ export default function Reports() {
 
   // Compute Master Ordered District List
   const allOrderedDistricts = useMemo(() => {
-    if (!isGlobalUser && userDistrictName) {
-      return [normalizeDistrictName(userDistrictName)];
+    if (!isGlobalUser) {
+      // The user's own district(s) only — main district first
+      const mine = myDistrictNames().filter(Boolean).map(normalizeDistrictName);
+      if (mine.length) return [...new Set(mine)];
     }
     const activeDbList = (Array.isArray(dbDistricts) ? dbDistricts : [])
       .filter(d => d.isActive !== false)
@@ -945,7 +949,7 @@ export default function Reports() {
 
   // Reset Filters
   const handleResetFilter = () => {
-    const defaultDist = !isGlobalUser && userDistrictName ? normalizeDistrictName(userDistrictName) : '';
+    const defaultDist = pinned ? normalizeDistrictName(userDistrictName) : '';
     setSelectedDistrict(defaultDist);
     setFromDate('');
     setToDate('');
@@ -1310,7 +1314,7 @@ export default function Reports() {
                 <MapPin className="w-3.5 h-3.5 text-[#A97B33]" />
                 Unit:
               </label>
-              {!isGlobalUser && userDistrictName ? (
+              {pinned ? (
                 <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-2.5 py-1 rounded-md flex items-center gap-1.5">
                   <MapPin className="w-3 h-3 text-brass" />
                   {normalizeDistrictName(userDistrictName)}

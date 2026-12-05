@@ -7,9 +7,14 @@ import { useToast } from '../components/ui/ToastProvider';
 import StayDetailsEditor from '../components/courtCases/StayDetailsEditor';
 import { Section, Group, Field, RowNumber, RemoveRowButton, AddRowButton, thClass } from '../components/courtCases/FormParts';
 import { apiFetch } from '../lib/api';
+import { isSingleDistrictUser, visibleDistricts } from '../lib/userDistricts';
 import {
   CASE_TYPES,
   CASE_STAGES,
+  PT_STAGES,
+  PT_JUDGEMENT,
+  JUDGEMENT_RESULTS,
+  judgementDateLabel,
   AGO_STATUSES,
   AGO_STAY,
   PETITION_TEXT_FIELDS,
@@ -227,7 +232,8 @@ function CourtCaseFormInner({
 
   const role = localStorage.getItem('role');
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
-  const canSelectAnyDistrict = role === 'admin' || isHeadOffice;
+  // Admin / Head Office pick any district; a user with several districts picks among their own
+  const canSelectAnyDistrict = role === 'admin' || isHeadOffice || !isSingleDistrictUser();
   const userDistrictId = localStorage.getItem('districtId') || '';
 
   // Form State
@@ -250,6 +256,9 @@ function CourtCaseFormInner({
     initialData?.caseStage === 'Stay' ? '' : (initialData?.caseStage || '')
   );
   const [ccNo, setCcNo] = useState(initialData?.ccNo || '');
+  const [ptStage, setPtStage] = useState(initialData?.ptStage || '');
+  const [judgementResult, setJudgementResult] = useState(initialData?.judgementResult || '');
+  const [judgementDate, setJudgementDate] = useState(toDateInput(initialData?.judgementDate));
   const [ioName, setIoName] = useState(initialData?.ioName || '');
   const [ioDesignation, setIoDesignation] = useState(initialData?.ioDesignation || '');
 
@@ -320,7 +329,7 @@ function CourtCaseFormInner({
 
   // Dropdown option lists are built once per master list, not on every keystroke
   const districtOptions = useMemo(
-    () => districts.map(d => ({ value: d.id, label: d.shortName ? `${d.name} (${d.shortName})` : d.name })),
+    () => visibleDistricts(districts).map(d => ({ value: d.id, label: d.shortName ? `${d.name} (${d.shortName})` : d.name })),
     [districts]
   );
   const actOptions = useMemo(() => [{ value: '', label: 'Select Act' }, ...acts.map(a => ({ value: a.name, label: a.name }))], [acts]);
@@ -640,6 +649,17 @@ function CourtCaseFormInner({
       return;
     }
 
+    // At Judgement the result and its date are mandatory
+    const atJudgement = showCourtDetails && ptStage === PT_JUDGEMENT;
+    if (atJudgement && !judgementResult) {
+      setErrorMsg('Judgement Result is required — select Acquittal or Conviction.');
+      return;
+    }
+    if (atJudgement && !judgementDate) {
+      setErrorMsg(`${judgementDateLabel(judgementResult)} is required.`);
+      return;
+    }
+
     const fullCrimeNo = `KLA/${districtCode}/${crimeNumber.padStart(3, '0')}/${crimeYear}`;
 
     // Filter valid Act & Section rows
@@ -707,6 +727,9 @@ function CourtCaseFormInner({
       sppName: showCourtDetails ? (sppName || null) : null,
       caseStage: caseStage || null,
       ccNo: showCourtDetails ? (ccNo.trim() || null) : null,
+      ptStage: showCourtDetails ? (ptStage || null) : null,
+      judgementResult: atJudgement ? judgementResult : null,
+      judgementDate: atJudgement ? judgementDate : null,
       ioName: ioName.trim() || null,
       ioDesignation: ioDesignation.trim() || null,
 
@@ -979,7 +1002,7 @@ function CourtCaseFormInner({
 
       {/* ── Court Details (Visible only when Stage of the Case === PT) ── */}
       {showCourtDetails && (
-        <Section id="cc-court" step={sectionSteps.court} title="Court Details" subtitle="Trial court, Special Public Prosecutor and CC number." icon={Landmark}>
+        <Section id="cc-court" step={sectionSteps.court} title="Court Details" subtitle="Trial court, Special Public Prosecutor, CC number and the stage of the PT." icon={Landmark}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
             <Field
               label="Court Name"
@@ -1020,6 +1043,26 @@ function CourtCaseFormInner({
                 onChange={e => setCcNo(onlyCaseNo(e.target.value))}
               />
             </Field>
+            <Field label="Stage of the PT">
+              <select className="app-input" value={ptStage} onChange={e => setPtStage(e.target.value)}>
+                <option value="">Select stage</option>
+                {PT_STAGES.map(st => <option key={st} value={st}>{st}</option>)}
+                {ptStage && !PT_STAGES.includes(ptStage) && <option value={ptStage}>{ptStage} (current)</option>}
+              </select>
+            </Field>
+            {ptStage === PT_JUDGEMENT && (
+              <Field label="Judgement Result" required>
+                <select className="app-input" value={judgementResult} onChange={e => setJudgementResult(e.target.value)}>
+                  <option value="">Select result</option>
+                  {JUDGEMENT_RESULTS.map(r => <option key={r} value={r}>{r}</option>)}
+                </select>
+              </Field>
+            )}
+            {ptStage === PT_JUDGEMENT && judgementResult && (
+              <Field label={judgementDateLabel(judgementResult)} required>
+                <input type="date" max={today} className="app-input" value={judgementDate} onChange={e => setJudgementDate(e.target.value)} />
+              </Field>
+            )}
           </div>
         </Section>
       )}

@@ -12,6 +12,12 @@ export const CASE_STAGES = [
   'Charge Sheeted',
   'PT'
 ];
+// Stage of the PT (trial); at Judgement the result and its date are required
+export const PT_STAGES = ['Hearing before charge', 'Framing of charge', 'Examination of witness', 'CrPC 313 / BNSS 351 statement', 'Judgement'];
+export const PT_JUDGEMENT = 'Judgement';
+export const JUDGEMENT_RESULTS = ['Acquittal', 'Conviction'];
+export const judgementDateLabel = (result) => (result === 'Conviction' ? 'Conviction Date' : 'Acquittal Date');
+
 export const HC_PETITION_TYPES = ['WP', 'Crl.Pet', 'Appeal', 'Others'];
 export const HC_COURT_ORDERS = ['Vacated', 'Quashed'];
 export const CLC_OPINIONS = ['Fit', 'Not Fit'];

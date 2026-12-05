@@ -7,6 +7,7 @@ import {
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
+import { isSingleDistrictUser, visibleDistricts, myDistrictNames } from '../lib/userDistricts';
 import { exportTabularReportExcel, exportCourtCasesToExcel } from '../lib/exports';
 import {
   STATUS_META, AGING_COLORS, PENDING, fetchCourtCaseAnalytics, formatCaseDate, formatDuration
@@ -67,6 +68,8 @@ export default function CourtCaseReports() {
   const role = localStorage.getItem('role');
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
   const isGlobalUser = role === 'admin' || isHeadOffice;
+  // Admin / Head Office, or a district user with several districts, choose a district
+  const canPick = !isSingleDistrictUser();
   const userDistrictName = localStorage.getItem('districtName') || '';
 
   const [activeTab, setActiveTab] = useState(TABS.some(t => t.id === searchParams.get('tab')) ? searchParams.get('tab') : 'district');
@@ -79,12 +82,12 @@ export default function CourtCaseReports() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (!isGlobalUser) return;
+    if (!canPick) return;
     apiFetch('/districts')
       .then(res => (res.ok ? res.json() : []))
-      .then(list => setDistricts(list.filter(d => d.isActive)))
+      .then(list => setDistricts(visibleDistricts(list.filter(d => d.isActive))))
       .catch(err => console.error('Failed to load districts', err));
-  }, [isGlobalUser]);
+  }, [canPick]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -106,13 +109,13 @@ export default function CourtCaseReports() {
   };
 
   const t = data?.totals || {};
-  const scopeLabel = !isGlobalUser
+  const scopeLabel = !canPick
     ? `${userDistrictName} District`
-    : districtId ? (districts.find(d => d.id === districtId)?.name || 'Selected District') : 'State-wide (All Districts)';
+    : districtId ? (districts.find(d => d.id === districtId)?.name || 'Selected District') : (isGlobalUser ? 'State-wide (All Districts)' : myDistrictNames().join(', '));
 
   const listLink = (params = {}) => {
     const qs = new URLSearchParams();
-    if (isGlobalUser && districtId && !params.districtId) qs.set('districtId', districtId);
+    if (canPick && districtId && !params.districtId) qs.set('districtId', districtId);
     Object.entries(params).forEach(([k, v]) => { if (v) qs.set(k, v); });
     return `/court-cases${qs.toString() ? `?${qs}` : ''}`;
   };
@@ -339,7 +342,7 @@ export default function CourtCaseReports() {
             <Filter className="w-3.5 h-3.5 text-brass" />
             <span>Jurisdiction:</span>
           </div>
-          {!isGlobalUser ? (
+          {!canPick ? (
             <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-brass" />
               {userDistrictName}
@@ -349,12 +352,12 @@ export default function CourtCaseReports() {
               className="w-auto min-w-[220px]"
               value={districtId}
               onChange={setDistrictId}
-              options={[{ value: '', label: 'All Districts (State-wide)' }, ...districts.map(d => ({ value: d.id, label: d.name }))]}
+              options={[{ value: '', label: isGlobalUser ? 'All Districts (State-wide)' : 'All My Districts' }, ...districts.map(d => ({ value: d.id, label: d.name }))]}
               label="Filter by District"
             />
           )}
         </div>
-        {isGlobalUser && !districtId && (activeTab === 'district' || activeTab === 'aging') && (
+        {canPick && !districtId && (activeTab === 'district' || activeTab === 'aging') && (
           <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-ink-text-soft cursor-pointer select-none">
             <input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} className="w-3.5 h-3.5 accent-[#000E89]" />
             Only districts with court cases

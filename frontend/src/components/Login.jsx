@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, User, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
+import { saveUserDistricts } from '../lib/userDistricts';
 import { BASE_URL } from '../lib/api';
 
 export default function Login({ onLogin }) {
@@ -49,8 +50,7 @@ export default function Login({ onLogin }) {
         localStorage.setItem('role', data.role || 'user');
         if (data.fullName) localStorage.setItem('fullName', data.fullName);
         if (data.userId) localStorage.setItem('userId', data.userId);
-        if (data.districtId) localStorage.setItem('districtId', data.districtId);
-        if (data.districtName) localStorage.setItem('districtName', data.districtName);
+        saveUserDistricts(data);
         localStorage.setItem('isHeadOffice', data.isHeadOffice ? '1' : '0');
         localStorage.setItem('modules', JSON.stringify(data.modules || []));
         onLogin();

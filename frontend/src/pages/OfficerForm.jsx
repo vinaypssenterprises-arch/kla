@@ -1,4 +1,5 @@
 import { apiFetch } from '../lib/api';
+import { isSingleDistrictUser, visibleDistricts, canUseDistrictId } from '../lib/userDistricts';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
@@ -183,9 +184,14 @@ function OfficerFormInner({
   const role = localStorage.getItem('role');
   const isAdmin = role === 'admin';
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
-  const canSelectAnyDistrict = isAdmin || isHeadOffice;
+  const isGlobalUser = isAdmin || isHeadOffice;
+  // Admin / Head Office pick any district; a user with several districts picks among their own
+  const canSelectAnyDistrict = isGlobalUser || !isSingleDistrictUser();
   const userDistrictId = localStorage.getItem('districtId') || '';
   const userDistrictName = localStorage.getItem('districtName') || '';
+  const newRecordDistrictId = isGlobalUser
+    ? (isStaff ? presetDistrictId : '')
+    : (presetDistrictId && canUseDistrictId(presetDistrictId) ? presetDistrictId : userDistrictId);
 
   const { register, control, handleSubmit, watch, setValue, formState: { errors, isSubmitting } } = useForm({
     resolver: zodResolver(formSchema),
@@ -220,7 +226,7 @@ function OfficerFormInner({
           }))
         : [{ designation: '', policeStation: '', district: '', fromDate: '', toDate: '', place: '', fromYear: '', toYear: '' }]
     } : {
-      districtId: canSelectAnyDistrict ? (isStaff ? presetDistrictId : '') : userDistrictId,
+      districtId: newRecordDistrictId,
       name: '', designation: presetDesignation, workingStatus: 'Working', mobile: '',
       kgidNumber: '', dateOfJoiningDept: '', trainingPlace: '',
       trainingFromDate: '', trainingToDate: '', nativePlace: '',
@@ -243,13 +249,13 @@ function OfficerFormInner({
   }, [watchedWorkingStatus, setValue]);
 
   const districtOptions = (() => {
-    const opts = districts.map(d => ({
+    const opts = visibleDistricts(districts).map(d => ({
       value: d.id,
       label: d.shortName ? `${d.name} (${d.shortName})` : d.name
     }));
     const legacyId = isEdit
-      ? (initialData?.district && !districts.some(d => d.id === initialData.districtId) ? initialData.districtId : null)
-      : (!canSelectAnyDistrict && userDistrictId && !districts.some(d => d.id === userDistrictId) ? userDistrictId : null);
+      ? (initialData?.district && !opts.some(o => o.value === initialData.districtId) ? initialData.districtId : null)
+      : (!canSelectAnyDistrict && userDistrictId && !opts.some(o => o.value === userDistrictId) ? userDistrictId : null);
     if (legacyId) {
       const legacyLabel = isEdit ? initialData?.district?.name : (userDistrictName || 'Unknown');
       opts.push({ value: legacyId, label: legacyLabel });
@@ -306,7 +312,7 @@ function OfficerFormInner({
   }, [isStaff, staffDesignations, allDesignations, watchedDistrictId, isEdit, initialData?.designation]);
 
   // When user changes district, clear the designation field if it was set for another district
-  const prevDistrictRef = useRef(isEdit ? initialData?.districtId : (canSelectAnyDistrict ? (isStaff ? presetDistrictId : '') : userDistrictId));
+  const prevDistrictRef = useRef(isEdit ? initialData?.districtId : newRecordDistrictId);
   useEffect(() => {
     if (!isStaff && prevDistrictRef.current && prevDistrictRef.current !== watchedDistrictId) {
       setValue('designation', '', { shouldValidate: true });

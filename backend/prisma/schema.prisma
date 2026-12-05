@@ -32,6 +32,8 @@ model User {
   supervisorUser          User?        @relation("UserSupervisor", fields: [supervisorUserId], references: [id])
   supervisees             User[]       @relation("UserSupervisor")
   district                District?    @relation(fields: [districtId], references: [id])
+  // Districts this user handles besides their main one (e.g. an SP covering a neighbouring district)
+  extraDistricts          UserDistrict[]
 
   officersCreated         Officer[]    @relation("OfficerCreatedBy")
   officersUpdated         Officer[]    @relation("OfficerUpdatedBy")
@@ -77,6 +79,7 @@ model District {
   updatedAt    DateTime      @updatedAt
   officers     Officer[]
   users        User[]
+  userAccess   UserDistrict[]
   designations Designation[]
   courtCases   CourtCase[]
   staffSanctions StaffSanction[]
@@ -280,6 +283,9 @@ model CourtCase {
   caseStage             String?        // Under investigation, Final Report Submitted, Charge Sheeted, PT
   isCaseStay            String?        // Yes, No
   ccNo                  String?        // 6 digits
+  ptStage               String?        // Stage of the PT (trial) — see PT_STAGES in routes/courtCases.js
+  judgementResult       String?        // Acquittal | Conviction — only when ptStage is Judgement
+  judgementDate         DateTime?      // Date of acquittal / conviction
   ioName                String?        // IO / Holding IO Name
   ioDesignation         String?        // IO / Holding IO Designation / Rank
 
@@ -455,4 +461,18 @@ model EditRequest {
   @@index([requestedById])
   @@index([status])
   @@index([type, recordId])
+}
+
+// An additional district a user works in, besides their main district (User.districtId or their
+// designation's district). Admins and Head Office users see every district and have none.
+model UserDistrict {
+  userId     String
+  districtId String
+  createdAt  DateTime @default(now())
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  district   District @relation(fields: [districtId], references: [id], onDelete: Cascade)
+
+  @@id([userId, districtId])
+  @@index([districtId])
 }

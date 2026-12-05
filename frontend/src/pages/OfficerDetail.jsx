@@ -1,4 +1,5 @@
 import { apiFetch } from '../lib/api';
+import { canUseDistrictId } from '../lib/userDistricts';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -116,7 +117,6 @@ export default function OfficerDetail() {
 
   const role = localStorage.getItem('role');
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
-  const userDistrictId = localStorage.getItem('districtId');
   const currentUserId = localStorage.getItem('userId');
   const isStaff = !!officer?.isStaff;
   // Back returns to where the profile was opened from (the district roster keeps its filters)
@@ -127,7 +127,7 @@ export default function OfficerDetail() {
   const canEdit = (!isStaff || canWriteStaff()) && (
     role === 'admin' ||
     isHeadOffice ||
-    (userDistrictId && officer?.districtId === userDistrictId) ||
+    (!!officer?.districtId && canUseDistrictId(officer.districtId)) ||
     officer?.createdById === currentUserId);
 
   // A retired or relieved staff record is closed — go back to the district's roster

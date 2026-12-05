@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { apiFetch } from '../lib/api';
+import { myDistrictNames } from '../lib/userDistricts';
 import { MODULES, getStoredModule, storeModule, getAllowedModules, hasAccessSnapshot, refreshAccess } from '../lib/modules';
 
 const accentFor = (key, hover, badgeFrom) => ({
@@ -237,7 +238,7 @@ export default function ModuleHub({ onLogout }) {
   const fullName = localStorage.getItem('fullName');
   const email = localStorage.getItem('email');
   const role = localStorage.getItem('role');
-  const districtName = localStorage.getItem('districtName');
+  const districtNames = myDistrictNames().filter(Boolean);
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
   const isAdmin = role === 'admin';
   const firstName = (fullName || email || 'Officer').trim().split(/\s+/)[0];
@@ -247,7 +248,9 @@ export default function ModuleHub({ onLogout }) {
     ? 'State-wide · All Districts'
     : isHeadOffice
       ? 'Head Office · State-wide'
-      : districtName ? `${districtName} District` : 'Jurisdiction not assigned';
+      : districtNames.length > 1
+        ? `${districtNames.join(', ')} Districts`
+        : districtNames.length ? `${districtNames[0]} District` : 'Jurisdiction not assigned';
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);

@@ -1,4 +1,5 @@
 import { FileText, Shield, Landmark } from 'lucide-react';
+import { saveUserDistricts } from './userDistricts';
 import { apiFetch } from './api';
 
 // The workspaces a user picks from on the post-login hub (/home).
@@ -73,6 +74,8 @@ export async function refreshAccess() {
       localStorage.setItem('role', me.role);
       if (me.fullName) localStorage.setItem('fullName', me.fullName);
       setAllowedModules(me.modules);
+      if (me.role !== 'admin') localStorage.setItem('isHeadOffice', me.isHeadOffice ? '1' : '0');
+      if (Array.isArray(me.districtIds)) saveUserDistricts(me);
     }
   } catch (err) {
     console.error('Failed to refresh module access', err);

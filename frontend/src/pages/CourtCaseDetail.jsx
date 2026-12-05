@@ -9,7 +9,7 @@ import { apiFetch } from '../lib/api';
 import AgoStayTable from '../components/courtCases/AgoStayTable';
 import {
   STATUS_META, PENDING, caseStaySummary, stayCoverageLabel, petitionStatus, petitionLabel, petitionersOf,
-  daysBetween, formatDuration, formatCaseDate
+  daysBetween, formatDuration, formatCaseDate, judgementDateLabel
 } from '../lib/courtCases';
 
 const formatDateTime = (d) =>
@@ -257,6 +257,15 @@ export default function CourtCaseDetail() {
               <Item label="Court Name" className="sm:col-span-2 lg:col-span-2">{c.courtName}</Item>
               <Item label="Name of the Spl PP" className="sm:col-span-2 lg:col-span-2">{c.sppName}</Item>
               <Item label="CC No" mono className="sm:col-span-1 lg:col-span-2">{c.ccNo}</Item>
+              <Item label="Stage of the PT" className="sm:col-span-1 lg:col-span-2">{c.ptStage}</Item>
+              {c.judgementResult && (
+                <>
+                  <Item label="Judgement Result" className="sm:col-span-1 lg:col-span-2">
+                    <span className={c.judgementResult === 'Conviction' ? 'text-brick' : 'text-[#17683F]'}>{c.judgementResult}</span>
+                  </Item>
+                  <Item label={judgementDateLabel(c.judgementResult)} className="sm:col-span-1 lg:col-span-2">{formatCaseDate(c.judgementDate)}</Item>
+                </>
+              )}
             </div>
           </Section>
         )}

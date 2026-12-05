@@ -2,12 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Menu, Clock, MapPin, LayoutGrid, X, Maximize2 } from 'lucide-react';
 import { MODULES } from '../../lib/modules';
+import { districtsLabel, myDistrictNames } from '../../lib/userDistricts';
 
 export default function Header({ moduleKey = 'petitions', onToggleMobile, isFormPage = false }) {
   const activeModule = MODULES[moduleKey] || MODULES.petitions;
   const navigate = useNavigate();
   const [time, setTime] = useState(new Date());
-  const districtName = localStorage.getItem('districtName');
+  const districtName = districtsLabel();
+  const districtTitle = myDistrictNames().join(', ');
   const role = localStorage.getItem('role');
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
 
@@ -48,7 +50,7 @@ export default function Header({ moduleKey = 'petitions', onToggleMobile, isForm
               {activeModule.label} Module · {activeModule.kannada}
             </span>
             {(districtName || isHeadOffice) && (
-              <span className="hidden sm:flex items-center gap-1 text-[10px] font-semibold text-amber-200 bg-black/20 px-1.5 py-0.5 rounded border border-amber-300/40">
+              <span title={isHeadOffice ? 'Head Office' : districtTitle} className="hidden sm:flex items-center gap-1 text-[10px] font-semibold text-amber-200 bg-black/20 px-1.5 py-0.5 rounded border border-amber-300/40">
                 <MapPin className="w-2.5 h-2.5" />
                 {isHeadOffice ? 'Head Office' : districtName}
               </span>

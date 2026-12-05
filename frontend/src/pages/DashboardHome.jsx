@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../lib/api';
+import { isSingleDistrictUser, myDistrictNames } from '../lib/userDistricts';
 import {
   Shield, RotateCw, Filter, Printer, AlertCircle, MapPin, FileText, Users, Clock, Send,
   AlertTriangle, RotateCcw, FileSpreadsheet, Loader2
@@ -25,7 +26,9 @@ export default function DashboardHome() {
   const userDistrict = localStorage.getItem('districtName');
 
   // Interactive filters
-  const [selectedDistrict, setSelectedDistrict] = useState(isGlobalUser ? 'ALL' : (userDistrict || 'ALL'));
+  // One district → fixed to it; several → all of them by default, or pick one
+  const pinned = isSingleDistrictUser() && !!userDistrict;
+  const [selectedDistrict, setSelectedDistrict] = useState(pinned ? userDistrict : 'ALL');
   const [timeframe, setTimeframe] = useState('all');
   const [currentTime, setCurrentTime] = useState(new Date());
   const [exportingDept, setExportingDept] = useState(false);
@@ -225,7 +228,7 @@ export default function DashboardHome() {
             </div>
 
             {/* District dropdown */}
-            {!isGlobalUser && userDistrict ? (
+            {pinned ? (
               <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-3 py-1.5 rounded-lg shadow-2xs inline-flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-brass" />
                 {userDistrict} District Jurisdiction
@@ -236,8 +239,8 @@ export default function DashboardHome() {
                 onChange={(e) => setSelectedDistrict(e.target.value)}
                 className="text-xs bg-white border border-rule/80 rounded-lg px-2.5 py-1.5 text-ink-text font-medium focus:ring-1 focus:ring-brass focus:outline-none shadow-xs min-w-[190px]"
               >
-                <option value="ALL">All Districts (State-wide)</option>
-                {(data?.districts || []).map((dist) => (
+                <option value="ALL">{isGlobalUser ? 'All Districts (State-wide)' : 'All My Districts'}</option>
+                {(isGlobalUser ? (data?.districts || []) : myDistrictNames()).map((dist) => (
                   <option key={dist} value={dist}>
                     {dist}
                   </option>
@@ -245,12 +248,12 @@ export default function DashboardHome() {
               </select>
             )}
 
-            {isGlobalUser && selectedDistrict !== 'ALL' && (
+            {!pinned && selectedDistrict !== 'ALL' && (
               <button
                 onClick={() => setSelectedDistrict('ALL')}
                 className="text-[11px] text-maroon hover:underline font-semibold ml-1"
               >
-                Reset to State-wide
+                {isGlobalUser ? 'Reset to State-wide' : 'Show all my districts'}
               </button>
             )}
           </div>

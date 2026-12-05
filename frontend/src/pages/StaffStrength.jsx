@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '../components/ui/ToastProvider';
 import { exportTabularReportExcel } from '../lib/exports';
+import { myDistrictNames } from '../lib/userDistricts';
 import { addStaffLink, canWriteStaff, fetchStaffStrength, saveSanctionedStrength, staffListLink } from '../lib/staff';
 
 const cellKey = (districtId, designationId) => `${districtId}|${designationId}`;
@@ -32,7 +33,9 @@ export default function StaffStrength() {
   const { showError, showSuccess } = useToast();
   const isAdmin = localStorage.getItem('role') === 'admin';
   const isGlobalUser = isAdmin || localStorage.getItem('isHeadOffice') === '1';
-  const userDistrictName = localStorage.getItem('districtName') || '';
+  // "Mysuru District", or "Mysuru, Chamarajanagar, Kodagu" for a user with several districts
+  const myNames = myDistrictNames().filter(Boolean);
+  const myScope = myNames.length > 1 ? myNames.join(', ') : `${myNames[0] || localStorage.getItem('districtName') || ''} District`;
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -146,7 +149,7 @@ export default function StaffStrength() {
         bannerTitle: 'KARNATAKA LOKAYUKTA · STAFF STRENGTH',
         reportTitle: 'Staff Strength — Sanctioned, Working and Vacant (District-wise)',
         sheetName: 'Staff Strength',
-        scopeLabel: isGlobalUser ? 'State-wide (All Districts)' : `${userDistrictName} District`,
+        scopeLabel: isGlobalUser ? 'State-wide (All Districts)' : myScope,
         columns,
         rows: rows.map((r, i) => line(r.district, id => r.cells[id], r.total, i + 1)),
         totalsRow: line('TOTAL', id => data.byDesignation[id], totals),
@@ -178,7 +181,7 @@ export default function StaffStrength() {
           <h1 className="text-xl sm:text-2xl font-serif font-bold text-ink-text leading-tight">Staff Strength</h1>
           <p className="text-[12.5px] text-ink-text-soft mt-1">
             ಸಿಬ್ಬಂದಿ ಬಲ · Sanctioned strength set by the administrator; working = staff on record; vacant = sanctioned − working ·{' '}
-            <span className="font-semibold text-ink-text">{isGlobalUser ? 'State-wide' : `${userDistrictName} District`}</span>
+            <span className="font-semibold text-ink-text">{isGlobalUser ? 'State-wide' : myScope}</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
