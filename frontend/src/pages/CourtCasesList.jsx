@@ -219,8 +219,8 @@ export default function CourtCasesList() {
         </div>
       </div>
 
-      {/* Quick views — the count badge blinks so the numbers catch the eye */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3 mb-5 pt-2">
+      {/* Quick views — the count fades in once when it loads or changes, nothing repeats */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3 mb-5">
         {VIEWS.map(v => {
           const active = viewMatches(v, filters);
           const count = counts ? (v.count(counts) || 0) : null;
@@ -231,29 +231,29 @@ export default function CourtCasesList() {
               type="button"
               onClick={() => applyView(v)}
               aria-pressed={active}
-              className={`relative flex items-center gap-2.5 pl-3 pr-4 py-3 rounded-xl border-2 text-left font-bold text-[13.5px] transition-all duration-200 ${
-                active ? 'text-white shadow-md -translate-y-0.5' : 'bg-white text-ink-text hover:-translate-y-0.5 hover:shadow-sm'
+              className={`group relative flex items-center gap-3 px-3.5 py-3 rounded-xl border text-left transition-all duration-200 overflow-hidden ${
+                active ? 'text-white shadow-md' : 'bg-white text-ink-text border-rule/80 hover:shadow-sm hover:border-[#C9BE9F]'
               }`}
-              style={active ? { backgroundColor: v.color, borderColor: v.color } : { borderColor: `${v.color}33` }}
+              style={active ? { backgroundColor: v.color, borderColor: v.color } : undefined}
             >
+              {/* accent strip in the view's colour */}
+              {!active && <span className="absolute left-0 top-0 bottom-0 w-[3px]" style={{ backgroundColor: v.color }} />}
               <span
                 className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
-                style={active ? { backgroundColor: 'rgba(255,255,255,0.18)' } : { backgroundColor: `${v.color}14`, color: v.color }}
+                style={active ? { backgroundColor: 'rgba(255,255,255,0.16)' } : { backgroundColor: `${v.color}12`, color: v.color }}
               >
                 <Icon className="w-[18px] h-[18px]" />
               </span>
-              <span className="leading-tight">{v.label}</span>
-              {count !== null && (
-                <span className="absolute -top-2.5 -right-2 flex">
-                  <span className="absolute inset-0 rounded-full opacity-60 motion-safe:animate-ping" style={{ backgroundColor: v.color }} />
-                  <span
-                    className="relative min-w-[30px] h-[24px] px-2 rounded-full text-[12px] font-mono font-bold flex items-center justify-center border-2 border-white shadow-sm motion-safe:animate-pulse"
-                    style={active ? { backgroundColor: '#F4C430', color: '#1B1B1B' } : { backgroundColor: v.color, color: '#fff' }}
-                  >
-                    {count}
-                  </span>
+              <span className="flex-1 min-w-0">
+                <span className={`block text-[10.5px] font-bold uppercase tracking-[0.06em] truncate ${active ? 'text-white/80' : 'text-ink-text-soft'}`}>{v.label}</span>
+                <span
+                  key={count === null ? 'loading' : count}
+                  className={`block font-serif text-[22px] font-bold leading-tight tabular-nums ${active ? 'text-white' : 'text-ink-text'}`}
+                  style={{ animation: 'popIn .35s cubic-bezier(.16, 1, .3, 1)' }}
+                >
+                  {count === null ? '—' : count.toLocaleString('en-IN')}
                 </span>
-              )}
+              </span>
             </button>
           );
         })}

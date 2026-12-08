@@ -114,7 +114,7 @@ const parseDate = (v) => {
 };
 
 // Stage of the PT (trial), entered with the court details when the case is at PT
-const PT_STAGES = ['Hearing before charge', 'Framing of charge', 'Examination of witness', 'CrPC 313 / BNSS 351 statement', 'Judgement'];
+const PT_STAGES = ['Hearing before charge', 'Framing of charge', 'Examination of witness', 'CrPC 313 / BNSS 351 statement', 'Argument', 'Judgement'];
 const PT_JUDGEMENT = 'Judgement';
 const JUDGEMENT_RESULTS = ['Acquittal', 'Conviction'];
 
