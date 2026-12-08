@@ -347,7 +347,9 @@ router.get('/', async (req, res) => {
 
     // Petition-level filters must all hold for the same petition of the case
     const petitionWhere = [];
-    if (hcStatus === PENDING) petitionWhere.push({ hcCourtOrders: null });
+    // 'any' = the case has at least one High Court petition, whatever its outcome
+    if (hcStatus === 'any') petitionWhere.push({ id: { not: '' } });
+    else if (hcStatus === PENDING) petitionWhere.push({ hcCourtOrders: null });
     else if (QUASH_VALUES.includes(hcStatus)) petitionWhere.push({ hcCourtOrders: { in: QUASH_VALUES } });
     else if (hcStatus) petitionWhere.push({ hcCourtOrders: hcStatus });
 
@@ -528,7 +530,7 @@ router.get('/meta/analytics', async (req, res) => {
       fullStayCases: 0, partialStayCases: 0, agosUnderStay: 0, agosOutsideStay: 0,
       // AGOs by the status recorded against them
       agos: 0, agosUnderInvestigation: 0, agosChargeSheeted: 0, agosOnStay: 0,
-      slpFiled: 0, scPending: 0, scVacated: 0, scQuash: 0, sppNotInformed: 0
+      slpFiled: 0, scPending: 0, scVacated: 0, scQuash: 0, sppNotInformed: 0, scCases: 0
     };
     const stages = emptyStages();
     const types = emptyTypes();
@@ -629,6 +631,7 @@ router.get('/meta/analytics', async (req, res) => {
 
       if (petitions.length > 0) {
         totals.stayCases++;
+        if (petitions.some(p => p.scPetitionNo)) totals.scCases++;
         row.stayCases++;
         const coverage = stayCoverage(c);
         totals.agosUnderStay += coverage.agoUnderStay;

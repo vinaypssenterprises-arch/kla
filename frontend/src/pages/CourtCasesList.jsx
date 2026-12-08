@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Search, Plus, Eye, Pencil, Download, RotateCcw, MapPin, Landmark, AlertTriangle, X, FileDown, FileText, ChevronDown, ChevronUp, Users
+  Search, Plus, Eye, Pencil, Download, RotateCcw, MapPin, Landmark, AlertTriangle, X, FileDown, FileText, ChevronDown, ChevronUp, Users,
+  Layers, Scale, Gavel
 } from 'lucide-react';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
@@ -50,6 +51,18 @@ const INV_AGE_LABELS = {
   lt1y: 'under 1 year', '1to2y': '1–2 years', '2to5y': '2–5 years', '5plus': 'over 5 years', na: 'FIR date not recorded'
 };
 const SC_LABELS = { filed: 'SLP filed', Vacated: 'SC vacated', Quash: 'SC quashed' };
+const HC_LABELS = { [PENDING]: 'Stay in force', Vacated: 'Stay vacated', Quash: 'Quashed' };
+
+// Quick views above the filters; each sets caseStage / hcStatus / scStatus and clears the other two
+const VIEW_KEYS = ['caseStage', 'hcStatus', 'scStatus'];
+const VIEWS = [
+  { id: 'all', label: 'All Cases', icon: Layers, color: '#000E89', params: {}, count: c => c.total },
+  { id: 'ui', label: 'Under Investigation', icon: Search, color: '#4F67C9', params: { caseStage: 'Under investigation' }, count: c => c.stages?.ui },
+  { id: 'pt', label: 'PT (Trial)', icon: Scale, color: '#0B6E4F', params: { caseStage: 'PT' }, count: c => c.stages?.pt },
+  { id: 'hc', label: 'High Court Cases', icon: Landmark, color: '#9A6700', params: { hcStatus: 'any' }, count: c => c.stayCases },
+  { id: 'sc', label: 'Supreme Court Cases', icon: Gavel, color: '#7E2A34', params: { scStatus: 'filed' }, count: c => c.scCases }
+];
+const viewMatches = (v, filters) => VIEW_KEYS.every(k => (filters[k] || '') === (v.params[k] || ''));
 
 // Plain-language chips for the drill-down filters that have no dropdown
 function drillDownChips(filters) {
@@ -60,7 +73,8 @@ function drillDownChips(filters) {
   if (filters.judgementResult) chips.push({ key: 'judgementResult', label: `Judgement: ${filters.judgementResult}` });
   if (filters.agoStatus) chips.push({ key: 'agoStatus', label: `Has an AGO with status: ${filters.agoStatus === 'Stay' ? 'Stay' : filters.agoStatus}` });
   if (filters.sppName) chips.push({ key: 'sppName', label: filters.sppName === '__none' ? 'SPP not assigned' : `SPP: ${filters.sppName}` });
-  if (filters.scStatus) chips.push({ key: 'scStatus', label: SC_LABELS[filters.scStatus] || `SC: ${filters.scStatus}` });
+  if (filters.hcStatus && filters.hcStatus !== 'any') chips.push({ key: 'hcStatus', label: `High Court: ${HC_LABELS[filters.hcStatus] || filters.hcStatus}` });
+  if (filters.scStatus && filters.scStatus !== 'filed') chips.push({ key: 'scStatus', label: SC_LABELS[filters.scStatus] || `SC: ${filters.scStatus}` });
   return chips;
 }
 
@@ -183,13 +197,7 @@ export default function CourtCasesList() {
     }
   };
 
-  // Tabs filter the case list, so they count cases that have a petition with that status
-  const statusTabs = [
-    { value: '', label: 'All Cases', count: counts?.total },
-    { value: PENDING, label: STATUS_META.Pending.label, count: counts?.casesPending, dot: STATUS_META.Pending.color },
-    { value: 'Vacated', label: STATUS_META.Vacated.label, count: counts?.casesVacated, dot: STATUS_META.Vacated.color },
-    { value: 'Quash', label: STATUS_META.Quash.label, count: counts?.casesQuash, dot: STATUS_META.Quash.color }
-  ];
+  const applyView = (v) => setFilters(f => ({ ...f, ...Object.fromEntries(VIEW_KEYS.map(k => [k, v.params[k] || ''])) }));
   const hasFilters = search || Object.values(filters).some(Boolean);
 
   return (
@@ -211,23 +219,40 @@ export default function CourtCasesList() {
         </div>
       </div>
 
-      {/* Status tabs */}
-      <div className="flex items-center gap-1 p-1 mb-4 rounded-xl bg-parchment-2/70 border border-rule/70 w-fit max-w-full overflow-x-auto">
-        {statusTabs.map(t => {
-          const active = filters.hcStatus === t.value;
+      {/* Quick views — the count badge blinks so the numbers catch the eye */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3 mb-5 pt-2">
+        {VIEWS.map(v => {
+          const active = viewMatches(v, filters);
+          const count = counts ? (v.count(counts) || 0) : null;
+          const Icon = v.icon;
           return (
             <button
-              key={t.label}
+              key={v.id}
               type="button"
-              onClick={() => setFilter('hcStatus', t.value)}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-[12.5px] font-bold whitespace-nowrap transition-all ${
-                active ? 'bg-[#000E89] text-white shadow-xs' : 'text-ink-text-soft hover:text-ink-text hover:bg-white/70'
+              onClick={() => applyView(v)}
+              aria-pressed={active}
+              className={`relative flex items-center gap-2.5 pl-3 pr-4 py-3 rounded-xl border-2 text-left font-bold text-[13.5px] transition-all duration-200 ${
+                active ? 'text-white shadow-md -translate-y-0.5' : 'bg-white text-ink-text hover:-translate-y-0.5 hover:shadow-sm'
               }`}
+              style={active ? { backgroundColor: v.color, borderColor: v.color } : { borderColor: `${v.color}33` }}
             >
-              {t.dot && <span className="w-2 h-2 rounded-full" style={{ backgroundColor: t.dot }} />}
-              {t.label}
-              {t.count !== undefined && (
-                <span className={`text-[10.5px] font-mono px-1.5 rounded-full ${active ? 'bg-white/20' : 'bg-white border border-rule/70'}`}>{t.count}</span>
+              <span
+                className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
+                style={active ? { backgroundColor: 'rgba(255,255,255,0.18)' } : { backgroundColor: `${v.color}14`, color: v.color }}
+              >
+                <Icon className="w-[18px] h-[18px]" />
+              </span>
+              <span className="leading-tight">{v.label}</span>
+              {count !== null && (
+                <span className="absolute -top-2.5 -right-2 flex">
+                  <span className="absolute inset-0 rounded-full opacity-60 motion-safe:animate-ping" style={{ backgroundColor: v.color }} />
+                  <span
+                    className="relative min-w-[30px] h-[24px] px-2 rounded-full text-[12px] font-mono font-bold flex items-center justify-center border-2 border-white shadow-sm motion-safe:animate-pulse"
+                    style={active ? { backgroundColor: '#F4C430', color: '#1B1B1B' } : { backgroundColor: v.color, color: '#fff' }}
+                  >
+                    {count}
+                  </span>
+                </span>
               )}
             </button>
           );
