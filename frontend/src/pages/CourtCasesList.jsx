@@ -32,8 +32,37 @@ const stayTone = (st) => (
       ? 'bg-[#FCECEB] text-[#B3261E] border-[#F2C3C0]'
       : 'bg-[#FEF6E7] text-[#9A6700] border-[#F2D388]'
 );
-// sppName / scStatus have no dropdown here but still arrive from dashboard and report links
-const FILTER_KEYS = ['districtId', 'caseStage', 'caseType', 'hcBench', 'hcStatus', 'sppName', 'stayType', 'scStatus', 'attention'];
+// sppName, scStatus, ptStage, judgementResult, agoStatus, invAge and attention have no dropdown
+// here but arrive from dashboard and report links (shown in the drill-down banner)
+const FILTER_KEYS = ['districtId', 'caseStage', 'caseType', 'hcBench', 'hcStatus', 'sppName', 'stayType', 'scStatus', 'attention', 'ptStage', 'judgementResult', 'agoStatus', 'invAge'];
+
+const ATTENTION_LABELS = {
+  sppNotInformed: 'Stays where the SPP has not been informed yet',
+  hearingOverdue: 'Stays in force whose next hearing date has passed',
+  hearingUpcoming: 'Petitions with a hearing in the next 30 days',
+  noStage: 'Cases without a stage of the case',
+  ptStageMissing: 'Cases in trial (PT) without the stage of the PT',
+  courtMissing: 'Cases in trial (PT) without the court name or CC No',
+  firDateMissing: 'Cases without the FIR registration date',
+  investigationOver2y: 'Cases under investigation for more than 2 years since the FIR'
+};
+const INV_AGE_LABELS = {
+  lt1y: 'under 1 year', '1to2y': '1–2 years', '2to5y': '2–5 years', '5plus': 'over 5 years', na: 'FIR date not recorded'
+};
+const SC_LABELS = { filed: 'SLP filed', Vacated: 'SC vacated', Quash: 'SC quashed' };
+
+// Plain-language chips for the drill-down filters that have no dropdown
+function drillDownChips(filters) {
+  const chips = [];
+  if (filters.attention) chips.push({ key: 'attention', label: ATTENTION_LABELS[filters.attention] || filters.attention });
+  if (filters.invAge) chips.push({ key: 'invAge', label: `Under investigation · ${INV_AGE_LABELS[filters.invAge] || filters.invAge} since FIR` });
+  if (filters.ptStage) chips.push({ key: 'ptStage', label: filters.ptStage === '__none' ? 'Stage of the PT not recorded' : `Stage of the PT: ${filters.ptStage}` });
+  if (filters.judgementResult) chips.push({ key: 'judgementResult', label: `Judgement: ${filters.judgementResult}` });
+  if (filters.agoStatus) chips.push({ key: 'agoStatus', label: `Has an AGO with status: ${filters.agoStatus === 'Stay' ? 'Stay' : filters.agoStatus}` });
+  if (filters.sppName) chips.push({ key: 'sppName', label: filters.sppName === '__none' ? 'SPP not assigned' : `SPP: ${filters.sppName}` });
+  if (filters.scStatus) chips.push({ key: 'scStatus', label: SC_LABELS[filters.scStatus] || `SC: ${filters.scStatus}` });
+  return chips;
+}
 
 export default function CourtCasesList() {
   const navigate = useNavigate();
@@ -205,12 +234,16 @@ export default function CourtCasesList() {
         })}
       </div>
 
-      {filters.attention === 'sppNotInformed' && (
-        <div className="mb-4 flex items-center justify-between gap-3 p-3 rounded-lg bg-amber-50 border border-amber-200 text-[12.5px] font-semibold text-amber-900">
-          <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4" /> Showing stays where the SPP has not been informed yet.</span>
-          <button type="button" onClick={() => setFilter('attention', '')} className="inline-flex items-center gap-1 hover:underline">
-            <X className="w-3.5 h-3.5" /> Clear
-          </button>
+      {drillDownChips(filters).length > 0 && (
+        <div className="mb-4 flex flex-col gap-1.5">
+          {drillDownChips(filters).map(ch => (
+            <div key={ch.key} className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[12.5px] font-semibold text-amber-900">
+              <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4 flex-shrink-0" /> Showing: {ch.label}</span>
+              <button type="button" onClick={() => setFilter(ch.key, '')} className="inline-flex items-center gap-1 hover:underline flex-shrink-0">
+                <X className="w-3.5 h-3.5" /> Clear
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
@@ -244,7 +277,7 @@ export default function CourtCasesList() {
           className="w-auto min-w-[150px]"
           value={filters.caseStage}
           onChange={(val) => setFilter('caseStage', val)}
-          options={[{ value: '', label: 'All Stages' }, ...CASE_STAGES.map(s => ({ value: s, label: s }))]}
+          options={[{ value: '', label: 'All Stages' }, ...CASE_STAGES.map(s => ({ value: s, label: s })), { value: '__none', label: 'Stage not recorded' }]}
           label="Filter by Stage"
         />
         <SearchableSelect

@@ -58,6 +58,22 @@ const petitionLabel = (p) => {
 };
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+// Stage of the case, in the order a case moves through them
+const CASE_STAGES = ['Under investigation', 'Final Report Submitted', 'Charge Sheeted', 'PT'];
+const STAGE_KEYS = { 'Under investigation': 'ui', 'Final Report Submitted': 'fr', 'Charge Sheeted': 'cs', PT: 'pt' };
+const CASE_TYPES = ['Trap', 'DA', 'Criminal Misconduct'];
+const TYPE_KEYS = { Trap: 'trap', DA: 'da', 'Criminal Misconduct': 'cm' };
+// How long cases still under investigation have been open, counted from the FIR date
+const INVESTIGATION_AGE_BUCKETS = [
+  { key: 'lt1y', label: 'Under 1 year', maxDays: 365 },
+  { key: '1to2y', label: '1–2 years', maxDays: 730 },
+  { key: '2to5y', label: '2–5 years', maxDays: 1826 },
+  { key: '5plus', label: '5+ years', maxDays: Infinity },
+  { key: 'na', label: 'FIR date not recorded' }
+];
+const HEARING_WINDOW_DAYS = 30;
+const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const STAY_AGING_BUCKETS = [
   { key: 'lt6m', label: 'Under 6 months', maxDays: 182 },
   { key: '6to12m', label: '6–12 months', maxDays: 365 },
@@ -341,7 +357,14 @@ router.get('/', async (req, res) => {
 
     if (req.query.stayType) petitionWhere.push({ hcStayType: req.query.stayType });
     if (req.query.hcBench) petitionWhere.push({ hcBench: { in: benchFilterValues(req.query.hcBench) } });
-    if (req.query.attention === 'sppNotInformed') petitionWhere.push({ hcCourtOrders: null, hcCounselInformedDate: null });
+    const attention = req.query.attention || '';
+    const today = startOfToday();
+    if (attention === 'sppNotInformed') petitionWhere.push({ hcCourtOrders: null, hcCounselInformedDate: null });
+    // Next hearing date already passed while the stay is in force — the date needs updating
+    if (attention === 'hearingOverdue') petitionWhere.push({ hcCourtOrders: null, hcNextHearingDate: { lt: today } });
+    if (attention === 'hearingUpcoming') {
+      petitionWhere.push({ hcNextHearingDate: { gte: today, lt: new Date(today.getTime() + (HEARING_WINDOW_DAYS + 1) * MS_PER_DAY) } });
+    }
 
     const andClauses = [];
     if (petitionWhere.length) andClauses.push({ petitions: { some: { AND: petitionWhere } } });
@@ -376,10 +399,32 @@ router.get('/', async (req, res) => {
       });
     }
 
+    // Case-level drill-downs from the dashboard and reports
+    const caseAttention = {
+      noStage: { caseStage: null },
+      ptStageMissing: { caseStage: 'PT', ptStage: null },
+      courtMissing: { caseStage: 'PT', OR: [{ courtName: null }, { ccNo: null }] },
+      firDateMissing: { firRegDate: null },
+      investigationOver2y: { caseStage: 'Under investigation', firRegDate: { lt: new Date(today.getTime() - 730 * MS_PER_DAY) } }
+    }[attention];
+    if (caseAttention) andClauses.push(caseAttention);
+    const invAge = INVESTIGATION_AGE_BUCKETS.find(b => b.key === req.query.invAge);
+    if (invAge) {
+      const idx = INVESTIGATION_AGE_BUCKETS.indexOf(invAge);
+      const since = (days) => new Date(today.getTime() - days * MS_PER_DAY);
+      const fir = invAge.key === 'na'
+        ? null
+        : { ...(idx > 0 ? { lte: since(INVESTIGATION_AGE_BUCKETS[idx - 1].maxDays) } : {}), ...(Number.isFinite(invAge.maxDays) ? { gt: since(invAge.maxDays) } : {}) };
+      andClauses.push({ caseStage: 'Under investigation', firRegDate: fir });
+    }
+    if (req.query.ptStage) andClauses.push({ caseStage: 'PT', ptStage: req.query.ptStage === '__none' ? null : req.query.ptStage });
+    if (req.query.judgementResult) andClauses.push({ judgementResult: req.query.judgementResult });
+    if (req.query.agoStatus) andClauses.push({ agos: { some: { status: req.query.agoStatus } } });
+
     const where = {
       isActive: true,
       ...districtIdWhere(scope.ids),
-      ...(stage ? { caseStage: stage } : {}),
+      ...(stage === '__none' ? { caseStage: null } : stage ? { caseStage: stage } : {}),
       ...(caseType ? { caseType } : {}),
       ...(req.query.act ? { act: req.query.act } : {}),
       ...(req.query.courtName ? { courtName: req.query.courtName } : {}),
@@ -418,7 +463,7 @@ router.get('/meta/analytics', async (req, res) => {
     const scope = resolveDistrictIds(req.user, req.query.districtId || '');
     if (scope.error) return res.status(scope.status).json({ error: scope.error });
 
-    const cacheKey = `courtcases:analytics:${scopeKey(scope.ids)}`;
+    const cacheKey = `courtcases:analytics:v2:${scopeKey(scope.ids)}`;
     const cached = await redisClient.get(cacheKey);
     if (cached) return res.json(JSON.parse(cached));
 
@@ -442,13 +487,23 @@ router.get('/meta/analytics', async (req, res) => {
     const nowMs = Date.now();
     const emptyStatus = () => ({ total: 0, pending: 0, vacated: 0, quash: 0 });
     const emptyAging = () => Object.fromEntries(STAY_AGING_BUCKETS.map(b => [b.key, 0]));
+    const emptyStages = () => ({ ui: 0, fr: 0, cs: 0, pt: 0, none: 0 });
+    const emptyTypes = () => ({ trap: 0, da: 0, cm: 0, other: 0 });
+    const emptyAgoStatus = () => ({ ui: 0, cs: 0, stay: 0, none: 0 });
+    const emptyInvAging = () => Object.fromEntries(INVESTIGATION_AGE_BUCKETS.map(b => [b.key, 0]));
+    const emptyPtStages = () => ({ ...Object.fromEntries(PT_STAGES.map(s => [s, 0])), none: 0 });
+    const todayMs = startOfToday().getTime();
+    const upcomingLimitMs = todayMs + (HEARING_WINDOW_DAYS + 1) * MS_PER_DAY;
 
     const districtMap = new Map();
     const ensureDistrict = (id, name) => {
       if (!districtMap.has(id)) {
         districtMap.set(id, {
           districtId: id, district: name || 'Unassigned', ...emptyStatus(),
-          petitions: 0, stayCases: 0, partialStay: 0, slp: 0, sppNotInformed: 0, aging: emptyAging()
+          petitions: 0, stayCases: 0, partialStay: 0, slp: 0, sppNotInformed: 0, aging: emptyAging(),
+          stages: emptyStages(), types: emptyTypes(), agoCount: 0, agoStatus: emptyAgoStatus(),
+          invAging: emptyInvAging(), ptStages: emptyPtStages(), acquittal: 0, conviction: 0,
+          hearingsOverdue: 0, hearingsUpcoming: 0
         });
       }
       return districtMap.get(id);
@@ -475,6 +530,16 @@ router.get('/meta/analytics', async (req, res) => {
       agos: 0, agosUnderInvestigation: 0, agosChargeSheeted: 0, agosOnStay: 0,
       slpFiled: 0, scPending: 0, scVacated: 0, scQuash: 0, sppNotInformed: 0
     };
+    const stages = emptyStages();
+    const types = emptyTypes();
+    const agoStatusTotals = emptyAgoStatus();
+    const invAgingTotals = emptyInvAging();
+    const ptStageTotals = emptyPtStages();
+    const judgements = { acquittal: 0, conviction: 0 };
+    const gaps = { noStage: 0, ptStageMissing: 0, courtMissing: 0, firDateMissing: 0, stayDateMissing: 0, petitionNoMissing: 0 };
+    const firYearMap = new Map();
+    const hearingsOverdue = [];
+    const hearingsUpcoming = [];
     const lagDays = [];
     const watchlist = [];
     const sppNotInformedList = [];
@@ -511,11 +576,46 @@ router.get('/meta/analytics', async (req, res) => {
 
       const petitions = c.petitions;
 
+      // Stage and type of the case
+      const stageKey = STAGE_KEYS[c.caseStage] || 'none';
+      stages[stageKey]++; row.stages[stageKey]++;
+      const typeKey = TYPE_KEYS[c.caseType] || 'other';
+      types[typeKey]++; row.types[typeKey]++;
+      if (stageKey === 'none') gaps.noStage++;
+      if (!c.firRegDate) gaps.firDateMissing++;
+
+      // FIR year — when cases were registered, and how many of them are still under investigation
+      const firYear = c.firRegDate ? new Date(c.firRegDate).getFullYear() : null;
+      if (firYear) {
+        if (!firYearMap.has(firYear)) firYearMap.set(firYear, { year: firYear, total: 0, ...emptyStages() });
+        const y = firYearMap.get(firYear);
+        y.total++; y[stageKey]++;
+      }
+
+      // Cases still under investigation, by time since the FIR
+      if (stageKey === 'ui') {
+        const ageDays = c.firRegDate ? Math.floor((nowMs - new Date(c.firRegDate).getTime()) / MS_PER_DAY) : null;
+        const bucket = ageDays === null ? 'na' : INVESTIGATION_AGE_BUCKETS.find(b => b.maxDays && ageDays < b.maxDays).key;
+        invAgingTotals[bucket]++; row.invAging[bucket]++;
+      }
+
+      // Cases in trial: the stage of the PT and the judgement
+      if (stageKey === 'pt') {
+        const ptKey = PT_STAGES.includes(c.ptStage) ? c.ptStage : 'none';
+        ptStageTotals[ptKey]++; row.ptStages[ptKey]++;
+        if (ptKey === 'none') gaps.ptStageMissing++;
+        if (!c.courtName || !c.ccNo) gaps.courtMissing++;
+      }
+      if (c.judgementResult === 'Acquittal') { judgements.acquittal++; row.acquittal++; }
+      if (c.judgementResult === 'Conviction') { judgements.conviction++; row.conviction++; }
+
       c.agos.forEach(a => {
-        totals.agos++;
-        if (a.status === AGO_STAY) totals.agosOnStay++;
-        else if (a.status === 'Charge Sheeted') totals.agosChargeSheeted++;
-        else if (a.status === 'Under investigation') totals.agosUnderInvestigation++;
+        totals.agos++; row.agoCount++;
+        const k = a.status === AGO_STAY ? 'stay' : a.status === 'Charge Sheeted' ? 'cs' : a.status === 'Under investigation' ? 'ui' : 'none';
+        agoStatusTotals[k]++; row.agoStatus[k]++;
+        if (k === 'stay') totals.agosOnStay++;
+        else if (k === 'cs') totals.agosChargeSheeted++;
+        else if (k === 'ui') totals.agosUnderInvestigation++;
       });
 
       // SPP rows count cases; their status columns count the petitions in those cases
@@ -552,6 +652,20 @@ router.get('/meta/analytics', async (req, res) => {
         bench.total++; bench[key]++;
 
         if (p.hcStayType) stayTypeCounts[p.hcStayType] = (stayTypeCounts[p.hcStayType] || 0) + 1;
+        if (!p.hcStayDate) gaps.stayDateMissing++;
+        if (!p.hcPetitionNo) gaps.petitionNoMissing++;
+
+        // Hearings: coming up in the next 30 days, or a date already past while the stay is in force
+        if (p.hcNextHearingDate) {
+          const hMs = new Date(p.hcNextHearingDate).getTime();
+          if (hMs >= todayMs && hMs < upcomingLimitMs) {
+            row.hearingsUpcoming++;
+            hearingsUpcoming.push(summarize(c, p, { hearingDate: p.hcNextHearingDate, inDays: Math.round((hMs - todayMs) / MS_PER_DAY), order: p.hcCourtOrders || null }));
+          } else if (hMs < todayMs && key === 'pending') {
+            row.hearingsOverdue++;
+            hearingsOverdue.push(summarize(c, p, { hearingDate: p.hcNextHearingDate, daysAgo: Math.round((todayMs - hMs) / MS_PER_DAY) }));
+          }
+        }
 
         if (p.scPetitionNo) {
           totals.slpFiled++; row.slp++;
@@ -591,6 +705,8 @@ router.get('/meta/analytics', async (req, res) => {
     });
 
     watchlist.sort((a, b) => b.days - a.days);
+    hearingsUpcoming.sort((a, b) => a.inDays - b.inDays);
+    hearingsOverdue.sort((a, b) => b.daysAgo - a.daysAgo);
     sppNotInformedList.sort((a, b) => (b.days ?? -1) - (a.days ?? -1));
 
     const byDistrict = Array.from(districtMap.values()).sort((a, b) => a.district.localeCompare(b.district));
@@ -610,8 +726,25 @@ router.get('/meta/analytics', async (req, res) => {
         totalDistricts: districts.length,
         districtsWithCases: byDistrict.filter(d => d.total > 0).length,
         longPending: agingTotals['1to2y'] + agingTotals['2plus'],
-        avgSppLagDays: lagDays.length ? Math.round(lagDays.reduce((s, v) => s + v, 0) / lagDays.length) : null
+        avgSppLagDays: lagDays.length ? Math.round(lagDays.reduce((s, v) => s + v, 0) / lagDays.length) : null,
+        stages,
+        types,
+        agoStatus: agoStatusTotals,
+        invAging: invAgingTotals,
+        ptStages: ptStageTotals,
+        judgements,
+        gaps,
+        investigationOver2y: invAgingTotals['2to5y'] + invAgingTotals['5plus'],
+        hearingsUpcoming: hearingsUpcoming.length,
+        hearingsOverdue: hearingsOverdue.length
       },
+      caseStages: CASE_STAGES.map(label => ({ key: STAGE_KEYS[label], label })),
+      ptStageList: PT_STAGES,
+      investigationAgeBuckets: INVESTIGATION_AGE_BUCKETS.map(({ key, label }) => ({ key, label })),
+      hearingWindowDays: HEARING_WINDOW_DAYS,
+      byFirYear: Array.from(firYearMap.values()).sort((a, b) => a.year - b.year),
+      hearingsUpcoming,
+      hearingsOverdue,
       byDistrict,
       byBench,
       bySpp,

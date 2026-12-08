@@ -170,3 +170,21 @@ export const formatDuration = (days) => {
 };
 
 export const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
+
+/* ── Stage of the case (reports and dashboard) ───────────────────────────────────────
+ * One-hue navy ramp: light = early (under investigation) → dark = in trial. "Not recorded"
+ * stays neutral. Keys match totals.stages from /court-cases/meta/analytics. */
+export const STAGE_META = [
+  { key: 'ui', label: 'Under investigation', short: 'Under Inv.', value: 'Under investigation', color: '#AFC0EE' },
+  { key: 'fr', label: 'Final Report Submitted', short: 'FR Submitted', value: 'Final Report Submitted', color: '#6F86D6' },
+  { key: 'cs', label: 'Charge Sheeted', short: 'Charge Sheeted', value: 'Charge Sheeted', color: '#2F49B8' },
+  { key: 'pt', label: 'PT (Trial)', short: 'PT (Trial)', value: 'PT', color: '#000E89' },
+  { key: 'none', label: 'Stage not recorded', short: 'Not set', value: '__none', color: '#D9D2B4' }
+];
+export const TYPE_META = [
+  { key: 'trap', label: 'Trap', value: 'Trap' },
+  { key: 'da', label: 'DA', value: 'DA' },
+  { key: 'cm', label: 'Criminal Misconduct', value: 'Criminal Misconduct' }
+];
+// Investigation age (time since FIR), light → dark = older
+export const INV_AGE_COLORS = { lt1y: '#E7D9B0', '1to2y': '#D2AE5A', '2to5y': '#A8721A', '5plus': '#6E4A08', na: '#D9D2B4' };
