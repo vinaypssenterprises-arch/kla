@@ -117,8 +117,13 @@ const readTrialStage = (body) => {
   return { data: { ptStage, judgementResult, judgementDate } };
 };
 
+const COUNSEL_INFO_STATUSES = ['Given', 'Not Given'];
+const PARAWISE_STATUSES = ['Submitted', 'Not Submitted'];
+const HEARING_STATUSES = ['Listed', 'Not Listed'];
+
 const PETITION_TEXT_FIELDS = [
   'hcBench', 'hcCourtHall', 'hcPetitionType', 'hcPetitionNo', 'hcStayType', 'hcRespondents',
+  'hcCounselInfoStatus', 'hcParawiseStatus', 'hcHearingStatus',
   'hcCourtOrders', 'hcCounselName', 'hcClcOpinion', 'petitionerAppealToSc',
   'scPetitionType', 'scPetitionNo', 'scPetitionerName', 'scRespondents', 'scCourtOrders', 'scCounselName'
 ];
@@ -126,7 +131,7 @@ const PETITION_DATE_FIELDS = [
   ['hcPetitionDate', 'Date of Petition'],
   ['hcStayDate', 'Date of Stay'],
   ['hcCounselInformedDate', 'Info Given to IO by Counsel'],
-  ['hcParawiseRemarksDate', 'Parawise Remarks Submitted by IO'],
+  ['hcParawiseRemarksDate', 'Submitted Date (Parawise Remarks)'],
   ['hcNextHearingDate', 'Next Hearing Date'],
   ['hcClcIntimationDate', 'Intimation to CLC by Counsel'],
   ['hcClcOpinionDate', 'Opinion Date of CLC'],
@@ -168,6 +173,12 @@ const parsePetitions = (raw) => {
     const data = {};
     PETITION_TEXT_FIELDS.forEach(field => { data[field] = clean(p?.[field]); });
     PETITION_DATE_FIELDS.forEach(([field]) => { data[field] = parseDate(p?.[field]) || null; });
+    if (data.hcCounselInfoStatus === 'Not Given') data.hcCounselInformedDate = null;
+    else if (!data.hcCounselInfoStatus && data.hcCounselInformedDate) data.hcCounselInfoStatus = 'Given';
+    if (data.hcParawiseStatus === 'Not Submitted') data.hcParawiseRemarksDate = null;
+    else if (!data.hcParawiseStatus && data.hcParawiseRemarksDate) data.hcParawiseStatus = 'Submitted';
+    if (data.hcHearingStatus === 'Not Listed') data.hcNextHearingDate = null;
+    else if (!data.hcHearingStatus && data.hcNextHearingDate) data.hcHearingStatus = 'Listed';
     return { key: clean(p?.key) || `petition-${i}`, raw: p || {}, data };
   });
 };
@@ -201,6 +212,16 @@ const validatePayload = (body, agos, petitions) => {
   for (let i = 0; i < petitions.length; i++) {
     const p = petitions[i];
     const name = `Petition ${i + 1}`;
+
+    if (p.data.hcCounselInfoStatus && !COUNSEL_INFO_STATUSES.includes(p.data.hcCounselInfoStatus)) {
+      return `${name}: select a valid Information about Counsel status`;
+    }
+    if (p.data.hcParawiseStatus && !PARAWISE_STATUSES.includes(p.data.hcParawiseStatus)) {
+      return `${name}: select a valid Parawise Remarks Status`;
+    }
+    if (p.data.hcHearingStatus && !HEARING_STATUSES.includes(p.data.hcHearingStatus)) {
+      return `${name}: select a valid Hearing Status`;
+    }
 
     for (const [field, label] of PETITION_DATE_FIELDS) {
       if (p.raw[field] && parseDate(p.raw[field]) === undefined) return `${name}: ${label} is not a valid date`;

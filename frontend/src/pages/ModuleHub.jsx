@@ -365,7 +365,7 @@ export default function ModuleHub({ onLogout }) {
       insight: courtInsight,
       links: [
         { label: 'Dashboard', icon: LayoutDashboard, to: '/court-cases/dashboard' },
-        { label: 'Cases', icon: Gavel, to: '/court-cases' },
+        { label: 'Case Details', icon: Gavel, to: '/court-cases' },
         { label: 'Reports', icon: BarChart3, to: '/court-cases/reports' }
       ]
     }
@@ -498,7 +498,7 @@ export default function ModuleHub({ onLogout }) {
               </div>
               <h2 className="font-serif text-[20px] font-bold text-ink-text">No modules assigned yet</h2>
               <p className="text-[13px] text-ink-text-soft mt-1.5 leading-relaxed">
-                Your account does not have access to Petitions, Officers or Court Cases. Please contact the administrator to enable the modules you need.
+                Your account does not have access to Petitions, Officers or Case Details. Please contact the administrator to enable the modules you need.
               </p>
               <p className="text-[12.5px] font-semibold text-brass mt-2">ಮಾಡ್ಯೂಲ್ ಪ್ರವೇಶಕ್ಕಾಗಿ ನಿರ್ವಾಹಕರನ್ನು ಸಂಪರ್ಕಿಸಿ</p>
             </div>

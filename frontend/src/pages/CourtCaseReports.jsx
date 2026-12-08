@@ -301,7 +301,7 @@ export default function CourtCaseReports() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3 flex-wrap">
           <div>
-            <h2 className="text-[20px] font-serif font-bold text-ink-text tracking-tight leading-tight">Court Case Reports</h2>
+            <h2 className="text-[20px] font-serif font-bold text-ink-text tracking-tight leading-tight">Case Details Reports</h2>
             <p className="text-[11.5px] text-ink-text-soft">ನ್ಯಾಯಾಲಯ ಪ್ರಕರಣಗಳ ವರದಿಗಳು · {scopeLabel}</p>
           </div>
           <div className="flex items-center p-0.5 rounded-lg bg-stone-200/70 border border-rule/70 no-print">
@@ -360,7 +360,7 @@ export default function CourtCaseReports() {
         {canPick && !districtId && (activeTab === 'district' || activeTab === 'aging') && (
           <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-ink-text-soft cursor-pointer select-none">
             <input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} className="w-3.5 h-3.5 accent-[#000E89]" />
-            Only districts with court cases
+            Only districts with cases
           </label>
         )}
       </div>
@@ -387,14 +387,14 @@ export default function CourtCaseReports() {
       ) : !t.total ? (
         <div className="bg-[#FFFDF7] border border-rule rounded-xl py-16 text-center shadow-soft">
           <Landmark className="w-10 h-10 mx-auto text-ink-text-faint mb-3" strokeWidth={1.5} />
-          <h3 className="font-serif text-[17px] text-ink-text">No court cases on record</h3>
-          <p className="text-[12.5px] text-ink-text-soft mt-1">Reports appear once court cases are registered.</p>
-          <button type="button" className="btn btn-primary btn-sm mt-4" onClick={() => navigate('/court-cases/new')}>Add Court Case</button>
+          <h3 className="font-serif text-[17px] text-ink-text">No cases on record</h3>
+          <p className="text-[12.5px] text-ink-text-soft mt-1">Reports appear once cases are registered.</p>
+          <button type="button" className="btn btn-primary btn-sm mt-4" onClick={() => navigate('/court-cases/new')}>Add Case</button>
         </div>
       ) : (
         <>
           {activeTab === 'district' && (
-            <ReportSection title="District-wise Court Case Status" subtitle="Stay, Vacated and Quashed count High Court petitions — a case can have more than one. Click a number to open those cases.">
+            <ReportSection title="District-wise Case Status" subtitle="Stay, Vacated and Quashed count High Court petitions — a case can have more than one. Click a number to open those cases.">
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse">
                   <thead>

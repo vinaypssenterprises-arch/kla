@@ -20,6 +20,9 @@ export const judgementDateLabel = (result) => (result === 'Conviction' ? 'Convic
 
 export const HC_PETITION_TYPES = ['WP', 'Crl.Pet', 'Appeal', 'Others'];
 export const HC_COURT_ORDERS = ['Vacated', 'Quashed'];
+export const COUNSEL_INFO_STATUSES = ['Given', 'Not Given'];
+export const PARAWISE_STATUSES = ['Submitted', 'Not Submitted'];
+export const HEARING_STATUSES = ['Listed', 'Not Listed'];
 export const CLC_OPINIONS = ['Fit', 'Not Fit'];
 export const SC_PETITION_TYPES = ['Slp No', 'Crl. Diary No'];
 
@@ -63,6 +66,7 @@ export const AGO_STAY = 'Stay';
 
 export const PETITION_TEXT_FIELDS = [
   'hcBench', 'hcCourtHall', 'hcPetitionType', 'hcPetitionNo', 'hcStayType', 'hcRespondents',
+  'hcCounselInfoStatus', 'hcParawiseStatus', 'hcHearingStatus',
   'hcCourtOrders', 'hcCounselName', 'hcClcOpinion', 'petitionerAppealToSc',
   'scPetitionType', 'scPetitionNo', 'scPetitionerName', 'scRespondents', 'scCourtOrders', 'scCounselName'
 ];

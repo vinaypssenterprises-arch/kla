@@ -4,6 +4,7 @@ import SearchableSelect from '../ui/SearchableSelect';
 import { Section, Group, Field, thClass } from './FormParts';
 import {
   HC_BENCHES, HC_PETITION_TYPES, HC_COURT_ORDERS, CLC_OPINIONS, SC_PETITION_TYPES,
+  COUNSEL_INFO_STATUSES, PARAWISE_STATUSES, HEARING_STATUSES,
   STATUS_META, petitionStatus, petitionLabel, onlyCaseNo
 } from '../../lib/courtCases';
 
@@ -133,7 +134,7 @@ const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, op
           </Group>
 
           <Group title="Stay Details">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-5 gap-y-4">
+            <div className={grid4}>
               <Field label="Date of Stay">
                 <input type="date" max={today} className="app-input" value={p.hcStayDate} onChange={set('hcStayDate')} />
               </Field>
@@ -146,20 +147,44 @@ const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, op
                   placeholder="Select Stay Type"
                 />
               </Field>
-              <Field label="Info Given to IO by Counsel" help="Date the counsel informed the IO about the stay.">
-                <input type="date" max={today} className="app-input" value={p.hcCounselInformedDate} onChange={set('hcCounselInformedDate')} />
+              <Field label="Information about Counsel">
+                <select className="app-input" value={p.hcCounselInfoStatus} onChange={set('hcCounselInfoStatus')}>
+                  <option value="">Select status</option>
+                  {COUNSEL_INFO_STATUSES.map(st => <option key={st} value={st}>{st}</option>)}
+                </select>
               </Field>
+              {p.hcCounselInfoStatus === 'Given' && (
+                <Field label="Info Given to IO by Counsel" help="Date the counsel informed the IO about the stay.">
+                  <input type="date" max={today} className="app-input" value={p.hcCounselInformedDate} onChange={set('hcCounselInformedDate')} />
+                </Field>
+              )}
             </div>
           </Group>
 
           <Group title="Hearings & Orders">
             <div className={grid4}>
-              <Field label="Parawise Remarks Submitted by IO" help="Date submitted.">
-                <input type="date" max={today} className="app-input" value={p.hcParawiseRemarksDate} onChange={set('hcParawiseRemarksDate')} />
+              <Field label="Parawise Remarks Status">
+                <select className="app-input" value={p.hcParawiseStatus} onChange={set('hcParawiseStatus')}>
+                  <option value="">Select status</option>
+                  {PARAWISE_STATUSES.map(st => <option key={st} value={st}>{st}</option>)}
+                </select>
               </Field>
-              <Field label="Next Hearing Date">
-                <input type="date" className="app-input" value={p.hcNextHearingDate} onChange={set('hcNextHearingDate')} />
+              {p.hcParawiseStatus === 'Submitted' && (
+                <Field label="Submitted Date" help="Date parawise remarks submitted by IO.">
+                  <input type="date" max={today} className="app-input" value={p.hcParawiseRemarksDate} onChange={set('hcParawiseRemarksDate')} />
+                </Field>
+              )}
+              <Field label="Hearing Status">
+                <select className="app-input" value={p.hcHearingStatus} onChange={set('hcHearingStatus')}>
+                  <option value="">Select status</option>
+                  {HEARING_STATUSES.map(st => <option key={st} value={st}>{st}</option>)}
+                </select>
               </Field>
+              {p.hcHearingStatus === 'Listed' && (
+                <Field label="Next Hearing Date">
+                  <input type="date" className="app-input" value={p.hcNextHearingDate} onChange={set('hcNextHearingDate')} />
+                </Field>
+              )}
               <Field label="Orders of the Court">
                 <select className="app-input" value={p.hcCourtOrders} onChange={set('hcCourtOrders')}>
                   <option value="">Pending (Stay)</option>

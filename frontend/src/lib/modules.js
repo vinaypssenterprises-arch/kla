@@ -29,9 +29,9 @@ export const MODULES = {
   },
   courtCases: {
     key: 'courtCases',
-    label: 'Court Cases',
+    label: 'Case Details',
     kannada: 'ನ್ಯಾಯಾಲಯ ಪ್ರಕರಣಗಳು',
-    title: 'Court Case Details',
+    title: 'Case Details',
     home: '/court-cases/dashboard',
     icon: Landmark,
     color: '#7E2A34',

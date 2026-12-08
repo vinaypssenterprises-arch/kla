@@ -1,24 +1,44 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Search, Plus, Eye, Pencil, Download, RotateCcw, MapPin, Landmark, AlertTriangle, X } from 'lucide-react';
+import {
+  Search, Plus, Eye, Pencil, Download, RotateCcw, MapPin, Landmark, AlertTriangle, X, FileDown, FileText, ChevronDown, ChevronUp, Users
+} from 'lucide-react';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
 import { isSingleDistrictUser, visibleDistricts, myDistrictNames } from '../lib/userDistricts';
-import { exportCourtCasesToExcel } from '../lib/exports';
+import { exportCourtCasesToExcel, exportCourtCaseToPdf } from '../lib/exports';
 import {
-  HC_BENCHES, STATUS_META, PENDING, AGO_STATUSES, caseStaySummary, stayCoverageLabel, petitionStatus, petitionLabel,
+  HC_BENCHES, STATUS_META, PENDING, caseStaySummary, stayCoverageLabel, agoStayStatus, petitionLabel,
   daysBetween, formatDuration, formatCaseDate, fetchCourtCaseAnalytics, CASE_TYPES, CASE_STAGES
 } from '../lib/courtCases';
 
 const PAGE_SIZE = 15;
+// AGOs shown per case before "+N more" (as respondents in the petitions register)
+const AGO_PREVIEW = 3;
+
+const agoTone = (st) => (
+  st === 'Stay'
+    ? 'bg-[#FEF6E7] text-[#9A6700] border-[#F2D388]'
+    : st === 'Charge Sheeted'
+      ? 'bg-[#EEF2FB] text-[#000E89] border-[#CBD8EF]'
+      : 'bg-[#F3EFE6] text-ink-text-soft border-rule/80'
+);
+// Stay in force / vacated / quashed — colours as on the case page, always with the text label
+const stayTone = (st) => (
+  st === 'Vacated'
+    ? 'bg-[#E8F2FA] text-[#1D6FA8] border-[#BBD8EE]'
+    : st === 'Quash'
+      ? 'bg-[#FCECEB] text-[#B3261E] border-[#F2C3C0]'
+      : 'bg-[#FEF6E7] text-[#9A6700] border-[#F2D388]'
+);
 // sppName / scStatus have no dropdown here but still arrive from dashboard and report links
 const FILTER_KEYS = ['districtId', 'caseStage', 'caseType', 'hcBench', 'hcStatus', 'sppName', 'stayType', 'scStatus', 'attention'];
 
 export default function CourtCasesList() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { showError } = useToast();
+  const { showError, showSuccess } = useToast();
 
   const role = localStorage.getItem('role');
   const currentUserId = localStorage.getItem('userId');
@@ -41,6 +61,48 @@ export default function CourtCasesList() {
   const [stayTypes, setStayTypes] = useState([]);
 
   const setFilter = (key, value) => setFilters(f => ({ ...f, [key]: value }));
+
+  // Cases whose full AGO list is open
+  const [expanded, setExpanded] = useState({});
+  const toggleExpand = (id) => setExpanded(prev => ({ ...prev, [id]: !prev[id] }));
+  const expandable = cases.filter(c => (c.agos?.length || 0) > AGO_PREVIEW);
+  const allExpanded = expandable.length > 0 && expandable.every(c => expanded[c.id]);
+  const toggleExpandAll = () => {
+    const next = !allExpanded;
+    setExpanded(Object.fromEntries(expandable.map(c => [c.id, next])));
+  };
+
+  /* An AGO's name and designation can wrap onto two lines; give the status and stay cells on
+   * that line the same height so every badge stays beside its AGO. */
+  const tableRef = useRef(null);
+  const syncAgoRows = useCallback(() => {
+    const root = tableRef.current;
+    if (!root) return;
+    const cells = [...root.querySelectorAll('[data-ago-row], [data-ago-align]')];
+    cells.forEach(el => { el.style.minHeight = ''; });
+    const key = (el) => el.dataset.agoRow || el.dataset.agoAlign;
+    const heights = new Map();
+    cells.forEach(el => heights.set(key(el), Math.max(heights.get(key(el)) || 0, Math.ceil(el.getBoundingClientRect().height))));
+    cells.forEach(el => { el.style.minHeight = `${heights.get(key(el))}px`; });
+  }, []);
+  useLayoutEffect(() => { syncAgoRows(); }, [cases, expanded, loading, syncAgoRows]);
+  useEffect(() => {
+    let frame = 0;
+    const onResize = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(syncAgoRows); };
+    window.addEventListener('resize', onResize);
+    document.fonts?.ready.then(syncAgoRows).catch(() => {});
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', onResize); };
+  }, [syncAgoRows]);
+
+  const downloadSummary = async (c) => {
+    try {
+      showSuccess(`Downloading summary for ${c.crimeNo}…`);
+      await exportCourtCaseToPdf(c);
+    } catch (err) {
+      console.error('Summary PDF failed', err);
+      showError('Failed to create the summary PDF.');
+    }
+  };
 
   useEffect(() => {
     const activeOnly = (d) => (Array.isArray(d) ? d.filter(x => x.isActive) : []);
@@ -105,7 +167,7 @@ export default function CourtCasesList() {
     <div>
       <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
         <div>
-          <h2 className="text-[21px] font-serif font-semibold text-ink-text">Court Cases — All Court Cases</h2>
+          <h2 className="text-[21px] font-serif font-semibold text-ink-text">Case Details — All Cases</h2>
           <p className="text-[13.5px] text-ink-text-soft mt-1">{total} case{total === 1 ? '' : 's'} {hasFilters ? 'match the filters' : 'on record'}.</p>
         </div>
         <div className="flex items-center gap-2.5">
@@ -115,7 +177,7 @@ export default function CourtCasesList() {
           </button>
           <button type="button" className="btn btn-primary" onClick={() => navigate('/court-cases/new')}>
             <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
-            Add Court Case
+            Add Case
           </button>
         </div>
       </div>
@@ -206,6 +268,17 @@ export default function CourtCasesList() {
           options={[{ value: '', label: 'All Stay Types' }, ...stayTypes.map(s => ({ value: s.name, label: s.name }))]}
           label="Filter by Stay Type"
         />
+        {expandable.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-secondary hidden md:inline-flex"
+            onClick={toggleExpandAll}
+            title={allExpanded ? 'Collapse all AGO lists' : 'Show every AGO of every case'}
+          >
+            <Users className="w-[15px] h-[15px] text-brass" />
+            {allExpanded ? 'Collapse All' : 'Expand All'}
+          </button>
+        )}
         <button type="button" className="btn btn-secondary" onClick={resetFilters} title="Reset filters">
           <RotateCcw className="w-[15px] h-[15px]" />
           Reset
@@ -217,189 +290,286 @@ export default function CourtCasesList() {
       ) : cases.length === 0 ? (
         <div className="flex flex-col items-center text-center py-20 px-5 bg-[#FFFDF7] border border-rule rounded-m shadow-soft">
           <Landmark className="w-[52px] h-[52px] text-ink-text-faint mb-[18px]" strokeWidth={1.5} />
-          <h3 className="text-[19px] text-ink-text mb-2 font-serif">No court cases found</h3>
+          <h3 className="text-[19px] text-ink-text mb-2 font-serif">No cases found</h3>
           <p className="text-[13.5px] text-ink-text-soft mb-6 max-w-[360px]">
-            {hasFilters ? 'No court cases match these filters.' : 'Register the first High Court stay matter to start the register.'}
+            {hasFilters ? 'No cases match these filters.' : 'Register the first case to start the Case Details register.'}
           </p>
           <button type="button" className="btn btn-primary" onClick={() => navigate('/court-cases/new')}>
             <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
-            Add Court Case
+            Add Case
           </button>
         </div>
       ) : (
         <>
           <section className="bg-[#FFFDF7] border border-rule rounded-m overflow-hidden shadow-soft">
-            <div className="overflow-x-auto">
-              <table className="data-table !min-w-[1360px]">
+            <div ref={tableRef} className="overflow-x-auto">
+              <table className="data-table cc-table w-full min-w-[1560px]">
                 <thead>
                   <tr>
-                    <th>Sl</th>
-                    <th>District</th>
-                    <th>Cr. No.</th>
-                    <th>Complainant / AGOs</th>
-                    <th>Type · Act / Section</th>
-                    <th>Stage of Case</th>
-                    <th>Court & CC No</th>
-                    <th>HC Bench & Petition No</th>
-                    <th>Stay & Orders</th>
-                    <th>Supreme Court</th>
-                    <th>I.O</th>
-                    <th></th>
+                    <th className="w-[54px] text-center">Case #</th>
+                    <th className="w-[50px] text-center">Action</th>
+                    <th className="w-[120px]">District</th>
+                    <th className="min-w-[160px]">Cr. No.</th>
+                    <th className="min-w-[160px]">Complainant</th>
+                    <th className="min-w-[250px]">AGOs</th>
+                    <th className="min-w-[140px] text-center">AGO Status</th>
+                    <th className="min-w-[200px]">High Court Stay</th>
+                    <th className="w-[160px]">Act &amp; Section</th>
+                    <th className="w-[160px]">Stage &amp; Trial Court</th>
+                    <th className="w-[140px]">I.O</th>
                   </tr>
                 </thead>
                 <tbody>
                   {cases.map((c, idx) => {
-                    // A case can have several High Court petitions; the row leads with the first
                     const stay = caseStaySummary(c);
                     const petitions = stay.petitions;
-                    const first = petitions[0];
                     const coverage = stayCoverageLabel(stay);
-                    const hcOrder = first?.hcCourtOrders || null;
-                    const stayType = first?.hcStayType || null;
-                    const status = first ? petitionStatus(first) : null;
-                    const stayDate = first?.hcStayDate || null;
-                    const stayDays = status === PENDING && stayDate ? daysBetween(stayDate) : null;
                     const scPetitions = petitions.filter(p => p.scPetitionNo);
                     const canEdit = role === 'admin' || c.createdById === currentUserId;
-                    const agoCount = c.agos?.length || 0;
-                    // "2 Stay · 1 Charge Sheeted · 1 Under investigation"
-                    const agoStatusText = AGO_STATUSES
-                      .map(s => { const n = (c.agos || []).filter(a => a.status === s).length; return n ? `${n} ${s}` : null; })
-                      .filter(Boolean).join(' · ');
+                    const agos = c.agos || [];
+                    const hasMore = agos.length > AGO_PREVIEW;
+                    const isExpanded = !!expanded[c.id];
+                    const shownAgos = hasMore && !isExpanded ? agos.slice(0, AGO_PREVIEW) : agos;
+                    const actList = c.actSections?.length
+                      ? c.actSections
+                      : (c.act || c.section || c.sectionOfLaw ? [{ act: c.act, section: c.section || c.sectionOfLaw }] : []);
+
+                    // Footer under the per-AGO cells: the "+N more" toggle in the AGO column, a filler elsewhere
+                    const moreFooter = (withButton) => hasMore && (
+                      <div className="h-[28px] bg-[#FAF6EC]/80 border-t border-[#E2D9C2] flex items-center justify-center">
+                        {withButton ? (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); toggleExpand(c.id); }}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold text-[#000E89] hover:bg-[#000E89] hover:text-white transition-all shadow-xs border border-[#CBD8EF] bg-white"
+                          >
+                            {isExpanded
+                              ? <><ChevronUp className="w-3 h-3" /> Show less</>
+                              : <>+{agos.length - AGO_PREVIEW} more <ChevronDown className="w-3 h-3" /></>}
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-ink-text-faint/60 font-mono italic">{isExpanded ? '—' : `+${agos.length - AGO_PREVIEW}`}</span>
+                        )}
+                      </div>
+                    );
+                    const noAgo = (
+                      <div className="min-h-[34px] px-3 py-1.5 flex items-center text-[11.5px] text-ink-text-faint italic font-mono">—</div>
+                    );
 
                     return (
-                      <tr key={c.id} onClick={() => navigate(`/court-cases/${c.id}`)}>
-                        <td className="font-mono text-ink-text-faint">{(page - 1) * PAGE_SIZE + idx + 1}</td>
-                        <td className="font-semibold text-ink-text">{c.district?.name}</td>
-                        <td className="font-mono font-bold text-maroon whitespace-nowrap">{c.crimeNo}</td>
-                        <td className="max-w-[200px]">
-                          <div className="font-medium text-[13px] text-ink-text truncate" title={c.complainantName || ''}>
-                            {c.complainantName || <span className="text-ink-text-faint">—</span>}
-                          </div>
-                          {agoCount > 0 && (
-                            <div className="text-[11px] text-[#000E89] font-medium mt-0.5">
-                              {agoCount} AGO{agoCount === 1 ? '' : 's'} ({c.agos[0]?.name}{agoCount > 1 ? ` +${agoCount - 1}` : ''})
-                            </div>
-                          )}
-                          {agoStatusText && <div className="text-[10.5px] text-ink-text-soft mt-0.5">{agoStatusText}</div>}
-                        </td>
-                        <td className="max-w-[210px]">
-                          {c.caseType && (
-                            <span className="inline-block px-1.5 py-0.2 rounded text-[10.5px] font-bold bg-[#E8EEF9] text-[#000E89] mr-1.5 mb-0.5">
-                              {c.caseType}
+                      <tr key={c.id} onClick={() => navigate(`/court-cases/${c.id}`)} className="cursor-pointer">
+                        {/* Case number */}
+                        <td className="text-center align-middle px-2 py-2">
+                          <div className="flex flex-col items-center gap-0.5">
+                            <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-1 rounded-md bg-[#000E89] text-white font-mono font-bold text-[11px] shadow-xs">
+                              {(page - 1) * PAGE_SIZE + idx + 1}
                             </span>
-                          )}
-                          <div className="text-[12px] text-ink-text-soft truncate" title={c.actSections?.map(a => `${a.act}: ${a.section}`).join('\n') || `${c.act || ''} - ${c.section || ''}`}>
-                            {c.actSections && c.actSections.length > 0 ? (
-                              <span>
-                                {c.actSections[0].act}{c.actSections[0].section ? ` (${c.actSections[0].section})` : ''}
-                                {c.actSections.length > 1 && (
-                                  <span className="text-[#000E89] font-bold ml-1">+{c.actSections.length - 1} more</span>
-                                )}
-                              </span>
+                            <span className="text-[8.5px] font-bold tracking-wider text-[#7C88A2] uppercase">Case</span>
+                          </div>
+                        </td>
+
+                        {/* Actions: edit and summary PDF */}
+                        <td onClick={e => e.stopPropagation()} className="text-center px-1 py-1.5 align-middle">
+                          <div className="flex flex-col items-center gap-1">
+                            {canEdit ? (
+                              <button
+                                type="button"
+                                className="w-7 h-7 rounded-lg inline-flex items-center justify-center border bg-[#F4F7FC] hover:bg-[#000E89] text-[#000E89] hover:text-white border-[#CBD8EF] transition-all"
+                                title="Edit case"
+                                onClick={() => navigate(`/court-cases/${c.id}/edit`)}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
                             ) : (
-                              <span>{c.act || ''}{c.section || c.sectionOfLaw ? ` - ${c.section || c.sectionOfLaw}` : ''}</span>
-                            )}
-                          </div>
-                        </td>
-                        <td>
-                          {c.caseStage ? (
-                            <span className="font-semibold text-[12.5px] text-[#000E89]">
-                              {c.caseStage}
-                            </span>
-                          ) : <span className="text-ink-text-faint">—</span>}
-                          {c.caseStage === 'PT' && c.ptStage && (
-                            <div className="text-[11px] text-ink-text-soft">
-                              {c.ptStage}{c.judgementResult ? ` · ${c.judgementResult}` : ''}
-                            </div>
-                          )}
-                        </td>
-                        <td className="text-[12px]">
-                          <div className="text-ink-text font-medium truncate max-w-[140px]" title={c.courtName || ''}>{c.courtName || '—'}</div>
-                          {c.ccNo && <div className="text-[11px] font-mono text-ink-text-soft">CC: {c.ccNo}</div>}
-                        </td>
-                        <td>
-                          {first ? (
-                            <>
-                              <div className="font-mono text-[12.5px] font-semibold text-ink-text whitespace-nowrap">
-                                {petitionLabel(first) || '—'}
-                              </div>
-                              <div className="text-[11px] text-ink-text-soft">{first.hcBench ? `${first.hcBench} Bench` : 'Bench not recorded'}</div>
-                              {petitions.length > 1 && (
-                                <div
-                                  className="text-[11px] font-bold text-[#000E89] mt-0.5 whitespace-nowrap"
-                                  title={petitions.slice(1).map(p => `${petitionLabel(p) || 'No. not entered'}${p.hcBench ? ` · ${p.hcBench} Bench` : ''}`).join('\n')}
-                                >
-                                  +{petitions.length - 1} more petition{petitions.length === 2 ? '' : 's'}
-                                </div>
-                              )}
-                            </>
-                          ) : (
-                            <span className="text-ink-text-faint">—</span>
-                          )}
-                        </td>
-                        <td>
-                          {petitions.length === 1 ? (
-                            <div className="space-y-0.5">
-                              <span className={`stamp ${STATUS_META[status].stamp} !whitespace-normal leading-tight text-left`}>
-                                {hcOrder || stayType || STATUS_META[status].label}
-                              </span>
-                              {hcOrder && stayType && (
-                                <div className="text-[11.5px] font-semibold text-ink-text mt-1">
-                                  {stayType}
-                                </div>
-                              )}
-                              {stayDate && (
-                                <div className="text-[11px] text-ink-text-soft whitespace-nowrap">
-                                  {formatCaseDate(stayDate)}
-                                </div>
-                              )}
-                              {stayDays !== null && (
-                                <div className={`text-[10.5px] font-bold ${stayDays >= 365 ? 'text-brick' : 'text-rust'}`}>
-                                  {formatDuration(stayDays)}
-                                </div>
-                              )}
-                            </div>
-                          ) : petitions.length > 1 ? (
-                            <div className="flex flex-col items-start gap-1">
-                              {[PENDING, 'Vacated', 'Quash'].filter(s => stay.counts[s] > 0).map(s => (
-                                <span key={s} className={`stamp ${STATUS_META[s].stamp} whitespace-nowrap`}>
-                                  {stay.counts[s]} {STATUS_META[s].label}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-ink-text-faint">—</span>
-                          )}
-                          {coverage && (
-                            <div className="text-[10.5px] font-bold text-[#9A6700] mt-1 whitespace-nowrap" title="AGOs not covered by a stay remain under investigation">
-                              {coverage}
-                            </div>
-                          )}
-                        </td>
-                        <td className="text-[12px]">
-                          {scPetitions.length > 0 ? (
-                            <>
-                              <div className="font-mono font-semibold text-ink-text">{scPetitions[0].scPetitionNo}</div>
-                              <div className="text-[11px] text-ink-text-soft">{scPetitions[0].scCourtOrders || 'Pending'}</div>
-                              {scPetitions.length > 1 && (
-                                <div className="text-[11px] font-bold text-[#000E89]">+{scPetitions.length - 1} more</div>
-                              )}
-                            </>
-                          ) : <span className="text-ink-text-faint">—</span>}
-                        </td>
-                        <td className="text-[12.5px]">{c.ioName || <span className="text-ink-text-faint">—</span>}</td>
-                        <td onClick={e => e.stopPropagation()}>
-                          <div className="flex gap-1">
-                            <button type="button" className="icon-btn" title="View" onClick={() => navigate(`/court-cases/${c.id}`)}>
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            {canEdit && (
-                              <button type="button" className="icon-btn" title="Edit" onClick={() => navigate(`/court-cases/${c.id}/edit`)}>
-                                <Pencil className="w-4 h-4" />
+                              <button
+                                type="button"
+                                className="w-7 h-7 rounded-lg inline-flex items-center justify-center border bg-[#F4F7FC] hover:bg-[#000E89] text-[#000E89] hover:text-white border-[#CBD8EF] transition-all"
+                                title="View case"
+                                onClick={() => navigate(`/court-cases/${c.id}`)}
+                              >
+                                <Eye className="w-3.5 h-3.5" />
                               </button>
                             )}
+                            <button
+                              type="button"
+                              className="w-7 h-7 rounded-lg inline-flex items-center justify-center border border-emerald-300 hover:border-emerald-600 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white shadow-2xs active:scale-90 transition-all"
+                              title={`Summary Download (PDF) - ${c.crimeNo}`}
+                              aria-label={`Summary PDF ${c.crimeNo}`}
+                              onClick={() => downloadSummary(c)}
+                            >
+                              <FileDown className="w-3.5 h-3.5" />
+                            </button>
                           </div>
+                        </td>
+
+                        {/* District */}
+                        <td className="align-middle py-2 px-3 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 font-semibold text-ink-text text-[12.5px]">
+                            <MapPin className="w-3.5 h-3.5 text-brass flex-shrink-0" />
+                            <span className="truncate">{c.district?.name || '—'}</span>
+                          </div>
+                        </td>
+
+                        {/* Cr. No. */}
+                        <td className="align-middle py-2 px-3">
+                          <div className="flex flex-col items-start gap-1">
+                            <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-2 py-0.5 rounded shadow-xs whitespace-nowrap" title={c.crimeNo}>
+                              <FileText className="w-3.5 h-3.5 text-[#000E89]/70 flex-shrink-0" />
+                              {c.crimeNo}
+                            </span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {c.caseType && (
+                                <span className="inline-flex items-center text-[9.5px] font-semibold px-1.5 py-0.2 rounded border bg-slate-50 text-slate-600 border-slate-200">{c.caseType}</span>
+                              )}
+                              {c.firRegDate && (
+                                <span className="text-[10px] text-ink-text-soft font-mono whitespace-nowrap" title="Date of registration of FIR">FIR {formatCaseDate(c.firRegDate)}</span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Complainant */}
+                        <td className="align-middle py-2 px-3 max-w-[200px]">
+                          {c.complainantName ? (
+                            <div className="font-bold text-ink-text text-[13px] leading-snug line-clamp-2 break-words" title={c.complainantName}>{c.complainantName}</div>
+                          ) : (
+                            <span className="text-ink-text-faint">—</span>
+                          )}
+                        </td>
+
+                        {/* AGOs, one line each */}
+                        <td className="p-0 align-top">
+                          <div className="divide-y divide-[#E2D9C2]">
+                            {shownAgos.length ? shownAgos.map((a, i) => (
+                              <div
+                                key={a.id || i}
+                                data-ago-row={`${c.id}:${i}`}
+                                className="min-h-[34px] px-3 py-1.5 text-[12px] flex items-start gap-1.5 leading-snug"
+                                title={`${a.name}${a.designation ? ` (${a.designation})` : ''}${a.department ? ` · ${a.department}` : ''}`}
+                              >
+                                <span className="w-4 h-4 rounded-full bg-[#EAE4D2] text-[#4A3E25] text-[9.5px] font-bold flex items-center justify-center flex-shrink-0 border border-[#DDD5BE] mt-0.5">{i + 1}</span>
+                                <div className="flex-1 min-w-0">
+                                  <div className="font-bold text-ink-text text-[12.5px] break-words">{a.name || 'Unnamed'}</div>
+                                  {a.designation && <div className="text-[11px] text-ink-text-soft break-words">{a.designation}</div>}
+                                </div>
+                              </div>
+                            )) : noAgo}
+                          </div>
+                          {moreFooter(true)}
+                        </td>
+
+                        {/* AGO status, on each AGO's line */}
+                        <td className="p-0 align-top">
+                          <div className="divide-y divide-[#E2D9C2]">
+                            {shownAgos.length ? shownAgos.map((a, i) => (
+                              <div key={a.id || i} data-ago-align={`${c.id}:${i}`} className="min-h-[34px] px-2 py-1.5 flex items-center justify-center">
+                                {a.status ? (
+                                  <span className={`inline-block px-2 py-0.5 rounded-md border text-[10.5px] font-bold whitespace-nowrap ${agoTone(a.status)}`}>{a.status}</span>
+                                ) : (
+                                  <span className="text-[11.5px] text-ink-text-faint font-mono">—</span>
+                                )}
+                              </div>
+                            )) : noAgo}
+                          </div>
+                          {moreFooter(false)}
+                        </td>
+
+                        {/* High Court stay, on each AGO's line */}
+                        <td className="p-0 align-top">
+                          <div className="divide-y divide-[#E2D9C2]">
+                            {shownAgos.length ? shownAgos.map((a, i) => {
+                              const s = agoStayStatus(a, petitions);
+                              const p = s.petition;
+                              return (
+                                <div key={a.id || i} data-ago-align={`${c.id}:${i}`} className="min-h-[34px] px-2.5 py-1.5 flex flex-col justify-center gap-0.5">
+                                  {p ? (
+                                    <>
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className={`inline-block px-1.5 py-0.2 rounded border text-[10px] font-bold whitespace-nowrap ${stayTone(s.status)}`}>
+                                          {STATUS_META[s.status].label}
+                                        </span>
+                                        <span className="font-mono text-[11px] font-semibold text-ink-text truncate" title={`${petitionLabel(p) || 'No. not entered'}${p.hcBench ? ` · ${p.hcBench}` : ''}${p.hcStayType ? ` · ${p.hcStayType}` : ''}`}>
+                                          {petitionLabel(p) || 'No. not entered'}
+                                        </span>
+                                      </div>
+                                      {(p.hcStayDate || p.hcNextHearingDate) && (
+                                        <div className="text-[10px] text-ink-text-soft whitespace-nowrap">
+                                          {p.hcStayDate && <>Stay {formatCaseDate(p.hcStayDate)}</>}
+                                          {s.status === PENDING && p.hcStayDate && (() => {
+                                            const days = daysBetween(p.hcStayDate);
+                                            return <span className={`ml-1 font-bold ${days >= 365 ? 'text-brick' : 'text-rust'}`}>({formatDuration(days)})</span>;
+                                          })()}
+                                          {p.hcNextHearingDate && s.status === PENDING && <span className="block text-[#000E89] font-medium">Next: {formatCaseDate(p.hcNextHearingDate)}</span>}
+                                        </div>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <span className="text-[11.5px] text-ink-text-faint font-mono">—</span>
+                                  )}
+                                </div>
+                              );
+                            }) : noAgo}
+                          </div>
+                          {moreFooter(false)}
+                          {(coverage || scPetitions.length > 0) && (
+                            <div className="px-2.5 py-1 border-t border-[#E2D9C2] bg-[#FAF6EC]/50">
+                              {coverage && <div className="text-[10.5px] font-bold text-[#9A6700] whitespace-nowrap" title="AGOs not covered by a stay remain under investigation">{coverage}</div>}
+                              {scPetitions.length > 0 && (
+                                <div className="text-[10.5px] font-mono font-semibold text-[#000E89] truncate" title={scPetitions.map(p => `${p.scPetitionNo} (${p.scCourtOrders || 'Pending'})`).join('\n')}>
+                                  SC: {scPetitions[0].scPetitionNo}{scPetitions.length > 1 ? ` +${scPetitions.length - 1}` : ''}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Act & Section */}
+                        <td className="align-middle py-2 px-3 max-w-[180px]" title={actList.map(a => `${a.act || ''}${a.section ? ` (${a.section})` : ''}`).join('\n')}>
+                          {actList.length ? (
+                            <>
+                              <div className="text-[12px] font-medium text-ink-text truncate">{actList[0].act || '—'}</div>
+                              <div className="text-[11.5px] font-mono text-ink-text-soft truncate mt-0.5">
+                                {actList[0].section ? `Sec: ${actList[0].section}` : '—'}
+                                {actList.length > 1 && <span className="text-[#000E89] font-sans font-bold ml-1.5">+{actList.length - 1} more</span>}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-ink-text-faint">—</span>
+                          )}
+                        </td>
+
+                        {/* Stage & trial court */}
+                        <td className="align-middle py-2 px-3 max-w-[180px]">
+                          {c.caseStage ? (
+                            <div className="font-semibold text-[12.5px] text-[#000E89]">{c.caseStage}</div>
+                          ) : (
+                            <span className="text-ink-text-faint">—</span>
+                          )}
+                          {c.caseStage === 'PT' && c.ptStage && (
+                            <div className="text-[11px] text-ink-text-soft mt-0.5">
+                              {c.ptStage}
+                              {c.judgementResult && (
+                                <span className={`font-bold ${c.judgementResult === 'Conviction' ? 'text-brick' : 'text-[#17683F]'}`}> · {c.judgementResult}</span>
+                              )}
+                            </div>
+                          )}
+                          {(c.courtName || c.ccNo) && (
+                            <div className="text-[11px] text-ink-text-soft truncate mt-0.5" title={c.courtName || ''}>
+                              {c.courtName || ''}{c.courtName && c.ccNo ? ' · ' : ''}{c.ccNo ? `CC ${c.ccNo}` : ''}
+                            </div>
+                          )}
+                        </td>
+
+                        {/* I.O */}
+                        <td className="align-middle py-2 px-3 max-w-[150px]">
+                          {c.ioName ? (
+                            <>
+                              <div className="text-[12.5px] font-medium text-ink-text truncate" title={c.ioName}>{c.ioName}</div>
+                              {c.ioDesignation && <div className="text-[10.5px] text-ink-text-soft truncate" title={c.ioDesignation}>{c.ioDesignation}</div>}
+                            </>
+                          ) : (
+                            <span className="text-ink-text-faint">—</span>
+                          )}
                         </td>
                       </tr>
                     );

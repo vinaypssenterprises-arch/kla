@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, Pencil, Trash2, Landmark, Gavel, Scale, Users, Calendar, UserCheck, BookOpen
+  ArrowLeft, Pencil, Trash2, Landmark, Gavel, Scale, Users, Calendar, UserCheck, BookOpen, FileDown
 } from 'lucide-react';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
+import { exportCourtCaseToPdf } from '../lib/exports';
 import AgoStayTable from '../components/courtCases/AgoStayTable';
 import {
   STATUS_META, PENDING, caseStaySummary, stayCoverageLabel, petitionStatus, petitionLabel, petitionersOf,
@@ -111,7 +112,7 @@ export default function CourtCaseDetail() {
             onClick={() => navigate('/court-cases')}
             className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink-text-soft hover:text-ink-text mb-2 transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" /> Back to Court Cases
+            <ArrowLeft className="w-4 h-4" /> Back to Case Details
           </button>
           <div className="flex items-center gap-3 flex-wrap">
             <h2 className="text-[23px] font-serif font-bold text-ink-text">
@@ -143,6 +144,22 @@ export default function CourtCaseDetail() {
           </p>
         </div>
         <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            className="btn btn-secondary !border-emerald-300 !text-emerald-700 hover:!bg-emerald-600 hover:!text-white"
+            title="Download a PDF summary of this case"
+            onClick={async () => {
+              try {
+                showSuccess(`Downloading summary for ${c.crimeNo}…`);
+                await exportCourtCaseToPdf(c);
+              } catch (err) {
+                console.error('Summary PDF failed', err);
+                showError('Failed to create the summary PDF.');
+              }
+            }}
+          >
+            <FileDown className="w-[15px] h-[15px]" /> Summary PDF
+          </button>
           {canEdit && (
             <>
               <button
@@ -283,6 +300,9 @@ export default function CourtCaseDetail() {
                 const pStatus = petitionStatus(p);
                 const filedBy = petitionersOf(p, c.agos || []);
                 const stayDays = pStatus === PENDING && p.hcStayDate ? daysBetween(p.hcStayDate) : null;
+                const counselInfoStatus = p.hcCounselInfoStatus || (p.hcCounselInformedDate ? 'Given' : '');
+                const parawiseStatus = p.hcParawiseStatus || (p.hcParawiseRemarksDate ? 'Submitted' : '');
+                const hearingStatus = p.hcHearingStatus || (p.hcNextHearingDate ? 'Listed' : '');
                 const showSc = p.hcClcOpinion === 'Fit' || p.petitionerAppealToSc === 'Yes' ||
                   !!(p.scPetitionType || p.scPetitionNo || p.scPetitionDate || p.scPetitionerName);
 
@@ -322,9 +342,18 @@ export default function CourtCaseDetail() {
                         <Item label="Respondents">{p.hcRespondents}</Item>
                         <Item label="Date of Stay">{formatCaseDate(p.hcStayDate)}</Item>
                         <Item label="Stay Type">{p.hcStayType}</Item>
-                        <Item label="Info Given to IO by Counsel">{formatCaseDate(p.hcCounselInformedDate)}</Item>
-                        <Item label="Date of Parawise Remarks Submitted by IO">{formatCaseDate(p.hcParawiseRemarksDate)}</Item>
-                        <Item label="Next Hearing Date">{formatCaseDate(p.hcNextHearingDate)}</Item>
+                        <Item label="Information about Counsel">{counselInfoStatus}</Item>
+                        {counselInfoStatus === 'Given' && (
+                          <Item label="Info Given to IO by Counsel">{formatCaseDate(p.hcCounselInformedDate)}</Item>
+                        )}
+                        <Item label="Parawise Remarks Status">{parawiseStatus}</Item>
+                        {parawiseStatus === 'Submitted' && (
+                          <Item label="Submitted Date (Parawise Remarks)">{formatCaseDate(p.hcParawiseRemarksDate)}</Item>
+                        )}
+                        <Item label="Hearing Status">{hearingStatus}</Item>
+                        {hearingStatus === 'Listed' && (
+                          <Item label="Next Hearing Date">{formatCaseDate(p.hcNextHearingDate)}</Item>
+                        )}
                         <Item label="Orders of the Court">
                           {p.hcCourtOrders ? (
                             <span className={`stamp ${STATUS_META[pStatus].stamp}`}>{p.hcCourtOrders}</span>

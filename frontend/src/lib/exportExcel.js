@@ -1849,7 +1849,8 @@ export async function exportTabularReportExcel({
   rows,
   totalsRow = null,
   extraSheets = [],
-  fileSlug = 'Officer_Report'
+  fileSlug = 'Officer_Report',
+  fileNamePrefix = '17-A_'
 }) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = localStorage.getItem('fullName') || 'System';
@@ -1935,7 +1936,7 @@ export async function exportTabularReportExcel({
 
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-  saveAs(blob, `17-A_${fileSlug}_${now.toISOString().slice(0, 10)}.xlsx`);
+  saveAs(blob, `${fileNamePrefix}${fileSlug}_${now.toISOString().slice(0, 10)}.xlsx`);
 }
 
 /* ===========================================================================
@@ -1978,13 +1979,14 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
     caseType: c.caseType || '',
     courtName: c.courtName || '',
     sppName: c.sppName || '',
-    agoDetails: (c.agos || []).map(a => `${a.name || 'AGO'}${a.designation ? ` (${a.designation})` : ''}${a.department ? ` - ${a.department}` : ''}${a.status ? ` [${a.status}]` : ''}`).join('; '),
+    agoDetails: (c.agos || []).map(a => `${a.name || 'AGO'}${a.designation ? ` (${a.designation})` : ''}${a.department ? ` - ${a.department}${a.subDepartment ? ` / ${a.subDepartment}` : ''}` : ''}${a.status ? ` [${a.status}]` : ''}`).join('; '),
     caseStage: c.caseStage || '',
     ccNo: c.ccNo || '',
     ptStage: c.ptStage || '',
     judgementResult: c.judgementResult || '',
     judgementDate: fmt(c.judgementDate),
     ioName: c.ioName || '',
+    ioDesignation: c.ioDesignation || '',
     isCaseStay: stay.petitions.length > 0 ? 'Yes' : 'No',
     stayCoverage: coverageText(stay),
     // AGOs who are not under a stay in force — investigation continues for them
@@ -1993,34 +1995,42 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       : ''
   });
 
-  const petitionCells = (p, index, count, agos) => ({
-    petitionSl: `${index + 1} of ${count}`,
-    petitioners: petitionerNames(p, agos),
-    hcBench: p.hcBench || '',
-    hcCourtHall: p.hcCourtHall || '',
-    hcPetitionType: p.hcPetitionType || '',
-    hcPetitionNo: p.hcPetitionNo || '',
-    hcPetitionDate: fmt(p.hcPetitionDate),
-    hcStayDate: fmt(p.hcStayDate),
-    hcStayType: p.hcStayType || '',
-    hcCounselInformedDate: fmt(p.hcCounselInformedDate),
-    hcRespondents: p.hcRespondents || '',
-    hcParawiseRemarksDate: fmt(p.hcParawiseRemarksDate),
-    hcNextHearingDate: fmt(p.hcNextHearingDate),
-    hcCourtOrders: p.hcCourtOrders || 'Stay',
-    hcCounselName: p.hcCounselName || '',
-    hcClcIntimationDate: fmt(p.hcClcIntimationDate),
-    hcClcOpinion: p.hcClcOpinion || '',
-    hcClcOpinionDate: fmt(p.hcClcOpinionDate),
-    scPetitionType: p.scPetitionType || '',
-    scPetitionNo: p.scPetitionNo || '',
-    scPetitionDate: fmt(p.scPetitionDate),
-    scPetitionerName: p.scPetitionerName || '',
-    scRespondents: p.scRespondents || '',
-    scHearingDate: fmt(p.scHearingDate),
-    scCourtOrders: p.scCourtOrders || '',
-    scCounselName: p.scCounselName || ''
-  });
+  const petitionCells = (p, index, count, agos) => {
+    const counselInfoStatus = p.hcCounselInfoStatus || (p.hcCounselInformedDate ? 'Given' : '');
+    const parawiseStatus = p.hcParawiseStatus || (p.hcParawiseRemarksDate ? 'Submitted' : '');
+    const hearingStatus = p.hcHearingStatus || (p.hcNextHearingDate ? 'Listed' : '');
+    return {
+      petitionSl: `${index + 1} of ${count}`,
+      petitioners: petitionerNames(p, agos),
+      hcBench: p.hcBench || '',
+      hcCourtHall: p.hcCourtHall || '',
+      hcPetitionType: p.hcPetitionType || '',
+      hcPetitionNo: p.hcPetitionNo || '',
+      hcPetitionDate: fmt(p.hcPetitionDate),
+      hcStayDate: fmt(p.hcStayDate),
+      hcStayType: p.hcStayType || '',
+      hcCounselInfoStatus: counselInfoStatus,
+      hcCounselInformedDate: counselInfoStatus === 'Given' ? fmt(p.hcCounselInformedDate) : '',
+      hcRespondents: p.hcRespondents || '',
+      hcParawiseStatus: parawiseStatus,
+      hcParawiseRemarksDate: parawiseStatus === 'Submitted' ? fmt(p.hcParawiseRemarksDate) : '',
+      hcHearingStatus: hearingStatus,
+      hcNextHearingDate: hearingStatus === 'Listed' ? fmt(p.hcNextHearingDate) : '',
+      hcCourtOrders: p.hcCourtOrders || 'Stay',
+      hcCounselName: p.hcCounselName || '',
+      hcClcIntimationDate: fmt(p.hcClcIntimationDate),
+      hcClcOpinion: p.hcClcOpinion || '',
+      hcClcOpinionDate: fmt(p.hcClcOpinionDate),
+      scPetitionType: p.scPetitionType || '',
+      scPetitionNo: p.scPetitionNo || '',
+      scPetitionDate: fmt(p.scPetitionDate),
+      scPetitionerName: p.scPetitionerName || '',
+      scRespondents: p.scRespondents || '',
+      scHearingDate: fmt(p.scHearingDate),
+      scCourtOrders: p.scCourtOrders || '',
+      scCounselName: p.scCounselName || ''
+    };
+  };
 
   const rows = [];
   const agoRows = [];
@@ -2052,9 +2062,9 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
   });
 
   await exportTabularReportExcel({
-    bannerTitle: 'KARNATAKA LOKAYUKTA · COURT CASES REGISTER',
-    reportTitle: 'Court Case Details',
-    sheetName: 'Court Cases',
+    bannerTitle: 'KARNATAKA LOKAYUKTA · CASE DETAILS REGISTER',
+    reportTitle: 'Case Details',
+    sheetName: 'Case Details',
     scopeLabel,
     columns: [
       { header: 'Sl. No', key: 'sl', width: 7 },
@@ -2067,13 +2077,14 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       { header: 'Type of Case', key: 'caseType', width: 16 },
       { header: 'Court Name', key: 'courtName', width: 24, align: 'left' },
       { header: 'Name of the Spl PP', key: 'sppName', width: 22, align: 'left' },
-      { header: 'AGO Details', key: 'agoDetails', width: 30, align: 'left', wrap: true },
+      { header: 'AGO Details', key: 'agoDetails', width: 32, align: 'left', wrap: true },
       { header: 'Stage of the Case', key: 'caseStage', width: 18, bold: true },
       { header: 'CC No', key: 'ccNo', width: 12 },
       { header: 'Stage of the PT', key: 'ptStage', width: 22, align: 'left' },
       { header: 'Judgement Result', key: 'judgementResult', width: 14 },
       { header: 'Acquittal / Conviction Date', key: 'judgementDate', width: 16 },
       { header: 'IO / Holding IO', key: 'ioName', width: 20, align: 'left' },
+      { header: 'IO Rank / Designation', key: 'ioDesignation', width: 22, align: 'left' },
       { header: 'Is Stay?', key: 'isCaseStay', width: 10 },
       { header: 'Stay Coverage', key: 'stayCoverage', width: 22, bold: true },
       { header: 'AGOs Not Under Stay', key: 'agosWithoutStay', width: 26, align: 'left', wrap: true },
@@ -2088,9 +2099,12 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       { header: 'Date of Petition', key: 'hcPetitionDate', width: 14 },
       { header: 'Date of Stay', key: 'hcStayDate', width: 14 },
       { header: 'Stay Type', key: 'hcStayType', width: 18, align: 'left' },
+      { header: 'Information about Counsel', key: 'hcCounselInfoStatus', width: 18 },
       { header: 'Info Given to IO by Counsel', key: 'hcCounselInformedDate', width: 16 },
       { header: 'Respondents', key: 'hcRespondents', width: 16 },
-      { header: 'Date of Parawise Remarks Submitted by IO', key: 'hcParawiseRemarksDate', width: 16 },
+      { header: 'Parawise Remarks Status', key: 'hcParawiseStatus', width: 18 },
+      { header: 'Submitted Date (Parawise Remarks)', key: 'hcParawiseRemarksDate', width: 18 },
+      { header: 'Hearing Status', key: 'hcHearingStatus', width: 16 },
       { header: 'Next Hearing Date', key: 'hcNextHearingDate', width: 14 },
       { header: 'Orders of the Court (HC)', key: 'hcCourtOrders', width: 16, bold: true },
       { header: 'Name of the Counsel (HC)', key: 'hcCounselName', width: 20, align: 'left' },
@@ -2130,6 +2144,7 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       ],
       rows: agoRows
     }],
-    fileSlug: 'Court_Cases_Register'
+    fileNamePrefix: '',
+    fileSlug: 'Case_Details'
   });
 }

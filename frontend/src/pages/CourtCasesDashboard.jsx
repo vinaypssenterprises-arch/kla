@@ -160,10 +160,10 @@ export default function CourtCasesDashboard() {
                   Karnataka Lokayukta
                 </span>
                 <span className="text-[10px] uppercase tracking-wider font-mono text-ink-text-soft bg-parchment-2 px-2 py-0.5 rounded border border-rule/40">
-                  Court Cases Module · ನ್ಯಾಯಾಲಯ ಪ್ರಕರಣಗಳು
+                  Case Details Module · ನ್ಯಾಯಾಲಯ ಪ್ರಕರಣಗಳು
                 </span>
               </div>
-              <h1 className="text-xl sm:text-2xl font-serif font-bold text-ink-text mt-1 leading-tight">High Court Stay Dashboard</h1>
+              <h1 className="text-xl sm:text-2xl font-serif font-bold text-ink-text mt-1 leading-tight">Case Details Dashboard</h1>
               <p className="text-[12.5px] text-ink-text-soft mt-0.5">
                 Stays, outcomes, SPP follow-up and Supreme Court SLPs · <span className="font-semibold text-ink-text">{scopeLabel}</span>
               </p>
@@ -186,7 +186,7 @@ export default function CourtCasesDashboard() {
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/court-cases/new')}>
               <Plus className="w-4 h-4" strokeWidth={2.3} />
-              Add Court Case
+              Add Case
             </button>
           </div>
         </div>
@@ -247,12 +247,12 @@ export default function CourtCasesDashboard() {
           <div className="w-14 h-14 mx-auto rounded-2xl bg-[#F6E9EB] border border-[#E2C3C8] flex items-center justify-center mb-4">
             <Landmark className="w-7 h-7 text-maroon" />
           </div>
-          <h3 className="font-serif text-[19px] font-bold text-ink-text">No court cases registered yet</h3>
+          <h3 className="font-serif text-[19px] font-bold text-ink-text">No cases registered yet</h3>
           <p className="text-[13px] text-ink-text-soft mt-1.5 max-w-md mx-auto">
-            Register High Court stay matters to track stays, SPP follow-up, vacate / quash outcomes and Supreme Court SLPs here.
+            Register cases to track High Court stays, SPP follow-up, vacate / quash outcomes and Supreme Court SLPs here.
           </p>
           <button type="button" className="btn btn-primary mt-5" onClick={() => navigate('/court-cases/new')}>
-            <FilePlus2 className="w-4 h-4" /> Add the First Court Case
+            <FilePlus2 className="w-4 h-4" /> Add the First Case
           </button>
         </div>
       ) : (
@@ -261,7 +261,7 @@ export default function CourtCasesDashboard() {
           <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             <KpiCard
               icon={Gavel}
-              label="Total Court Cases"
+              label="Total Cases"
               value={total}
               accent="#60A5FA"
               badge={`${t.districtsWithCases || 0} Districts`}
@@ -543,7 +543,7 @@ export default function CourtCasesDashboard() {
                   </table>
                   <div className="px-5 pt-3 text-[11.5px] text-ink-text-soft">
                     {(data.watchlist || []).length > watchTop.length ? `Showing ${watchTop.length} of ${data.watchlist.length}. ` : ''}
-                    Full list in <Link to="/court-cases/reports?tab=aging" className="text-maroon font-semibold hover:underline">Court Case Reports → Stay Aging</Link>.
+                    Full list in <Link to="/court-cases/reports?tab=aging" className="text-maroon font-semibold hover:underline">Case Details Reports → Stay Aging</Link>.
                   </div>
                 </div>
               )}

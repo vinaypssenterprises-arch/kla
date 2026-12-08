@@ -288,6 +288,10 @@ function CourtCaseFormInner({
       // Older records hold Supreme Court details without the YES answer that reveals them
       const hasScData = !!(p.scPetitionType || p.scPetitionNo || p.scPetitionDate || p.scPetitionerName);
       if (!row.petitionerAppealToSc && hasScData && p.hcClcOpinion !== 'Fit') row.petitionerAppealToSc = 'Yes';
+      // Older records may hold dates without the new status dropdowns
+      if (!row.hcCounselInfoStatus && row.hcCounselInformedDate) row.hcCounselInfoStatus = 'Given';
+      if (!row.hcParawiseStatus && row.hcParawiseRemarksDate) row.hcParawiseStatus = 'Submitted';
+      if (!row.hcHearingStatus && row.hcNextHearingDate) row.hcHearingStatus = 'Listed';
       return row;
     });
     const agoRows = (initialData?.agos || []).map(a => {
@@ -589,7 +593,14 @@ function CourtCaseFormInner({
   }, [updateAgoRow]);
 
   const handlePetitionChange = useCallback((key, field, value) => {
-    setPetitions(prev => prev.map(p => (p.key === key ? { ...p, [field]: value } : p)));
+    setPetitions(prev => prev.map(p => {
+      if (p.key !== key) return p;
+      const next = { ...p, [field]: value };
+      if (field === 'hcCounselInfoStatus' && value !== 'Given') next.hcCounselInformedDate = '';
+      if (field === 'hcParawiseStatus' && value !== 'Submitted') next.hcParawiseRemarksDate = '';
+      if (field === 'hcHearingStatus' && value !== 'Listed') next.hcNextHearingDate = '';
+      return next;
+    }));
   }, []);
 
   // Petitions are numbered in the order their first petitioner appears in the AGO table
@@ -745,7 +756,17 @@ function CourtCaseFormInner({
         const showSc = p.hcClcOpinion === 'Fit' || p.petitionerAppealToSc === 'Yes';
         const row = { key: p.key };
         [...PETITION_TEXT_FIELDS, ...PETITION_DATE_FIELDS].forEach(f => {
-          row[f] = f.startsWith('sc') && !showSc ? null : (p[f].trim() || null);
+          if (f.startsWith('sc') && !showSc) {
+            row[f] = null;
+          } else if (f === 'hcCounselInformedDate' && p.hcCounselInfoStatus !== 'Given') {
+            row[f] = null;
+          } else if (f === 'hcParawiseRemarksDate' && p.hcParawiseStatus !== 'Submitted') {
+            row[f] = null;
+          } else if (f === 'hcNextHearingDate' && p.hcHearingStatus !== 'Listed') {
+            row[f] = null;
+          } else {
+            row[f] = p[f].trim() || null;
+          }
         });
         return row;
       })
@@ -789,10 +810,10 @@ function CourtCaseFormInner({
               onClick={() => navigate('/court-cases')}
               className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink-text-soft hover:text-ink-text mb-1.5 transition-colors"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Back to Court Cases
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to Case Details
             </button>
             <h2 className="text-[22px] font-serif font-semibold text-ink-text leading-tight">
-              {isEdit ? 'Edit Court Case' : 'Register New Court Case'}
+              {isEdit ? 'Edit Case Details' : 'Register New Case'}
             </h2>
             <p className="text-[13px] text-ink-text-soft mt-1">
               {isEdit
@@ -806,7 +827,7 @@ function CourtCaseFormInner({
             </button>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
               <Save className="w-4 h-4" />
-              {submitting ? 'Saving…' : (isEdit ? 'Save Changes' : 'Register Court Case')}
+              {submitting ? 'Saving…' : (isEdit ? 'Save Changes' : 'Register Case')}
             </button>
           </div>
         </div>

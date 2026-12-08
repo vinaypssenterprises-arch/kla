@@ -751,3 +751,259 @@ export function exportOfficerProfileToPdf(officer) {
   const cleanName = (officerName || 'Officer').replace(/[/\\?%*:|"<> ]/g, '_');
   doc.save(`Lokayukta_Officer_${cleanName}.pdf`);
 }
+
+/**
+ * Case summary PDF for one Case Details (court case) record — the same sections as the
+ * case page: Case & FIR, Act & Section, AGOs with their status and stay, Court details,
+ * each High Court petition (with Supreme Court appeal, if any).
+ *
+ * @param {Object} c - court case with district, agos, actSections and petitions
+ */
+export function exportCourtCaseToPdf(c) {
+  if (!c) return;
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 36;
+  const contentWidth = pageWidth - margin * 2;
+
+  const NAVY = [0, 14, 137];
+  const GOLD = [201, 161, 94];
+  const DARK_SLATE = [30, 41, 59];
+  const MUTED_GRAY = [100, 116, 139];
+  const LIGHT_BG = [248, 250, 252];
+  const BORDER_COLOR = [226, 232, 240];
+  const AMBER = [154, 103, 0];
+  const BLUE = [29, 111, 168];
+  const RED = [179, 38, 30];
+  const GREEN = [23, 104, 63];
+
+  const sectionHeaderStyles = { fillColor: NAVY, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9, cellPadding: 5 };
+  const subHeadStyles = { fillColor: [238, 242, 250], textColor: NAVY, fontStyle: 'bold', fontSize: 8 };
+  const defaultTableStyles = { fontSize: 8.5, cellPadding: 4.5, lineColor: BORDER_COLOR, lineWidth: 0.5, textColor: DARK_SLATE };
+  const label = (text) => ({ content: text, styles: { fontStyle: 'bold', textColor: NAVY } });
+  const val = (v) => (v === null || v === undefined || v === '' ? '—' : String(v));
+  const empty = (text, colSpan) => [[{ content: text, colSpan, styles: { halign: 'center', fontStyle: 'italic', textColor: MUTED_GRAY } }]];
+
+  // High Court order on a petition: no order yet = stay in force
+  const orderOf = (p) => {
+    const o = (p?.hcCourtOrders || '').trim();
+    if (/^quash/i.test(o)) return { text: 'Quashed', color: RED };
+    if (/^vacat/i.test(o)) return { text: 'Vacated', color: BLUE };
+    return { text: 'Stay in force', color: AMBER };
+  };
+  const petitionNo = (p) => {
+    if (!p?.hcPetitionNo) return 'No. not entered';
+    return /^[A-Za-z]/.test(p.hcPetitionNo) || !p.hcPetitionType ? p.hcPetitionNo : `${p.hcPetitionType} ${p.hcPetitionNo}`;
+  };
+
+  const petitions = Array.isArray(c.petitions) ? c.petitions : [];
+  const agos = Array.isArray(c.agos) ? c.agos : [];
+
+  const ensureRoom = (needed) => {
+    if (y + needed > pageHeight - margin - 14) { doc.addPage(); y = margin + 10; }
+  };
+  const fourCol = { 0: { cellWidth: 120, fillColor: LIGHT_BG }, 1: { cellWidth: 140 }, 2: { cellWidth: 120, fillColor: LIGHT_BG }, 3: { cellWidth: contentWidth - 380 } };
+  const kvTable = (title, rows) => {
+    autoTable(doc, {
+      startY: y,
+      head: [[{ content: title, colSpan: 4, styles: sectionHeaderStyles }]],
+      body: rows,
+      theme: 'grid',
+      styles: defaultTableStyles,
+      columnStyles: fourCol,
+      margin: { left: margin, right: margin }
+    });
+    y = doc.lastAutoTable.finalY + 10;
+  };
+
+  // Letterhead
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, pageWidth, 7, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(0, 7, pageWidth, 3, 'F');
+  let y = 28;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(...NAVY);
+  doc.text('KARNATAKA LOKAYUKTA', pageWidth / 2, y, { align: 'center' });
+  y += 14;
+  doc.setFontSize(10);
+  doc.setTextColor(60, 60, 60);
+  doc.text('POLICE WING · CASE DETAILS SUMMARY', pageWidth / 2, y, { align: 'center' });
+  y += 12;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(...MUTED_GRAY);
+  doc.text('M.S. Building, Dr. B.R. Ambedkar Veedhi, Bengaluru - 560001', pageWidth / 2, y, { align: 'center' });
+  y += 8;
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.75);
+  doc.line(margin, y, pageWidth - margin, y);
+
+  // Case banner: Cr. No. on the left, stage / overall stay on the right
+  y += 12;
+  doc.setFillColor(...LIGHT_BG);
+  doc.setDrawColor(213, 204, 168);
+  doc.roundedRect(margin, y, contentWidth, 28, 4, 4, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(...NAVY);
+  doc.text(`CR. NO: ${val(c.crimeNo)}`, margin + 12, y + 18);
+  const stayCount = petitions.filter(p => orderOf(p).text === 'Stay in force').length;
+  const right = [c.district?.name, c.caseType, c.caseStage, stayCount ? `STAY IN FORCE (${stayCount})` : null]
+    .filter(Boolean).join('  ·  ').toUpperCase();
+  doc.setFontSize(8.5);
+  doc.setTextColor(140, 60, 20);
+  doc.text(right, pageWidth - margin - 12, y + 18, { align: 'right' });
+  y += 34;
+
+  // I. Case & FIR Details
+  kvTable('I. CASE & FIR DETAILS', [
+    [label('District:'), val(c.district?.name), label('Cr. No.:'), val(c.crimeNo)],
+    [label('Complainant Name:'), val(c.complainantName), label('Date of Registration FIR:'), formatDate(c.firRegDate)],
+    [label('Type of Case:'), val(c.caseType), label('Stage of the Case:'), val(c.caseStage)],
+    [label('IO / Holding IO:'), val(c.ioName), label('IO Rank:'), val(c.ioDesignation)]
+  ]);
+
+  // II. Act & Section
+  const acts = Array.isArray(c.actSections) && c.actSections.length
+    ? c.actSections
+    : (c.act || c.section || c.sectionOfLaw ? [{ act: c.act, section: c.section || c.sectionOfLaw }] : []);
+  autoTable(doc, {
+    startY: y,
+    head: [[{ content: 'II. ACT & SECTION', colSpan: 3, styles: sectionHeaderStyles }], ['#', 'Act', 'Section']],
+    body: acts.length ? acts.map((a, i) => [String(i + 1), val(a.act), val(a.section)]) : empty('No Acts and Sections recorded.', 3),
+    theme: 'grid',
+    styles: defaultTableStyles,
+    headStyles: subHeadStyles,
+    columnStyles: { 0: { cellWidth: 24, halign: 'center' }, 1: { cellWidth: 300, fontStyle: 'bold' }, 2: { cellWidth: contentWidth - 324 } },
+    margin: { left: margin, right: margin }
+  });
+  y = doc.lastAutoTable.finalY + 10;
+
+  // III. AGOs — status and, for those on stay, the petition they filed and its order
+  ensureRoom(80);
+  autoTable(doc, {
+    startY: y,
+    head: [
+      [{ content: `III. AGO DETAILS (ACCUSED GOVERNMENT OFFICIALS) — ${agos.length}`, colSpan: 6, styles: sectionHeaderStyles }],
+      ['#', 'Name of the AGO', 'Designation', 'Department', 'Status', 'High Court Stay']
+    ],
+    body: agos.length
+      ? agos.map((a, i) => {
+        const p = a.petitionId ? petitions.find(x => x.id === a.petitionId) : null;
+        const o = p ? orderOf(p) : null;
+        return [
+          String(i + 1),
+          val(a.name),
+          val(a.designation),
+          [a.department, a.subDepartment].filter(Boolean).join(' / ') || '—',
+          { content: val(a.status), styles: { fontStyle: 'bold', textColor: a.status === 'Stay' ? AMBER : a.status === 'Charge Sheeted' ? NAVY : DARK_SLATE } },
+          p
+            ? { content: `${petitionNo(p)}${p.hcBench ? ` · ${p.hcBench}` : ''}\n${o.text}${p.hcStayDate ? ` · ${formatDate(p.hcStayDate)}` : ''}`, styles: { textColor: o.color, fontStyle: 'bold' } }
+            : '—'
+        ];
+      })
+      : empty('No AGOs recorded for this case.', 6),
+    theme: 'grid',
+    styles: defaultTableStyles,
+    headStyles: subHeadStyles,
+    columnStyles: {
+      0: { cellWidth: 22, halign: 'center' },
+      1: { cellWidth: 100, fontStyle: 'bold' },
+      2: { cellWidth: 90 },
+      3: { cellWidth: 100 },
+      4: { cellWidth: 80 },
+      5: { cellWidth: contentWidth - 392 }
+    },
+    margin: { left: margin, right: margin }
+  });
+  y = doc.lastAutoTable.finalY + 10;
+
+  // IV. Court details (trial court)
+  let n = 4;
+  const roman = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  if (c.courtName || c.sppName || c.ccNo || c.ptStage) {
+    ensureRoom(80);
+    const rows = [
+      [label('Court Name:'), { content: val(c.courtName), colSpan: 3 }],
+      [label('Name of the Spl PP:'), val(c.sppName), label('CC No:'), val(c.ccNo)],
+      [label('Stage of the PT:'), { content: val(c.ptStage), colSpan: 3 }]
+    ];
+    if (c.judgementResult) {
+      rows.push([
+        label('Judgement Result:'),
+        { content: c.judgementResult, styles: { fontStyle: 'bold', textColor: c.judgementResult === 'Conviction' ? RED : GREEN } },
+        label(c.judgementResult === 'Conviction' ? 'Conviction Date:' : 'Acquittal Date:'),
+        formatDate(c.judgementDate)
+      ]);
+    }
+    kvTable(`${roman[n++]}. COURT DETAILS`, rows);
+  }
+
+  // One block per High Court petition, with the AGOs who filed it and any Supreme Court appeal
+  petitions.forEach((p, i) => {
+    ensureRoom(140);
+    const o = orderOf(p);
+    const filedBy = agos.filter(a => a.petitionId === p.id).map(a => a.name).filter(Boolean).join(', ');
+    const title = `${roman[n] || n}. HON'BLE HIGH COURT — STAY DETAILS${petitions.length > 1 ? ` (PETITION ${i + 1} OF ${petitions.length})` : ''}`;
+    kvTable(title, [
+      [label('Petition No.:'), { content: petitionNo(p), styles: { fontStyle: 'bold' } }, label('Order / Status:'), { content: p.hcCourtOrders || o.text, styles: { fontStyle: 'bold', textColor: o.color } }],
+      [label('Filed by (AGOs):'), { content: filedBy || '—', colSpan: 3 }],
+      [label('Bench:'), val(p.hcBench), label('Court Hall:'), val(p.hcCourtHall)],
+      [label('Date of Petition:'), formatDate(p.hcPetitionDate), label('Respondents:'), val(p.hcRespondents)],
+      [label('Date of Stay:'), formatDate(p.hcStayDate), label('Stay Type:'), val(p.hcStayType)],
+      [label('Information about Counsel:'), val(p.hcCounselInfoStatus), label('Info Given to IO:'), formatDate(p.hcCounselInformedDate)],
+      [label('Parawise Remarks:'), val(p.hcParawiseStatus), label('Submitted Date:'), formatDate(p.hcParawiseRemarksDate)],
+      [label('Hearing Status:'), val(p.hcHearingStatus), label('Next Hearing Date:'), formatDate(p.hcNextHearingDate)],
+      [label('Name of the Counsel:'), val(p.hcCounselName), label('Intimation to CLC:'), formatDate(p.hcClcIntimationDate)],
+      [label('Opinion of CLC:'), val(p.hcClcOpinion), label('Opinion Date:'), formatDate(p.hcClcOpinionDate)],
+      [label('Appeal to Supreme Court:'), { content: val(p.petitionerAppealToSc), colSpan: 3 }]
+    ]);
+    if (p.scPetitionNo || p.scPetitionType || p.scCourtOrders) {
+      ensureRoom(90);
+      kvTable(`HON'BLE SUPREME COURT${petitions.length > 1 ? ` (FROM PETITION ${i + 1})` : ''}`, [
+        [label('Petition Type:'), val(p.scPetitionType), label('Petition / Diary No.:'), val(p.scPetitionNo)],
+        [label('Date of Petition:'), formatDate(p.scPetitionDate), label('Hearing Date:'), formatDate(p.scHearingDate)],
+        [label('Petitioner Name:'), val(p.scPetitionerName), label('Respondents:'), val(p.scRespondents)],
+        [label('Orders of the Court:'), val(p.scCourtOrders), label('Name of the Counsel:'), val(p.scCounselName)]
+      ]);
+    }
+    n++;
+  });
+
+  // Verification box
+  y += 4;
+  ensureRoom(60);
+  doc.setDrawColor(213, 204, 168);
+  doc.setFillColor(...LIGHT_BG);
+  doc.roundedRect(margin, y, contentWidth, 48, 4, 4, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...NAVY);
+  doc.text('OFFICIAL RECORD VERIFICATION', margin + 10, y + 13);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...MUTED_GRAY);
+  const printed = new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+  doc.text('Case summary generated from the Karnataka Lokayukta Case Details register.', margin + 10, y + 24);
+  doc.text(`Generated on: ${printed} IST | Last updated: ${c.updatedAt ? formatDate(c.updatedAt) : '—'}`, margin + 10, y + 35);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(60, 60, 60);
+  doc.text('Investigating / Competent Officer Signature', pageWidth - margin - 12, y + 35, { align: 'right' });
+
+  const totalPages = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(140, 140, 140);
+    doc.text(`Karnataka Lokayukta · Case Details Summary · Cr. No. ${c.crimeNo || '—'} · Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 12, { align: 'center' });
+  }
+
+  const cleanNo = (c.crimeNo || 'case').replace(/[/\\?%*:|"<> ]/g, '-');
+  doc.save(`Lokayukta_Case_Summary_${cleanNo}.pdf`);
+}

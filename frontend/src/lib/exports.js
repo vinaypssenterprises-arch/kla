@@ -17,3 +17,4 @@ export const exportCourtCasesToExcel = lazy(excel, 'exportCourtCasesToExcel');
 
 export const exportPetitionToPdf = lazy(pdf, 'exportPetitionToPdf');
 export const exportOfficerProfileToPdf = lazy(pdf, 'exportOfficerProfileToPdf');
+export const exportCourtCaseToPdf = lazy(pdf, 'exportCourtCaseToPdf');

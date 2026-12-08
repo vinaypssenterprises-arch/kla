@@ -391,9 +391,12 @@ model CourtCasePetition {
   hcPetitionDate        DateTime?
   hcStayDate            DateTime?
   hcStayType            String?   // Master
+  hcCounselInfoStatus   String?   // Given, Not Given
   hcCounselInformedDate DateTime? // Info given to IO by Counsel
   hcRespondents         String?
+  hcParawiseStatus      String?   // Submitted, Not Submitted
   hcParawiseRemarksDate DateTime?
+  hcHearingStatus       String?   // Listed, Not Listed
   hcNextHearingDate     DateTime?
   hcCourtOrders         String?   // null = pending / stay in force, Vacated, Quashed
   hcCounselName         String?

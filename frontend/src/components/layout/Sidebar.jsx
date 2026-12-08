@@ -43,8 +43,8 @@ const MODULE_MENUS = {
   ],
   courtCases: [
     { type: 'link', key: 'court-dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/court-cases/dashboard', end: true },
-    // One link: the court cases page has its own "Add Court Case" button
-    { type: 'link', key: 'court-register', label: 'Court Cases', icon: Gavel, path: '/court-cases', match: isCourtCaseRegisterPath },
+    // One link: the case details page has its own "Add Case" button
+    { type: 'link', key: 'court-register', label: 'Case Details', icon: Gavel, path: '/court-cases', match: isCourtCaseRegisterPath },
     { type: 'link', key: 'court-reports', label: 'Reports', icon: BarChart3, path: '/court-cases/reports' }
   ]
 };
