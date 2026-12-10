@@ -70,8 +70,8 @@ export default function Layout({ onLogout }) {
       {/* Sidebar is completely hidden when on full-screen form pages */}
       {!isFormPage && (
         <aside
-          className={`fixed inset-y-0 left-0 z-50 bg-[#000E89] border-r border-[#1B2B99] shadow-[4px_0_24px_rgba(0,14,137,0.35)] flex flex-col transition-all duration-300 ease-in-out w-[250px]
-            ${collapsed ? 'lg:w-[76px]' : 'lg:w-[250px]'}
+          className={`fixed inset-y-0 left-0 z-50 bg-[#000E89] border-r border-[#1B2B99] shadow-[4px_0_24px_rgba(0,14,137,0.35)] flex flex-col transition-all duration-300 ease-in-out w-[216px]
+            ${collapsed ? 'lg:w-[60px]' : 'lg:w-[216px]'}
             ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
         >
           <button
@@ -79,25 +79,25 @@ export default function Layout({ onLogout }) {
             onClick={toggleCollapse}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden lg:flex absolute top-[33px] -right-3.5 -translate-y-1/2 w-7 h-7 rounded-full items-center justify-center
+            className="hidden lg:flex absolute top-[22px] -right-3 -translate-y-1/2 w-6 h-6 rounded-full items-center justify-center
               bg-yellow-400 text-[#000E89] border-2 border-white shadow-[0_2px_8px_rgba(0,0,0,0.25)]
               hover:bg-yellow-300 hover:scale-110 active:scale-95 transition-all duration-200 z-50 font-bold"
           >
-            {collapsed ? <ChevronRight className="w-[15px] h-[15px]" strokeWidth={2.5} /> : <ChevronLeft className="w-[15px] h-[15px]" strokeWidth={2.5} />}
+            {collapsed ? <ChevronRight className="w-[13px] h-[13px]" strokeWidth={2.6} /> : <ChevronLeft className="w-[13px] h-[13px]" strokeWidth={2.6} />}
           </button>
 
-          <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/20 flex-shrink-0 bg-white/[0.04]">
-            <div className="w-[38px] h-[38px] rounded-full p-[1.5px] bg-gradient-to-b from-[#FFF2D6] via-[#C9A15E] to-[#0015A8] flex-shrink-0 shadow-md overflow-hidden flex items-center justify-center bg-white" title="ಕರ್ನಾಟಕ ಲೋಕಾಯುಕ್ತ · Karnataka Lokayukta">
+          <div className={`flex items-center gap-2.5 h-[44px] border-b border-white/20 flex-shrink-0 bg-white/[0.04] ${collapsed ? 'lg:justify-center lg:px-0 px-3' : 'px-3'}`}>
+            <div className="w-[30px] h-[30px] rounded-full p-[1.5px] bg-gradient-to-b from-[#FFF2D6] via-[#C9A15E] to-[#0015A8] flex-shrink-0 shadow-md overflow-hidden flex items-center justify-center bg-white" title="ಕರ್ನಾಟಕ ಲೋಕಾಯುಕ್ತ · Karnataka Lokayukta">
               <img 
                 src="/lokayukta-emblem.png" 
                 alt="Lokayukta" 
-                className="w-[30px] h-[30px] object-contain select-none pointer-events-none" 
+                className="w-[24px] h-[24px] object-contain select-none pointer-events-none" 
               />
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <div className="text-[13px] font-serif font-bold text-white leading-tight truncate">ಕರ್ನಾಟಕ ಲೋಕಾಯುಕ್ತ</div>
-                <div className="text-[10.5px] text-yellow-300 font-semibold leading-tight truncate mt-0.5">{activeModule.label} · {activeModule.kannada}</div>
+                <div className="text-[12.5px] font-serif font-bold text-white leading-tight truncate">ಕರ್ನಾಟಕ ಲೋಕಾಯುಕ್ತ</div>
+                <div className="text-[10px] text-yellow-300 font-semibold leading-tight truncate">{activeModule.label} · {activeModule.kannada}</div>
               </div>
             )}
             <button type="button" className="ml-auto icon-btn-dark lg:hidden flex-shrink-0 text-white" onClick={() => setMobileOpen(false)} title="Close menu">
@@ -112,16 +112,16 @@ export default function Layout({ onLogout }) {
             onLinkClick={() => setMobileOpen(false)}
           />
 
-          <div className="px-3 py-3.5 border-t border-white/20 flex-shrink-0 bg-white/[0.05]">
+          <div className="px-2 py-2 border-t border-white/20 flex-shrink-0 bg-white/[0.05]">
             <UserMenu collapsed={collapsed} onLogout={onLogout} />
           </div>
         </aside>
       )}
 
       {/* Main Container: pl-0 on full-screen form pages, otherwise padded for sidebar */}
-      <div className={`transition-all duration-300 ease-in-out ${isFormPage ? 'pl-0' : (collapsed ? 'lg:pl-[76px]' : 'lg:pl-[250px]')}`}>
+      <div className={`transition-all duration-300 ease-in-out ${isFormPage ? 'pl-0' : (collapsed ? 'lg:pl-[60px]' : 'lg:pl-[216px]')}`}>
         <Header moduleKey={moduleKey} onToggleMobile={() => setMobileOpen(true)} isFormPage={isFormPage} />
-        <main className={isFormPage ? "p-4 sm:p-6 lg:p-8 w-full max-w-full" : "p-5 lg:p-7"}>
+        <main className={isFormPage ? "p-3 sm:p-5 lg:p-6 w-full max-w-full" : "p-3 sm:p-4 lg:px-5 lg:py-4"}>
           <Outlet />
         </main>
       </div>

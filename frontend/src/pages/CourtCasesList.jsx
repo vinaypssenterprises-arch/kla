@@ -211,25 +211,25 @@ export default function CourtCasesList() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
-        <div>
-          <h2 className="text-[21px] font-serif font-semibold text-ink-text">Case Details — All Cases</h2>
-          <p className="text-[13.5px] text-ink-text-soft mt-1">{total} case{total === 1 ? '' : 's'} {hasFilters ? 'match the filters' : 'on record'}.</p>
+      <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+        <div className="flex items-baseline gap-3 flex-wrap">
+          <h2 className="text-[19px] font-serif font-semibold text-ink-text leading-tight">Case Details — All Cases</h2>
+          <p className="text-[12.5px] text-ink-text-soft">{total} case{total === 1 ? '' : 's'} {hasFilters ? 'match the filters' : 'on record'}</p>
         </div>
-        <div className="flex items-center gap-2.5">
-          <button type="button" className="btn btn-excel" onClick={handleExport}>
+        <div className="flex items-center gap-2">
+          <button type="button" className="btn btn-excel btn-sm" onClick={handleExport}>
             <Download className="w-[15px] h-[15px]" />
             Export
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => navigate('/court-cases/new')}>
-            <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/court-cases/new')}>
+            <Plus className="w-4 h-4" strokeWidth={2.3} />
             Add Case
           </button>
         </div>
       </div>
 
-      {/* Quick views — the count fades in once when it loads or changes, nothing repeats */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3 mb-5">
+      {/* Quick views — slim tiles; the count fades in once when it loads or changes */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mb-3">
         {VIEWS.map(v => {
           const active = viewMatches(v, filters);
           const count = counts ? (v.count(counts) || 0) : null;
@@ -240,28 +240,25 @@ export default function CourtCasesList() {
               type="button"
               onClick={() => applyView(v)}
               aria-pressed={active}
-              className={`group relative flex items-center gap-3 px-3.5 py-3 rounded-xl border text-left transition-all duration-200 overflow-hidden ${
-                active ? 'text-white shadow-md' : 'bg-white text-ink-text border-rule/80 hover:shadow-sm hover:border-[#C9BE9F]'
+              className={`relative flex items-center gap-2 pl-3 pr-3 py-1.5 rounded-lg border text-left transition-colors duration-150 overflow-hidden ${
+                active ? 'text-white shadow-sm' : 'bg-white text-ink-text border-rule/80 hover:border-[#C9BE9F] hover:bg-[#FFFDF7]'
               }`}
               style={active ? { backgroundColor: v.color, borderColor: v.color } : undefined}
             >
-              {/* accent strip in the view's colour */}
               {!active && <span className="absolute left-0 top-0 bottom-0 w-[3px]" style={{ backgroundColor: v.color }} />}
               <span
-                className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
+                className="w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0"
                 style={active ? { backgroundColor: 'rgba(255,255,255,0.16)' } : { backgroundColor: `${v.color}12`, color: v.color }}
               >
-                <Icon className="w-[18px] h-[18px]" />
+                <Icon className="w-4 h-4" />
               </span>
-              <span className="flex-1 min-w-0">
-                <span className={`block text-[10.5px] font-bold uppercase tracking-[0.06em] truncate ${active ? 'text-white/80' : 'text-ink-text-soft'}`}>{v.label}</span>
-                <span
-                  key={count === null ? 'loading' : count}
-                  className={`block font-serif text-[22px] font-bold leading-tight tabular-nums ${active ? 'text-white' : 'text-ink-text'}`}
-                  style={{ animation: 'popIn .35s cubic-bezier(.16, 1, .3, 1)' }}
-                >
-                  {count === null ? '—' : count.toLocaleString('en-IN')}
-                </span>
+              <span className={`flex-1 min-w-0 text-[10.5px] font-bold uppercase tracking-[0.05em] leading-tight ${active ? 'text-white/85' : 'text-ink-text-soft'}`}>{v.label}</span>
+              <span
+                key={count === null ? 'loading' : count}
+                className={`font-serif text-[18px] font-bold leading-none tabular-nums flex-shrink-0 ${active ? 'text-white' : 'text-ink-text'}`}
+                style={{ animation: 'popIn .35s cubic-bezier(.16, 1, .3, 1)' }}
+              >
+                {count === null ? '—' : count.toLocaleString('en-IN')}
               </span>
             </button>
           );
@@ -282,7 +279,7 @@ export default function CourtCasesList() {
       )}
 
       {/* Filters */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(240px,1.6fr)_repeat(4,minmax(150px,1fr))_auto] gap-3 mb-[22px] items-center">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1.6fr)_repeat(4,minmax(140px,1fr))_auto] gap-2 mb-3 items-center [&_.app-input]:!py-2 [&_.app-input]:!min-h-0">
         <div className="relative sm:col-span-2 lg:col-span-1">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-text-faint pointer-events-none" />
           <input
@@ -355,24 +352,24 @@ export default function CourtCasesList() {
       ) : (
         <>
           {/* Fixed layout: columns share the width and text wraps, so the whole row fits on screen.
-              It scrolls sideways only on narrow screens (below 1400px). */}
+              It scrolls sideways only on narrow screens (below 1240px). */}
           <section className="bg-[#FFFDF7] border border-rule rounded-m overflow-hidden shadow-soft">
-            <div ref={tableRef} className="overflow-x-auto">
-              <table className="data-table cc-table w-full min-w-[1400px] table-fixed [&_thead_th]:px-2.5 [&_thead_th]:py-3 [&_thead_th]:text-[10.5px] [&_thead_th]:tracking-[0.06em]">
+            <div ref={tableRef} className="overflow-auto max-h-[calc(100vh-282px)] min-h-[380px]">
+              <table className="data-table cc-table !overflow-visible !rounded-none w-full min-w-[1240px] table-fixed [&_thead_th]:px-2 [&_thead_th]:py-2.5 [&_thead_th]:text-[10px] [&_thead_th]:tracking-[0.05em] [&_thead_th]:leading-tight [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_td]:!px-2">
                 <colgroup>
-                  <col className="w-[52px]" />
-                  <col className="w-[6.5%]" />
-                  <col className="w-[10.5%]" />
+                  <col className="w-[62px]" />
+                  <col className="w-[7.5%]" />
+                  <col className="w-[11%]" />
                   <col className="w-[6.5%]" />
                   <col className="w-[5.5%]" />
                   <col className="w-[10%]" />
                   <col className="w-[8.5%]" />
                   <col className="w-[7%]" />
-                  <col className="w-[8.5%]" />
+                  <col className="w-[8%]" />
                   <col className="w-[12%]" />
                   <col className="w-[7%]" />
-                  <col className="w-[10%]" />
-                  <col className="w-[8%]" />
+                  <col className="w-[9.5%]" />
+                  <col className="w-[7.5%]" />
                 </colgroup>
                 <thead>
                   <tr>
@@ -457,9 +454,10 @@ export default function CourtCasesList() {
                             <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-1 rounded-md bg-[#000E89] text-white font-mono font-bold text-[11px] shadow-xs">
                               {(page - 1) * PAGE_SIZE + idx + 1}
                             </span>
+                            <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              className="w-7 h-7 rounded-lg inline-flex items-center justify-center border bg-[#F4F7FC] hover:bg-[#000E89] text-[#000E89] hover:text-white border-[#CBD8EF] transition-all"
+                              className="w-6 h-6 rounded-md inline-flex items-center justify-center border bg-[#F4F7FC] hover:bg-[#000E89] text-[#000E89] hover:text-white border-[#CBD8EF] transition-all"
                               title={canEdit ? 'Edit case' : 'View case'}
                               aria-label={canEdit ? `Edit ${c.crimeNo}` : `View ${c.crimeNo}`}
                               onClick={() => navigate(canEdit ? `/court-cases/${c.id}/edit` : `/court-cases/${c.id}`)}
@@ -468,27 +466,25 @@ export default function CourtCasesList() {
                             </button>
                             <button
                               type="button"
-                              className="w-7 h-7 rounded-lg inline-flex items-center justify-center border border-emerald-300 hover:border-emerald-600 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white shadow-2xs active:scale-90 transition-all"
+                              className="w-6 h-6 rounded-md inline-flex items-center justify-center border border-emerald-300 hover:border-emerald-600 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white shadow-2xs active:scale-90 transition-all"
                               title={`Summary Download (PDF) - ${c.crimeNo}`}
                               aria-label={`Summary PDF ${c.crimeNo}`}
                               onClick={() => downloadSummary(c)}
                             >
                               <FileDown className="w-3.5 h-3.5" />
                             </button>
+                            </div>
                           </div>
                         </td>
 
                         {/* District */}
                         <td className="align-top py-2.5 px-2.5">
-                          <div className="flex items-start gap-1 text-[12.5px] leading-snug">
-                            <MapPin className="w-3 h-3 text-brass flex-shrink-0 mt-[3px]" aria-hidden="true" />
-                            <span className="font-semibold text-ink-text break-words">{c.district?.name || '—'}</span>
-                          </div>
+                          <div className="text-[12px] font-semibold text-ink-text leading-snug break-words">{c.district?.name || '—'}</div>
                         </td>
 
                         {/* Crime No — breaks only after a "/" when the column is narrow */}
                         <td className="align-top py-2.5 px-2.5">
-                          <span className="inline-block font-mono text-[11.5px] font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-1.5 py-0.5 rounded leading-snug" title={c.crimeNo}>
+                          <span className="inline-block font-mono text-[11px] font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-1 py-0.5 rounded leading-snug" title={c.crimeNo}>
                             {(c.crimeNo || '').split('/').map((part, i, all) => (
                               <React.Fragment key={i}>{part}{i < all.length - 1 && <>/<wbr /></>}</React.Fragment>
                             ))}
@@ -497,7 +493,7 @@ export default function CourtCasesList() {
 
                         {/* FIR date */}
                         <td className="align-top py-2.5 px-2.5">
-                          <span className={`font-mono text-[11.5px] whitespace-nowrap ${firSort ? 'text-[#000E89] font-bold' : 'text-ink-text'}`}>
+                          <span className={`text-[12px] tabular-nums whitespace-nowrap ${firSort ? 'text-[#000E89] font-bold' : 'text-ink-text font-medium'}`}>
                             {c.firRegDate ? formatCaseDate(c.firRegDate) : <span className="text-ink-text-faint">—</span>}
                           </span>
                         </td>
@@ -515,7 +511,7 @@ export default function CourtCasesList() {
                             <div className="space-y-1.5">
                               {actGroups.map(g => (
                                 <div key={g.act} className="leading-snug">
-                                  <div className="text-[11.5px] font-medium text-ink-text break-words">{g.act}</div>
+                                  <div className="text-[11px] leading-[1.3] font-medium text-ink-text break-words">{g.act}</div>
                                   {g.sections.length > 0 && (
                                     <div className="text-[11px] font-mono text-[#000E89] break-words">Sec {g.sections.join(', ')}</div>
                                   )}
@@ -664,7 +660,7 @@ export default function CourtCasesList() {
             </div>
           </section>
 
-          <div className="flex items-center justify-between mt-4 flex-wrap gap-3">
+          <div className="flex items-center justify-between mt-2.5 flex-wrap gap-3">
             <p className="text-[12.5px] text-ink-text-soft">
               Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
             </p>

@@ -77,10 +77,10 @@ export default function UserMenu({ collapsed, onLogout }) {
         title={collapsed ? displayName : undefined}
         aria-expanded={open}
         aria-haspopup="true"
-        className={`w-full flex items-center gap-3 px-2 py-2 rounded-lg transition-colors duration-150 hover:bg-white/15 ${open ? 'bg-white/15' : ''}`}
+        className={`w-full flex items-center gap-2.5 px-1.5 py-1.5 rounded-md transition-colors duration-150 hover:bg-white/15 ${collapsed ? 'lg:justify-center' : ''} ${open ? 'bg-white/15' : ''}`}
       >
         <div
-          className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[12px] font-bold text-[#000E89]"
+          className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-[11.5px] font-bold text-[#000E89]"
           style={{ background: 'radial-gradient(circle at 35% 30%, #FDE68A, #F59E0B 60%, #B45309)' }}
         >
           {initials}
@@ -88,8 +88,8 @@ export default function UserMenu({ collapsed, onLogout }) {
         {!collapsed && (
           <>
             <div className="min-w-0 flex-1 text-left">
-              <div className="text-[13px] font-bold text-white truncate">{displayName}</div>
-              <div className="text-[11px] text-yellow-300 capitalize truncate font-semibold">{role}</div>
+              <div className="text-[12.5px] font-bold text-white truncate leading-tight">{displayName}</div>
+              <div className="text-[10.5px] text-yellow-300 capitalize truncate font-semibold leading-tight">{role}</div>
             </div>
             <ChevronUp className={`w-[14px] h-[14px] text-[#BAC8F5] flex-shrink-0 transition-transform duration-200 ${open ? '' : 'rotate-180'}`} />
           </>
