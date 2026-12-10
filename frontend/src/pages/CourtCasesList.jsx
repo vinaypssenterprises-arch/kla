@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Search, Plus, Eye, Pencil, Download, RotateCcw, MapPin, Landmark, AlertTriangle, X, FileDown, ChevronDown, ChevronUp,
+  Search, Plus, Eye, Pencil, Download, RotateCcw, MapPin, Landmark, AlertTriangle, X, FileDown, ChevronDown, ChevronUp, ArrowUpDown, ArrowUp, ArrowDown,
   Layers, Scale, Gavel
 } from 'lucide-react';
 import SearchableSelect from '../components/ui/SearchableSelect';
@@ -100,6 +100,10 @@ export default function CourtCasesList() {
   const [filters, setFilters] = useState(() => Object.fromEntries(FILTER_KEYS.map(k => [k, searchParams.get(k) || ''])));
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [page, setPage] = useState(1);
+  // FIR date sort: '' = newest entries first (default), 'desc' = latest FIR first, 'asc' = oldest FIR first
+  const [firSort, setFirSort] = useState(['asc', 'desc'].includes(searchParams.get('firSort')) ? searchParams.get('firSort') : '');
+  const cycleFirSort = () => setFirSort(v => (v === '' ? 'desc' : v === 'desc' ? 'asc' : ''));
+  const sortParams = firSort ? { sortBy: 'firRegDate', sortDir: firSort } : {};
   const [cases, setCases] = useState([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -166,6 +170,7 @@ export default function CourtCasesList() {
     setLoading(true);
     const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
     if (search) params.set('search', search);
+    Object.entries(sortParams).forEach(([k, v]) => params.set(k, v));
     Object.entries(filters).forEach(([k, v]) => { if (v) params.set(k, v); });
 
     apiFetch(`/court-cases?${params.toString()}`)
@@ -177,14 +182,14 @@ export default function CourtCasesList() {
       })
       .catch(err => console.error('Failed to load court cases', err))
       .finally(() => setLoading(false));
-  }, [page, search, filters]);
+  }, [page, search, filters, firSort]);
 
   useEffect(() => {
     const timer = setTimeout(fetchCases, 250);
     return () => clearTimeout(timer);
   }, [fetchCases]);
 
-  useEffect(() => { setPage(1); }, [search, filters]);
+  useEffect(() => { setPage(1); }, [search, filters, firSort]);
 
   const resetFilters = () => {
     setSearch('');
@@ -194,7 +199,7 @@ export default function CourtCasesList() {
   const handleExport = async () => {
     try {
       const scope = filters.districtId ? (districts.find(d => d.id === filters.districtId)?.name || 'Selected District') : (isGlobalUser ? 'State-wide' : canPick ? myDistrictNames().join(', ') : `${userDistrictName} District`);
-      await exportCourtCasesToExcel({ search, ...filters }, scope);
+      await exportCourtCasesToExcel({ search, ...filters, ...sortParams }, scope);
     } catch (err) {
       console.error('Export failed', err);
       showError('Failed to export court cases to Excel.');
@@ -350,25 +355,44 @@ export default function CourtCasesList() {
       ) : (
         <>
           {/* Fixed layout: columns share the width and text wraps, so the whole row fits on screen.
-              It scrolls sideways only on narrow screens (below 1040px). */}
+              It scrolls sideways only on narrow screens (below 1400px). */}
           <section className="bg-[#FFFDF7] border border-rule rounded-m overflow-hidden shadow-soft">
             <div ref={tableRef} className="overflow-x-auto">
-              <table className="data-table cc-table w-full min-w-[1040px] table-fixed [&_thead_th]:px-2.5 [&_thead_th]:py-3 [&_thead_th]:text-[10.5px] [&_thead_th]:tracking-[0.06em]">
+              <table className="data-table cc-table w-full min-w-[1400px] table-fixed [&_thead_th]:px-2.5 [&_thead_th]:py-3 [&_thead_th]:text-[10.5px] [&_thead_th]:tracking-[0.06em]">
                 <colgroup>
-                  <col className="w-[58px]" />
+                  <col className="w-[52px]" />
+                  <col className="w-[6.5%]" />
+                  <col className="w-[10.5%]" />
+                  <col className="w-[6.5%]" />
+                  <col className="w-[5.5%]" />
+                  <col className="w-[10%]" />
+                  <col className="w-[8.5%]" />
+                  <col className="w-[7%]" />
+                  <col className="w-[8.5%]" />
                   <col className="w-[12%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[11%]" />
-                  <col className="w-[9%]" />
-                  <col className="w-[11%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[9%]" />
-                  <col className="w-[17%]" />
+                  <col className="w-[7%]" />
+                  <col className="w-[10%]" />
+                  <col className="w-[8%]" />
                 </colgroup>
                 <thead>
                   <tr>
                     <th className="text-center">#</th>
+                    <th>District</th>
                     <th>Crime No</th>
+                    <th aria-sort={firSort === 'asc' ? 'ascending' : firSort === 'desc' ? 'descending' : 'none'}>
+                      <button
+                        type="button"
+                        onClick={cycleFirSort}
+                        className={`group inline-flex items-center gap-1.5 uppercase tracking-[0.06em] font-black text-left ${firSort ? 'text-[#000E89]' : 'text-ink-text'} hover:text-[#000E89]`}
+                        title={firSort === '' ? 'Sort by FIR date — latest first' : firSort === 'desc' ? 'Sort by FIR date — oldest first' : 'Clear FIR date sort'}
+                      >
+                        <span className="leading-tight">FIR Date{firSort && <span className="block text-[9px] tracking-[0.03em] font-bold text-[#000E89]/70 normal-case">{firSort === 'desc' ? 'Latest first' : 'Oldest first'}</span>}</span>
+                        <span className={`w-6 h-6 rounded-md border inline-flex items-center justify-center flex-shrink-0 transition-colors ${firSort ? 'bg-[#000E89] text-white border-[#000E89]' : 'bg-white text-ink-text-soft border-rule group-hover:border-[#000E89]'}`}>
+                          {firSort === 'desc' ? <ArrowDown className="w-3.5 h-3.5" /> : firSort === 'asc' ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowUpDown className="w-3.5 h-3.5" />}
+                        </span>
+                      </button>
+                    </th>
+                    <th>Type of Case</th>
                     <th>Act &amp; Section</th>
                     <th>I.O Name</th>
                     <th>Stage of the Case</th>
@@ -376,6 +400,7 @@ export default function CourtCasesList() {
                     <th>AGOs</th>
                     <th className="text-center">AGO Status</th>
                     <th>High Court Stay</th>
+                    <th>Supreme Court</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -453,26 +478,35 @@ export default function CourtCasesList() {
                           </div>
                         </td>
 
-                        {/* Crime No, district, type and FIR date */}
+                        {/* District */}
                         <td className="align-top py-2.5 px-2.5">
-                          {/* breaks only after a "/" when the column is narrow */}
+                          <div className="flex items-start gap-1 text-[12.5px] leading-snug">
+                            <MapPin className="w-3 h-3 text-brass flex-shrink-0 mt-[3px]" aria-hidden="true" />
+                            <span className="font-semibold text-ink-text break-words">{c.district?.name || '—'}</span>
+                          </div>
+                        </td>
+
+                        {/* Crime No — breaks only after a "/" when the column is narrow */}
+                        <td className="align-top py-2.5 px-2.5">
                           <span className="inline-block font-mono text-[11.5px] font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-1.5 py-0.5 rounded leading-snug" title={c.crimeNo}>
                             {(c.crimeNo || '').split('/').map((part, i, all) => (
                               <React.Fragment key={i}>{part}{i < all.length - 1 && <>/<wbr /></>}</React.Fragment>
                             ))}
                           </span>
-                          <div className="flex items-center gap-1 mt-1.5 text-[12px] font-semibold text-ink-text">
-                            <MapPin className="w-3 h-3 text-brass flex-shrink-0" />
-                            <span className="break-words">{c.district?.name || '—'}</span>
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                            {c.caseType && (
-                              <span className="inline-flex items-center text-[9.5px] font-semibold px-1.5 rounded border bg-slate-50 text-slate-600 border-slate-200">{c.caseType}</span>
-                            )}
-                            {c.firRegDate && (
-                              <span className="text-[10px] text-ink-text-soft font-mono whitespace-nowrap" title="Date of registration of FIR">FIR {formatCaseDate(c.firRegDate)}</span>
-                            )}
-                          </div>
+                        </td>
+
+                        {/* FIR date */}
+                        <td className="align-top py-2.5 px-2.5">
+                          <span className={`font-mono text-[11.5px] whitespace-nowrap ${firSort ? 'text-[#000E89] font-bold' : 'text-ink-text'}`}>
+                            {c.firRegDate ? formatCaseDate(c.firRegDate) : <span className="text-ink-text-faint">—</span>}
+                          </span>
+                        </td>
+
+                        {/* Type of case */}
+                        <td className="align-top py-2.5 px-2.5">
+                          {c.caseType
+                            ? <span className="inline-block text-[11px] font-semibold px-1.5 py-0.5 rounded border bg-slate-50 text-slate-700 border-slate-200 leading-tight">{c.caseType}</span>
+                            : <span className="text-ink-text-faint">—</span>}
                         </td>
 
                         {/* Act & Section — every act with all its sections */}
@@ -574,7 +608,7 @@ export default function CourtCasesList() {
                                         <span className={`inline-block px-1.5 rounded border text-[10px] font-bold whitespace-nowrap ${stayTone(s.status)}`}>
                                           {STATUS_META[s.status].label}
                                         </span>
-                                        <span className="font-mono text-[11px] font-semibold text-ink-text break-all" title={`${petitionLabel(p) || 'No. not entered'}${p.hcBench ? ` · ${p.hcBench}` : ''}${p.hcStayType ? ` · ${p.hcStayType}` : ''}`}>
+                                        <span className="font-mono text-[11px] font-semibold text-ink-text break-words" title={`${petitionLabel(p) || 'No. not entered'}${p.hcBench ? ` · ${p.hcBench}` : ''}${p.hcStayType ? ` · ${p.hcStayType}` : ''}`}>
                                           {petitionLabel(p) || 'No. not entered'}
                                         </span>
                                       </div>
@@ -597,17 +631,30 @@ export default function CourtCasesList() {
                             }) : noAgo}
                           </div>
                           {moreFooter(false)}
-                          {(coverage || scPetitions.length > 0) && (
-                            <div className="px-2.5 py-1 border-t border-[#E2D9C2] bg-[#FAF6EC]/50">
-                              {coverage && <div className="text-[10.5px] font-bold text-[#9A6700]" title="AGOs not covered by a stay remain under investigation">{coverage}</div>}
+                          {coverage && (
+                            <div className="px-2.5 py-1 border-t border-[#E2D9C2] bg-[#FAF6EC]/50 text-[10.5px] font-bold text-[#9A6700]" title="AGOs not covered by a stay remain under investigation">
+                              {coverage}
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Supreme Court — each appeal: type and number, date filed, hearing date, counsel */}
+                        <td className="align-top py-2.5 px-2.5">
+                          {scPetitions.length ? (
+                            <div className="space-y-2">
                               {scPetitions.map(p => (
-                                <div key={p.id || p.scPetitionNo} className="mt-0.5" title={p.scCourtOrders ? `Supreme Court order: ${p.scCourtOrders}` : undefined}>
-                                  <div className="text-[10.5px] font-mono font-semibold text-[#000E89] break-words">SC: {p.scPetitionNo}</div>
-                                  {p.scCourtOrders && <div className="text-[10px] text-ink-text-soft leading-snug line-clamp-2">{p.scCourtOrders}</div>}
+                                <div key={p.id || p.scPetitionNo} className="leading-snug">
+                                  {p.scPetitionType && (
+                                    <span className="inline-block text-[9.5px] font-bold px-1.5 rounded border bg-[#F6E3E6] text-[#7E2A34] border-[#E2C3C8] mb-0.5">{p.scPetitionType}</span>
+                                  )}
+                                  <div className="font-mono text-[11px] font-semibold text-ink-text break-words">{p.scPetitionNo}</div>
+                                  {p.scPetitionDate && <div className="text-[10px] text-ink-text-soft">Filed {formatCaseDate(p.scPetitionDate)}</div>}
+                                  {p.scHearingDate && <div className="text-[10px] text-[#000E89] font-medium">Hearing {formatCaseDate(p.scHearingDate)}</div>}
+                                  {p.scCounselName && <div className="text-[10px] text-ink-text-soft break-words">Counsel: {p.scCounselName}</div>}
                                 </div>
                               ))}
                             </div>
-                          )}
+                          ) : dash}
                         </td>
                       </tr>
                     );

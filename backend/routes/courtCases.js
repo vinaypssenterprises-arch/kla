@@ -435,7 +435,7 @@ router.get('/', async (req, res) => {
       ...(andClauses.length ? { AND: andClauses } : {})
     };
 
-    const sortable = ['createdAt', 'crimeNo'];
+    const sortable = ['createdAt', 'crimeNo', 'firRegDate'];
     const sortBy = sortable.includes(req.query.sortBy) ? req.query.sortBy : 'createdAt';
     const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
     const exportAll = req.query.all === 'true';
@@ -446,7 +446,10 @@ router.get('/', async (req, res) => {
       prisma.courtCase.findMany({
         where,
         include: caseInclude,
-        orderBy: { [sortBy]: sortDir },
+        // Cases without an FIR date go last either way; ties keep the newest entry first
+        orderBy: sortBy === 'firRegDate'
+          ? [{ firRegDate: { sort: sortDir, nulls: 'last' } }, { createdAt: 'desc' }]
+          : { [sortBy]: sortDir },
         ...(exportAll ? { take: EXPORT_CAP } : { skip: (page - 1) * pageSize, take: pageSize })
       })
     ]);
