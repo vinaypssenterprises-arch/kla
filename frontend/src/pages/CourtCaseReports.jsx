@@ -1,165 +1,80 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  MapPin, Landmark, Users, Hourglass, FileSpreadsheet, RefreshCw, Printer, Filter, AlertCircle,
-  Search, Gavel, Scale, Download, Layers, ClipboardList, CalendarClock, Search as SearchIcon
+  MapPin, Landmark, Hourglass, FileSpreadsheet, RefreshCw, Printer, AlertCircle, Search, Gavel, Scale,
+  Download, Layers, ClipboardList, Building2, UserCheck, LayoutGrid, Users
 } from 'lucide-react';
 import SearchableSelect from '../components/ui/SearchableSelect';
+import { Panel, SegBar, Legend, Segmented, CountLink, DataTable, excelSheet, fmt } from '../components/courtCases/ReportParts';
 import { useToast } from '../components/ui/ToastProvider';
 import { apiFetch } from '../lib/api';
 import { isSingleDistrictUser, visibleDistricts, myDistrictNames } from '../lib/userDistricts';
 import { exportTabularReportExcel, exportCourtCasesToExcel } from '../lib/exports';
 import {
-  STATUS_META, AGING_COLORS, PENDING, fetchCourtCaseAnalytics, formatCaseDate, formatDuration,
-  STAGE_META, TYPE_META, INV_AGE_COLORS
+  STATUS_META, AGING_COLORS, PENDING, fetchCourtCaseAnalytics, formatCaseDate, formatDuration, pct,
+  STAGE_META, TYPE_META, TYPE_NOT_RECORDED, AGO_STATUS_META, INV_AGE_COLORS, PT_STAGE_SHORT, CASE_TYPES
 } from '../lib/courtCases';
 
 const BANNER = 'KARNATAKA LOKAYUKTA · CASE DETAILS REGISTER';
 
-// Case Status first: every case has a stage, while only some have High Court petitions
+// In the order of the entry form: the case and its FIR, the AGOs, the investigation, the PT,
+// the High Court stay and the Supreme Court
 const TABS = [
-  { id: 'status', label: 'Case Status', icon: Layers },
-  { id: 'pendency', label: 'Investigation & Trial', icon: Gavel },
-  { id: 'district', label: 'HC Stays', icon: MapPin },
-  { id: 'bench', label: 'Bench-wise', icon: Landmark },
-  { id: 'spp', label: 'SPP-wise', icon: Users },
-  { id: 'aging', label: 'Stay Aging', icon: Hourglass },
+  { id: 'abstract', label: 'Abstract', icon: LayoutGrid },
+  { id: 'district', label: 'District-wise', icon: MapPin },
+  { id: 'io', label: 'I.O-wise', icon: UserCheck },
+  { id: 'dept', label: 'Department-wise', icon: Building2 },
+  { id: 'investigation', label: 'Investigation', icon: Search },
+  { id: 'pt', label: 'PT', icon: Scale },
+  { id: 'stay', label: 'Stay', icon: Landmark },
+  { id: 'stayage', label: 'Stay Age', icon: Hourglass },
+  { id: 'sc', label: 'Supreme Court', icon: Gavel },
   { id: 'followup', label: 'Follow-up', icon: ClipboardList }
 ];
-const DEFAULT_TAB = 'status';
-// Tabs with one row per district (the "Only districts with cases" switch applies)
-const DISTRICT_TABS = ['status', 'pendency', 'district', 'aging'];
+const DEFAULT_TAB = 'abstract';
+// Links saved from the earlier layout of this page
+const TAB_ALIASES = { status: 'district', pendency: 'investigation', bench: 'stay', spp: 'pt', aging: 'stayage' };
+const resolveTab = (id) => {
+  const tab = TAB_ALIASES[id] || id;
+  return TABS.some(t => t.id === tab) ? tab : DEFAULT_TAB;
+};
 
-const thClass = 'py-3 px-3 text-[10.5px] uppercase tracking-[0.06em] text-ink-text-soft font-bold bg-[#F5F2E9] border-b border-[#D8CEB2] whitespace-nowrap';
-const tdClass = 'py-2.5 px-3 text-[12.5px] border-b border-[#EFEAD9] text-center tabular-nums';
-const tdLeft = 'py-2.5 px-3 text-[12.5px] border-b border-[#EFEAD9] text-left';
-const footTd = `${tdClass} font-bold text-ink-text border-t-2 border-t-[#D8CEB2]`;
-const groupTh = 'pt-2.5 pb-1 px-3 text-[10px] uppercase tracking-[0.08em] text-[#000E89] font-bold bg-[#F5F2E9] text-center border-b border-[#D8CEB2] border-l border-l-[#E3DAC4]';
+const STAGES = STAGE_META.filter(st => st.key !== 'none');
+const STAY_TONE = 'text-[#8A5A00] hover:text-[#5C3B00]';
+const WARN_TONE = 'text-[#B42318] hover:text-[#7A1810]';
+// The table fills the screen below the page header; the page itself does not scroll
+const TABLE_H = 'max-h-[calc(100vh-258px)]';
 
-function StageLegend() {
+const matches = (needle, ...values) => !needle || values.some(v => (v || '').toLowerCase().includes(needle));
+
+function SearchBox({ value, onChange, placeholder }) {
   return (
-    <div className="flex items-center gap-3 flex-wrap text-[11px] text-ink-text-soft">
-      {STAGE_META.map(st => (
-        <span key={st.key} className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: st.color }} />
-          {st.label}
-        </span>
-      ))}
+    <div className="relative w-[230px] no-print">
+      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-text-faint pointer-events-none" />
+      <input type="text" className="app-input !py-[5px] !pl-8 !text-[12.5px] !bg-white" placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} />
     </div>
   );
 }
 
-// Cases of a row split by stage, as one thin bar
-function StageBar({ stages, total, thick = false }) {
-  if (!total) return null;
+// Small two- or three-column summary table used beside the main report
+function MiniTable({ headers, rows }) {
   return (
-    <div
-      className={`flex w-full max-w-[220px] rounded-full overflow-hidden bg-parchment-2 gap-[1px] ${thick ? 'h-2.5' : 'h-1.5 mt-1'}`}
-      role="img"
-      aria-label={STAGE_META.filter(st => stages[st.key]).map(st => `${st.label}: ${stages[st.key]}`).join(', ')}
-    >
-      {STAGE_META.filter(st => stages[st.key] > 0).map(st => (
-        <div key={st.key} style={{ flex: stages[st.key], backgroundColor: st.color }} title={`${st.label}: ${stages[st.key]}`} />
-      ))}
-    </div>
-  );
-}
-
-// Hearings coming up, or past hearing dates with the stay still in force
-function HearingTable({ title, subtitle, rows, kind, navigate, onExport }) {
-  const [q, setQ] = useState('');
-  const needle = q.trim().toLowerCase();
-  const shown = rows.filter(c => !needle || [c.crimeNo, c.wpCrlpNo, c.district, c.sppName, c.hcBench, c.petitioners].some(v => (v || '').toLowerCase().includes(needle)));
-  return (
-    <ReportSection
-      title={title}
-      subtitle={`${subtitle} · ${rows.length} petition${rows.length === 1 ? '' : 's'}`}
-      actions={rows.length > 0 && (
-        <div className="flex items-center gap-2 flex-wrap no-print">
-          <div className="relative w-full sm:w-[240px]">
-            <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-text-faint pointer-events-none" />
-            <input type="text" className="app-input !py-2 pl-9 text-[13px]" placeholder="Search crime no, petition, district…" value={q} onChange={e => setQ(e.target.value)} />
-          </div>
-          <button type="button" className="btn btn-excel btn-sm" onClick={onExport}><FileSpreadsheet className="w-3.5 h-3.5" /> Export</button>
-        </div>
-      )}
-    >
-      {shown.length === 0 ? (
-        <p className="px-5 py-8 text-center text-[13px] text-ink-text-soft">
-          {needle ? 'No petitions match this search.' : kind === 'overdue' ? 'No past hearing dates — every stay has a current hearing date or none recorded.' : 'No hearings recorded in this period.'}
-        </p>
-      ) : (
-        <div className="overflow-x-auto max-h-[440px] overflow-y-auto">
-          <table className="w-full border-collapse">
-            <thead className="sticky top-0 z-10">
-              <tr>
-                <th className={`${thClass} w-12 text-center`}>Sl</th>
-                <th className={`${thClass} text-left`}>{kind === 'overdue' ? 'Hearing Was' : 'Hearing On'}</th>
-                <th className={`${thClass} text-left`}>Crime No</th>
-                <th className={`${thClass} text-left`}>Petition No · Bench · Petitioners</th>
-                <th className={`${thClass} text-left`}>District</th>
-                <th className={`${thClass} text-left`}>SPP</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((c, idx) => (
-                <tr key={c.petitionId || c.id} onClick={() => navigate(`/court-cases/${c.id}`)} className={`${idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'} hover:bg-[#F4EEDF] cursor-pointer transition-colors`}>
-                  <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
-                  <td className={`${tdLeft} whitespace-nowrap`}>
-                    <div className="font-semibold text-ink-text">{formatCaseDate(c.hearingDate)}</div>
-                    {kind === 'overdue'
-                      ? <span className={`stamp ${c.daysAgo > 90 ? 'stamp-danger' : 'stamp-warning'}`}>{formatDuration(c.daysAgo)} ago</span>
-                      : <span className={`stamp ${c.inDays <= 7 ? 'stamp-warning' : 'stamp-info'}`}>{c.inDays === 0 ? 'Today' : c.inDays === 1 ? 'Tomorrow' : `in ${c.inDays} days`}</span>}
-                  </td>
-                  <td className={`${tdLeft} font-mono font-bold text-maroon`}>{c.crimeNo}</td>
-                  <td className={tdLeft}>
-                    <span className="font-mono font-semibold text-ink-text">{c.wpCrlpNo || '—'}</span>
-                    {c.hcBench && <span className="text-ink-text-soft"> · {c.hcBench}</span>}
-                    {c.petitioners && <div className="text-[11.5px] text-ink-text-faint">{c.petitioners}</div>}
-                  </td>
-                  <td className={`${tdLeft} font-medium text-ink-text`}>{c.district}</td>
-                  <td className={`${tdLeft} text-ink-text-soft`}>{c.sppName || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </ReportSection>
-  );
-}
-
-function MiniKpi({ icon: Icon, label, value, color, to }) {
-  const Box = to ? Link : 'div';
-  return (
-    <Box {...(to ? { to } : {})} className={`block bg-[#FFFDF7] border border-rule/80 rounded-lg px-3.5 py-2.5 shadow-2xs ${to ? 'hover:border-brass transition-colors' : ''}`}>
-      <div className="text-[10.5px] font-semibold text-ink-text-soft uppercase tracking-wider flex items-center gap-1.5">
-        <Icon className="w-3.5 h-3.5" style={{ color: color || '#A97B33' }} />
-        {label}
-      </div>
-      <div className="text-[22px] font-serif font-bold text-ink-text mt-0.5 tabular-nums leading-tight">{Number(value || 0).toLocaleString('en-IN')}</div>
-    </Box>
-  );
-}
-
-// Count cell that drills into the register; zero renders as a quiet dot
-function CountLink({ value, to, tone }) {
-  if (!value) return <span className="text-ink-text-faint">·</span>;
-  return <Link to={to} className={`font-semibold hover:underline ${tone || 'text-ink-text hover:text-maroon'}`}>{value}</Link>;
-}
-
-function ReportSection({ title, subtitle, actions, children }) {
-  return (
-    <section className="bg-[#FFFDF7] border border-rule rounded-xl shadow-soft overflow-hidden">
-      <div className="px-5 py-3.5 border-b border-rule/50 flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h3 className="text-[15px] font-serif font-bold text-ink-text">{title}</h3>
-          {subtitle && <p className="text-[11.5px] text-ink-text-soft">{subtitle}</p>}
-        </div>
-        {actions}
-      </div>
-      {children}
-    </section>
+    <table className="w-full text-[12.5px] tabular-nums">
+      <thead>
+        <tr className="text-[10px] uppercase tracking-[0.05em] text-[#13266F]">
+          {headers.map((h, i) => <th key={h} className={`px-3 py-1.5 font-bold bg-[#EAF0FB] border-b border-[#C9D6F0] ${i === 0 ? 'text-left' : 'text-center'}`}>{h}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, idx) => (
+          <tr key={r.key || idx} className={r.total ? 'font-bold bg-[#DCE6F8] text-[#0B1B63]' : 'hover:bg-[#F3F6FE]'}>
+            {r.cells.map((c, i) => (
+              <td key={i} className={`px-3 py-[6px] border-b border-[#E4EAF6] ${i === 0 ? 'text-left font-semibold text-ink-text' : 'text-center'}`}>{c}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -175,11 +90,13 @@ export default function CourtCaseReports() {
   const canPick = !isSingleDistrictUser();
   const userDistrictName = localStorage.getItem('districtName') || '';
 
-  const [activeTab, setActiveTab] = useState(TABS.some(t => t.id === searchParams.get('tab')) ? searchParams.get('tab') : DEFAULT_TAB);
+  const [activeTab, setActiveTab] = useState(() => resolveTab(searchParams.get('tab')));
   const [districtId, setDistrictId] = useState('');
+  const [caseType, setCaseType] = useState('');
   const [districts, setDistricts] = useState([]);
   const [hideEmpty, setHideEmpty] = useState(true);
-  const [registerSearch, setRegisterSearch] = useState('');
+  const [views, setViews] = useState({ investigation: 'district', pt: 'district', stayage: 'district', followup: 'overdue' });
+  const [query, setQuery] = useState('');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -196,419 +113,481 @@ export default function CourtCaseReports() {
     setLoading(true);
     setError(null);
     try {
-      setData(await fetchCourtCaseAnalytics(districtId));
+      setData(await fetchCourtCaseAnalytics(districtId, caseType));
     } catch (err) {
       setError(err.message || 'Could not load court case reports.');
     } finally {
       setLoading(false);
     }
-  }, [districtId]);
+  }, [districtId, caseType]);
 
   useEffect(() => { load(); }, [load]);
 
   const switchTab = (id) => {
     setActiveTab(id);
+    setQuery('');
     setSearchParams(id === DEFAULT_TAB ? {} : { tab: id }, { replace: true });
   };
+  const view = views[activeTab];
+  const setView = (v) => { setViews(prev => ({ ...prev, [activeTab]: v })); setQuery(''); };
 
   const t = data?.totals || {};
-  const scopeLabel = !canPick
+  const districtLabel = !canPick
     ? `${userDistrictName} District`
     : districtId ? (districts.find(d => d.id === districtId)?.name || 'Selected District') : (isGlobalUser ? 'State-wide (All Districts)' : myDistrictNames().join(', '));
+  const scopeLabel = caseType ? `${districtLabel} · ${caseType} cases` : districtLabel;
 
-  const listLink = (params = {}) => {
+  // Opens the register with the page's district and type of case, plus the filters of the number clicked
+  const listLink = useCallback((params = {}) => {
     const qs = new URLSearchParams();
     if (canPick && districtId && !params.districtId) qs.set('districtId', districtId);
+    if (caseType && !params.caseType) qs.set('caseType', caseType);
     Object.entries(params).forEach(([k, v]) => { if (v) qs.set(k, v); });
     return `/court-cases${qs.toString() ? `?${qs}` : ''}`;
-  };
+  }, [canPick, districtId, caseType]);
 
-  const districtRows = useMemo(() => (data?.byDistrict || []).filter(d => !hideEmpty || d.total > 0), [data, hideEmpty]);
-  // Case Status counts every case; the stay tables only districts that have them
-  const caseRows = districtRows;
-  const invBuckets = data?.investigationAgeBuckets || [];
+  const needle = query.trim().toLowerCase();
   const ptStageList = data?.ptStageList || [];
-  const invRows = useMemo(() => districtRows.filter(d => !hideEmpty || d.stages?.ui > 0), [districtRows, hideEmpty]);
-  const ptRows = useMemo(() => districtRows.filter(d => !hideEmpty || d.stages?.pt > 0), [districtRows, hideEmpty]);
-  const followUps = [
-    { key: 'overdue', label: 'Hearing date passed', value: t.hearingsOverdue, params: { attention: 'hearingOverdue' }, hint: 'Stay in force, hearing date in the past', tone: 'bg-rose-50 border-rose-200' },
-    { key: 'upcoming', label: `Hearings · next ${data?.hearingWindowDays || 30} days`, value: t.hearingsUpcoming, params: { attention: 'hearingUpcoming' }, hint: 'Prepare counsel and IO', tone: 'bg-[#EEF2FB] border-[#CBD8EF]' },
-    { key: 'spp', label: 'SPP not informed', value: t.sppNotInformed, params: { attention: 'sppNotInformed' }, hint: 'Stays without an information date', tone: 'bg-amber-50 border-amber-200' },
-    { key: 'inv2y', label: 'Investigation > 2 years', value: t.investigationOver2y, params: { attention: 'investigationOver2y' }, hint: 'Under investigation since the FIR', tone: 'bg-amber-50 border-amber-200' },
-    { key: 'pt', label: 'PT stage not recorded', value: t.gaps?.ptStageMissing, params: { attention: 'ptStageMissing' }, hint: 'Cases in trial without the PT stage', tone: 'bg-amber-50 border-amber-200' },
-    { key: 'court', label: 'Court / CC No missing', value: t.gaps?.courtMissing, params: { attention: 'courtMissing' }, hint: 'Cases in trial without court or CC No', tone: 'bg-amber-50 border-amber-200' },
-    { key: 'stage', label: 'Stage not recorded', value: t.gaps?.noStage, params: { attention: 'noStage' }, hint: 'Cases without a stage of the case', tone: 'bg-amber-50 border-amber-200' },
-    { key: 'fir', label: 'FIR date missing', value: t.gaps?.firDateMissing, params: { attention: 'firDateMissing' }, hint: 'Cases without the FIR registration date', tone: 'bg-amber-50 border-amber-200' }
-  ];
+  const invBuckets = data?.investigationAgeBuckets || [];
   const agingBuckets = data?.agingBuckets || [];
-  const agingTotals = useMemo(() => Object.fromEntries((data?.aging || []).map(a => [a.key, a.count])), [data]);
-  // SPP rows cover cases with an SPP assigned or a High Court petition, not every case
-  const sppCaseTotal = (data?.bySpp || []).reduce((n, r) => n + r.total, 0);
-  const needle = registerSearch.trim().toLowerCase();
-  const pendingRegister = useMemo(
-    () => (data?.watchlist || []).filter(c => !needle || [c.crimeNo, c.wpCrlpNo, c.district, c.sppName, c.hcBench, c.petitioners].some(v => (v || '').toLowerCase().includes(needle))),
-    [data, needle]
+  const hearingDays = data?.hearingWindowDays || 30;
+
+  /* ── Column sets shared by several reports ─────────────────────────────────────── */
+  const typeCols = (base, get = r => r.types) => TYPE_META.map(ty => ({
+    key: `type_${ty.key}`, header: ty.short, excelHeader: ty.label, group: 'Type of Case', dot: ty.color, title: ty.label,
+    value: r => get(r)?.[ty.key] || 0, to: (r, ctx) => listLink({ ...base(r, ctx), caseType: ty.value }), total: 'sum'
+  }));
+  const stageCols = (base, get = r => r.stages, withNone = true) => STAGE_META.filter(st => st.key !== 'none' || (withNone && t.stages?.none > 0)).map(st => ({
+    key: `stage_${st.key}`, header: st.short, excelHeader: st.label, group: 'Stage of the Case', dot: st.color, title: st.label,
+    value: r => get(r)?.[st.key] || 0, to: (r, ctx) => listLink({ ...base(r, ctx), caseStage: st.value }), total: 'sum',
+    ...(st.key === 'none' ? { tone: WARN_TONE } : {})
+  }));
+  const ptCols = (base) => [
+    { key: 'pt_total', header: 'In PT', strong: true, value: r => r.ptTotal, to: r => listLink({ ...base(r), caseStage: 'PT' }), total: 'sum' },
+    ...ptStageList.map((s, i) => ({
+      key: `pt_${i}`, header: PT_STAGE_SHORT[s] || s, excelHeader: s, title: s, group: 'Stage of the PT',
+      value: r => r.ptStages?.[s] || 0, to: r => listLink({ ...base(r), ptStage: s }), total: 'sum'
+    })),
+    { key: 'pt_none', header: 'Not Recorded', group: 'Stage of the PT', tone: WARN_TONE, value: r => r.ptStages?.none || 0, to: r => listLink({ ...base(r), ptStage: '__none' }), total: 'sum' },
+    { key: 'acquittal', header: 'Acquittal', group: 'Judgement', value: r => r.acquittal || 0, to: r => listLink({ ...base(r), judgementResult: 'Acquittal' }), total: 'sum' },
+    { key: 'conviction', header: 'Conviction', group: 'Judgement', value: r => r.conviction || 0, to: r => listLink({ ...base(r), judgementResult: 'Conviction' }), total: 'sum' }
+  ];
+  const invCols = (base) => [
+    ...invBuckets.map(b => ({
+      key: `inv_${b.key}`, header: b.label, group: 'Time Since FIR', dot: INV_AGE_COLORS[b.key],
+      tone: b.key === '2to5y' || b.key === '5plus' ? WARN_TONE : undefined,
+      value: r => r.invAging?.[b.key] || 0, to: r => listLink({ ...base(r), invAge: b.key }), total: 'sum'
+    })),
+    { key: 'inv_total', header: 'Under Investigation', strong: true, value: r => r.stages?.ui || 0, to: r => listLink({ ...base(r), caseStage: 'Under investigation' }), total: 'sum' }
+  ];
+
+  /* ── Rows ──────────────────────────────────────────────────────────────────────── */
+  const districtRows = useMemo(() => (data?.byDistrict || []).filter(d => !hideEmpty || d.total > 0), [data, hideEmpty]);
+  const byDistrict = (r) => ({ districtId: r.districtId });
+  const districtName = { key: 'district', header: 'District', align: 'left', thClass: 'min-w-[150px]', excelWidth: 22, value: r => r.district, render: r => <span className="font-semibold text-ink-text">{r.district}</span> };
+
+  const typeStageRows = useMemo(() => {
+    const ts = data?.typeStage || {};
+    return [...TYPE_META, TYPE_NOT_RECORDED].filter(ty => ts[ty.key]?.total > 0).map(ty => ({ ...ty, ...ts[ty.key], stages: ts[ty.key] }));
+  }, [data]);
+
+  const ioRows = useMemo(() => (data?.byIo || []).filter(r => matches(needle, r.io, r.designation, r.district)), [data, needle]);
+  const byIoRow = (r) => ({ ioName: r.value });
+  const ioName = {
+    key: 'io', header: 'I.O / Holding I.O', align: 'left', thClass: 'min-w-[230px]', excelWidth: 26, value: r => r.io,
+    render: r => (
+      <div>
+        <div className={`font-semibold leading-snug ${r.assigned ? 'text-ink-text' : 'text-ink-text-faint italic'}`}>{r.io}</div>
+        {r.designation && <div className="text-[11px] text-ink-text-soft leading-snug">{r.designation}</div>}
+      </div>
+    )
+  };
+  const ioRank = { key: 'rank', header: 'Rank', align: 'left', excelWidth: 34, value: r => r.designation || '', screen: false };
+
+  const deptRows = useMemo(() => (data?.byDepartment || []).filter(r => matches(needle, r.department, ...r.subs.map(s => s.subDepartment))), [data, needle]);
+  const deptBase = (r, ctx) => (ctx?.child ? { department: ctx.parent.value, subDepartment: r.value } : { department: r.value });
+
+  const trialRows = (rows) => rows.map(r => ({ ...r, ptTotal: r.total })).filter(r => matches(needle, r.court, r.spp, ...(r.others || []), ...(r.districts || [])));
+
+  /* ── Reports ───────────────────────────────────────────────────────────────────── */
+  const abstractColumns = [
+    { key: 'type', header: 'Type of Case', align: 'left', sortable: false, excelWidth: 22, tdClass: 'whitespace-nowrap', value: r => r.label, render: r => <span className="inline-flex items-center gap-2 font-semibold text-ink-text"><span className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: r.color }} />{r.label}</span> },
+    { key: 'total', header: 'Total Cases', strong: true, value: r => r.total, to: r => listLink({ caseType: r.value }), total: 'sum' },
+    ...stageCols(r => ({ caseType: r.value })),
+    { key: 'stay', header: 'Stay', group: 'Higher Courts (Cases)', dot: STATUS_META.Pending.color, tone: STAY_TONE, title: 'Cases with a stay', value: r => r.stay, to: r => listLink({ caseType: r.value, hcStatus: PENDING }), total: 'sum' },
+    { key: 'hc', header: 'High Court', group: 'Higher Courts (Cases)', title: 'Cases with a High Court petition', value: r => r.hc, to: r => listLink({ caseType: r.value, hcStatus: 'any' }), total: 'sum' },
+    { key: 'sc', header: 'Supreme Court', group: 'Higher Courts (Cases)', title: 'Cases before the Supreme Court', value: r => r.sc, to: r => listLink({ caseType: r.value, scStatus: 'filed' }), total: 'sum' },
+    { key: 'agos', header: 'AGOs', value: r => r.agos, total: 'sum' }
+  ];
+  const yearRows = useMemo(() => [...(data?.byFirYear || [])].reverse().map(y => ({ ...y, types: y, stages: y })), [data]);
+  const yearColumns = [
+    { key: 'year', header: 'Year of FIR', align: 'left', value: r => String(r.year), sortValue: r => r.year, render: r => <span className="font-mono font-bold text-ink-text">{r.year}</span>, excelWidth: 12 },
+    { key: 'total', header: 'Cases', strong: true, value: r => r.total, total: 'sum' },
+    ...TYPE_META.map(ty => ({ key: `type_${ty.key}`, header: ty.short, excelHeader: ty.label, title: ty.label, group: 'Type of Case', dot: ty.color, value: r => r[ty.key] || 0, total: 'sum' })),
+    ...STAGE_META.filter(st => st.key !== 'none' || t.stages?.none > 0).map(st => ({ key: `stage_${st.key}`, header: st.short, excelHeader: st.label, title: st.label, group: 'Stage of the Case', dot: st.color, value: r => r[st.key] || 0, total: 'sum' })),
+    { key: 'mix', header: 'Stage Mix', align: 'left', sortable: false, excel: false, thClass: 'min-w-[150px]', value: () => '', render: r => <SegBar height={9} segments={STAGE_META.map(st => ({ key: st.key, label: st.label, value: r[st.key] || 0, color: st.color }))} />, total: '' }
+  ];
+
+  const districtColumns = [
+    districtName,
+    { key: 'total', header: 'Total Cases', strong: true, value: r => r.total, to: r => listLink(byDistrict(r)), total: 'sum' },
+    ...typeCols(byDistrict),
+    ...stageCols(byDistrict),
+    { key: 'stay', header: 'Stay', group: 'Higher Courts (Cases)', dot: STATUS_META.Pending.color, tone: STAY_TONE, title: 'Cases with a stay', value: r => r.casesPending || 0, to: r => listLink({ ...byDistrict(r), hcStatus: PENDING }), total: 'sum' },
+    { key: 'sc', header: 'Supreme Court', group: 'Higher Courts (Cases)', value: r => r.scCases || 0, to: r => listLink({ ...byDistrict(r), scStatus: 'filed' }), total: 'sum' },
+    { key: 'agos', header: 'Total', excelHeader: 'AGOs', group: 'AGOs', strong: true, value: r => r.agoCount || 0, total: 'sum' },
+    ...AGO_STATUS_META.map(st => ({ key: `ago_${st.key}`, header: st.short, excelHeader: `AGOs ${st.label}`, group: 'AGOs', dot: st.color, value: r => r.agoStatus?.[st.key] || 0, to: r => listLink({ ...byDistrict(r), agoStatus: st.value }), total: 'sum' }))
+  ];
+
+  const ioColumns = [
+    ioName, ioRank,
+    { key: 'district', header: 'District', align: 'left', excelWidth: 18, value: r => r.district || '', render: r => <span className="text-ink-text-soft">{r.district || '—'}{r.districtCount > 1 ? ` +${r.districtCount - 1}` : ''}</span> },
+    { key: 'total', header: 'Total Cases', strong: true, value: r => r.total, to: r => listLink(byIoRow(r)), total: 'sum' },
+    ...typeCols(byIoRow),
+    ...stageCols(byIoRow),
+    { key: 'over2y', header: 'Under Inv. > 2 Yrs', title: 'Under investigation for more than 2 years since the FIR', tone: WARN_TONE, value: r => r.over2y || 0, to: r => listLink({ ...byIoRow(r), attention: 'investigationOver2y' }), total: 'sum' },
+    { key: 'stay', header: 'Stay', dot: STATUS_META.Pending.color, tone: STAY_TONE, title: 'Cases with a stay', value: r => r.stay || 0, to: r => listLink({ ...byIoRow(r), hcStatus: PENDING }), total: 'sum' },
+    { key: 'agos', header: 'AGOs', value: r => r.agos || 0, total: 'sum' }
+  ];
+
+  const deptColumns = [
+    {
+      key: 'department', header: 'Department / Sub Department', align: 'left', thClass: 'min-w-[260px]', excelWidth: 44,
+      value: (r, ctx) => (ctx?.child ? r.subDepartment : r.department),
+      render: (r, ctx) => (ctx?.child
+        ? <span className={r.recorded ? 'text-ink-text' : 'text-ink-text-faint italic'}>{r.subDepartment}</span>
+        : <span className={`font-semibold ${r.recorded ? 'text-ink-text' : 'text-ink-text-faint italic'}`}>{r.department}</span>)
+    },
+    { key: 'agos', header: 'AGOs', strong: true, value: r => r.agos, total: 'sum' },
+    ...AGO_STATUS_META.map(st => ({
+      key: `ago_${st.key}`, header: st.short, excelHeader: `AGOs ${st.label}`, group: 'Status of the AGOs', dot: st.color, title: `AGOs whose status is ${st.label} · opens their cases`,
+      tone: st.key === 'stay' ? STAY_TONE : undefined, value: r => r.agoStatus?.[st.key] || 0, to: (r, ctx) => listLink({ ...deptBase(r, ctx), agoStatus: st.value }), total: 'sum'
+    })),
+    { key: 'cases', header: 'Cases', strong: true, title: 'Cases with an AGO of this department', value: r => r.cases, to: (r, ctx) => listLink(deptBase(r, ctx)), total: t.agoCases },
+    ...TYPE_META.map(ty => ({ key: `type_${ty.key}`, header: ty.short, excelHeader: `${ty.label} cases`, group: 'Type of Case (Cases)', dot: ty.color, title: ty.label, value: r => r.types?.[ty.key] || 0, to: (r, ctx) => listLink({ ...deptBase(r, ctx), caseType: ty.value }), total: '' })),
+    ...STAGES.map(st => ({ key: `stage_${st.key}`, header: st.short, excelHeader: `${st.label} cases`, group: 'Stage of the Case (Cases)', dot: st.color, title: st.label, value: r => r.stages?.[st.key] || 0, to: (r, ctx) => listLink({ ...deptBase(r, ctx), caseStage: st.value }), total: '' }))
+  ];
+
+  const invDistrictRows = districtRows.filter(d => !hideEmpty || d.stages?.ui > 0);
+  const invIoRows = ioRows.filter(r => r.stages?.ui > 0);
+  const invDistrictColumns = [districtName, ...invCols(byDistrict)];
+  const invIoColumns = [
+    ioName, ioRank,
+    { key: 'district', header: 'District', align: 'left', excelWidth: 18, value: r => r.district || '', render: r => <span className="text-ink-text-soft">{r.district || '—'}</span> },
+    ...invCols(byIoRow),
+    { key: 'oldest', header: 'Oldest FIR', title: 'Time since the oldest FIR still under investigation', value: r => (r.oldestUiDays == null ? '' : formatDuration(r.oldestUiDays)), sortValue: r => r.oldestUiDays, total: '' }
+  ];
+
+  const ptDistrictRows = districtRows.map(r => ({ ...r, ptTotal: r.stages?.pt || 0 })).filter(r => !hideEmpty || r.ptTotal > 0);
+  const ptDistrictColumns = [districtName, ...ptCols(byDistrict)];
+  const courtRows = trialRows(data?.byCourt || []);
+  const courtColumns = [
+    {
+      key: 'court', header: 'Court Name', align: 'left', thClass: 'min-w-[280px]', excelWidth: 50, value: r => r.court,
+      render: r => (
+        <div>
+          <div className={`font-semibold leading-snug ${r.recorded ? 'text-ink-text' : 'text-ink-text-faint italic'}`}>{r.court}</div>
+          {r.others.length > 0 && <div className="text-[11px] text-ink-text-soft leading-snug">Spl PP: {r.others.join(', ')}</div>}
+        </div>
+      )
+    },
+    { key: 'pp', header: 'Spl PP', align: 'left', excelWidth: 28, value: r => r.others.join(', '), screen: false },
+    ...ptCols(r => ({ courtName: r.value })),
+    { key: 'cc', header: 'CC No Missing', tone: WARN_TONE, value: r => r.ccMissing || 0, total: 'sum' }
+  ];
+  const ppRows = trialRows(data?.byPp || []);
+  const ppColumns = [
+    {
+      key: 'spp', header: 'Name of the Spl PP', align: 'left', thClass: 'min-w-[240px]', excelWidth: 28, value: r => r.spp,
+      render: r => (
+        <div>
+          <div className={`font-semibold leading-snug ${r.recorded ? 'text-ink-text' : 'text-ink-text-faint italic'}`}>{r.spp}</div>
+          {r.others.length > 0 && <div className="text-[11px] text-ink-text-soft leading-snug">{r.others.join(' · ')}</div>}
+        </div>
+      )
+    },
+    { key: 'courts', header: 'Court Name', align: 'left', excelWidth: 50, value: r => r.others.join('; '), screen: false },
+    ...ptCols(r => ({ sppName: r.value }))
+  ];
+
+  const stayRows = districtRows.filter(d => !hideEmpty || d.petitions > 0);
+  const stayColumns = [
+    districtName,
+    { key: 'cases', header: 'Cases', group: 'High Court', strong: true, title: 'Cases with a High Court petition', value: r => r.stayCases || 0, to: r => listLink({ ...byDistrict(r), hcStatus: 'any' }), total: 'sum' },
+    { key: 'petitions', header: 'Petitions', group: 'High Court', value: r => r.petitions || 0, total: 'sum' },
+    { key: 'pending', header: 'Stay', group: 'Petitions by Order', dot: STATUS_META.Pending.color, tone: STAY_TONE, value: r => r.pending || 0, to: r => listLink({ ...byDistrict(r), hcStatus: PENDING }), total: 'sum' },
+    { key: 'vacated', header: 'Vacated', group: 'Petitions by Order', dot: STATUS_META.Vacated.color, value: r => r.vacated || 0, to: r => listLink({ ...byDistrict(r), hcStatus: 'Vacated' }), total: 'sum' },
+    { key: 'quash', header: 'Quashed', group: 'Petitions by Order', dot: STATUS_META.Quash.color, value: r => r.quash || 0, to: r => listLink({ ...byDistrict(r), hcStatus: 'Quash' }), total: 'sum' },
+    { key: 'stayCases', header: 'Cases with Stay', strong: true, value: r => r.casesPending || 0, to: r => listLink({ ...byDistrict(r), hcStatus: PENDING }), total: 'sum' },
+    { key: 'partial', header: 'Partial Stay', title: 'Cases where some AGOs are on stay and the others are not', value: r => r.partialStay || 0, total: 'sum' },
+    { key: 'agoStay', header: 'AGOs on Stay', value: r => r.agoStatus?.stay || 0, to: r => listLink({ ...byDistrict(r), agoStatus: 'Stay' }), total: 'sum' },
+    { key: 'info', header: 'Info to I.O Pending', title: 'Stays without the date the counsel informed the I.O', tone: WARN_TONE, value: r => r.sppNotInformed || 0, to: r => listLink({ ...byDistrict(r), attention: 'sppNotInformed' }), total: 'sum' },
+    { key: 'hearing', header: 'Hearing Date Passed', tone: WARN_TONE, value: r => r.hearingsOverdue || 0, to: r => listLink({ ...byDistrict(r), attention: 'hearingOverdue' }), total: 'sum' },
+    { key: 'sc', header: 'Supreme Court', title: 'Cases before the Supreme Court', value: r => r.scCases || 0, to: r => listLink({ ...byDistrict(r), scStatus: 'filed' }), total: 'sum' }
+  ];
+  const processRows = [
+    { key: 'counselInfo', label: 'Information about Counsel', yes: 'Given', no: 'Not Given' },
+    { key: 'parawise', label: 'Parawise Remarks by I.O', yes: 'Submitted', no: 'Not Submitted' },
+    { key: 'hearing', label: 'Hearing', yes: 'Listed', no: 'Not Listed' },
+    { key: 'clcOpinion', label: 'Opinion of CLC', yes: 'Fit', no: 'Not Fit' },
+    { key: 'appealToSc', label: 'Petitioner Appeal to Supreme Court', yes: 'Yes', no: 'No' }
+  ];
+
+  const ageRows = districtRows.filter(d => !hideEmpty || d.pending > 0);
+  const ageColumns = [
+    districtName,
+    ...agingBuckets.map(b => ({
+      key: `age_${b.key}`, header: b.label, group: 'Time Since the Stay', dot: AGING_COLORS[b.key],
+      tone: b.key === '1to2y' || b.key === '2plus' ? WARN_TONE : undefined, value: r => r.aging?.[b.key] || 0, total: 'sum'
+    })),
+    { key: 'pending', header: 'Stays', strong: true, value: r => r.pending || 0, to: r => listLink({ ...byDistrict(r), hcStatus: PENDING }), total: 'sum' }
+  ];
+  const caseCell = (c) => <span className="font-mono font-bold text-[#000E89]">{c.crimeNo}</span>;
+  const petitionCell = (c) => (
+    <div>
+      <span className="font-mono font-semibold text-ink-text">{c.wpCrlpNo || '—'}</span>
+      {c.hcBench && <span className="text-ink-text-soft"> · {c.hcBench}</span>}
+      {c.petitioners && <div className="text-[11px] text-ink-text-faint leading-snug">{c.petitioners}</div>}
+    </div>
   );
+  const registerCols = [
+    { key: 'crimeNo', header: 'Crime No', align: 'left', excelWidth: 20, value: c => c.crimeNo, render: caseCell },
+    { key: 'district', header: 'District', align: 'left', excelWidth: 18, value: c => c.district },
+    { key: 'petition', header: 'Petition No · Bench · Petitioners', excelHeader: 'Petition No', align: 'left', excelWidth: 20, value: c => c.wpCrlpNo || '', render: petitionCell },
+    { key: 'bench', header: 'Bench', align: 'left', excelWidth: 12, value: c => c.hcBench || '', screen: false },
+    { key: 'petitioners', header: 'Petitioners (AGOs)', align: 'left', excelWidth: 32, value: c => c.petitioners || '', screen: false }
+  ];
+  const oldestRows = (data?.watchlist || []).filter(c => matches(needle, c.crimeNo, c.wpCrlpNo, c.district, c.hcBench, c.petitioners, c.stayType));
+  const oldestColumns = [
+    ...registerCols,
+    { key: 'stayDate', header: 'Date of Stay', align: 'left', excelWidth: 14, value: c => formatCaseDate(c.stayDate), sortValue: c => (c.stayDate ? new Date(c.stayDate).getTime() : null) },
+    { key: 'stayType', header: 'Stay Type', align: 'left', excelWidth: 24, value: c => c.stayType || '' },
+    { key: 'days', header: 'Stay Since', excelHeader: 'Days on Stay', value: c => c.days, excelValue: c => c.days, render: c => <span className={`stamp ${c.days >= 365 ? 'stamp-danger' : 'stamp-warning'}`}>{formatDuration(c.days)}</span> }
+  ];
+
+  const scRows = (data?.scMatters || []).filter(c => matches(needle, c.crimeNo, c.district, c.scPetitionNo, c.scCounselName, c.scPetitionerName, c.petitioners, c.hcPetition));
+  const scColumns = [
+    { key: 'crimeNo', header: 'Crime No', align: 'left', excelWidth: 20, value: c => c.crimeNo, render: caseCell },
+    { key: 'district', header: 'District', align: 'left', excelWidth: 16, tdClass: 'whitespace-nowrap', value: c => c.district },
+    { key: 'caseType', header: 'Type of Case', align: 'left', excelWidth: 14, value: c => c.caseType || '' },
+    {
+      key: 'hc', header: 'High Court Petition', align: 'left', excelWidth: 22, thClass: 'min-w-[190px]', value: c => c.hcPetition || '',
+      render: c => (
+        <div>
+          <span className="font-mono font-semibold text-ink-text">{c.hcPetition || '—'}</span>{c.hcBench && <span className="text-ink-text-soft"> · {c.hcBench}</span>}
+          <div className="text-[11px] text-ink-text-soft leading-snug">{c.hcOrder ? `Order: ${c.hcOrder}` : 'Stay'}{c.clcOpinion ? ` · CLC: ${c.clcOpinion}` : ''}</div>
+        </div>
+      )
+    },
+    { key: 'hcOrder', header: 'Orders of the High Court', align: 'left', excelWidth: 16, value: c => c.hcOrder || 'Stay', screen: false },
+    { key: 'clc', header: 'Opinion of CLC', align: 'left', excelWidth: 12, value: c => c.clcOpinion || '', screen: false },
+    {
+      key: 'sc', header: 'Supreme Court Petition', align: 'left', excelWidth: 24, value: c => `${c.scPetitionType || ''} ${c.scPetitionNo || ''}`.trim(),
+      render: c => (
+        <div>
+          <span className="font-mono font-semibold text-ink-text">{c.scPetitionNo}</span>
+          <div className="text-[11px] text-ink-text-soft leading-snug">{c.scPetitionType || 'Type not recorded'}</div>
+        </div>
+      )
+    },
+    { key: 'petitioner', header: 'Petitioner', align: 'left', excelWidth: 24, value: c => c.scPetitionerName || '' },
+    { key: 'filed', header: 'Date of Petition', align: 'left', excelWidth: 14, tdClass: 'whitespace-nowrap', value: c => (c.scPetitionDate ? formatCaseDate(c.scPetitionDate) : ''), sortValue: c => (c.scPetitionDate ? new Date(c.scPetitionDate).getTime() : null) },
+    { key: 'hearing', header: 'Hearing Date', align: 'left', excelWidth: 14, tdClass: 'whitespace-nowrap', value: c => (c.scHearingDate ? formatCaseDate(c.scHearingDate) : ''), sortValue: c => (c.scHearingDate ? new Date(c.scHearingDate).getTime() : null) },
+    { key: 'counsel', header: 'Name of the Counsel', align: 'left', excelWidth: 22, value: c => c.scCounselName || '' },
+    { key: 'orders', header: 'Orders of the Court', align: 'left', excelWidth: 50, tdClass: 'max-w-[300px]', value: c => c.scCourtOrders || '', render: c => (c.scCourtOrders ? <span className="text-[12px] leading-snug">{c.scCourtOrders}</span> : <span className="text-ink-text-faint italic">Awaited</span>) }
+  ];
+
+  const followUps = [
+    { key: 'overdue', label: 'Hearing date passed', value: t.hearingsOverdue, params: { attention: 'hearingOverdue' }, hint: 'Stay with the next hearing date in the past', danger: true },
+    { key: 'upcoming', label: `Hearings in next ${hearingDays} days`, value: t.hearingsUpcoming, params: { attention: 'hearingUpcoming' }, hint: 'Prepare the counsel and the I.O' },
+    { key: 'info', label: 'Info to I.O by Counsel pending', value: t.sppNotInformed, params: { attention: 'sppNotInformed' }, hint: 'Stays without the date the counsel informed the I.O' },
+    { key: 'inv2y', label: 'Investigation over 2 years', value: t.investigationOver2y, params: { attention: 'investigationOver2y' }, hint: 'Under investigation since the FIR' },
+    { key: 'pt', label: 'Stage of the PT not recorded', value: t.gaps?.ptStageMissing, params: { attention: 'ptStageMissing' }, hint: 'Cases in PT without the stage of the PT' },
+    { key: 'court', label: 'Court / CC No missing', value: t.gaps?.courtMissing, params: { attention: 'courtMissing' }, hint: 'Cases in PT without the court or the CC No' },
+    { key: 'stage', label: 'Stage of the case not recorded', value: t.gaps?.noStage, params: { attention: 'noStage' }, hint: 'Cases without a stage of the case' },
+    t.gaps?.firDateWrong > 0
+      ? { key: 'fir', label: 'FIR date missing / wrong', value: (t.gaps?.firDateMissing || 0) + t.gaps.firDateWrong, params: { attention: 'firDateIssue' }, hint: `${fmt(t.gaps?.firDateMissing)} without the date · ${fmt(t.gaps.firDateWrong)} with a wrong year` }
+      : { key: 'fir', label: 'FIR date missing', value: t.gaps?.firDateMissing, params: { attention: 'firDateMissing' }, hint: 'Cases without the FIR registration date' }
+  ];
+  const hearingKind = view === 'upcoming' ? 'upcoming' : view === 'info' ? 'info' : 'overdue';
+  const hearingSource = hearingKind === 'upcoming' ? data?.hearingsUpcoming : hearingKind === 'info' ? data?.sppNotInformed : data?.hearingsOverdue;
+  const hearingRows = (hearingSource || []).filter(c => matches(needle, c.crimeNo, c.wpCrlpNo, c.district, c.hcBench, c.petitioners));
+  const hearingColumns = (kind) => [
+    ...(kind === 'info' ? [] : [{
+      key: 'hearing', header: kind === 'overdue' ? 'Hearing Was' : 'Hearing On', align: 'left', excelWidth: 14, value: c => formatCaseDate(c.hearingDate), sortValue: c => new Date(c.hearingDate).getTime(),
+      render: c => (
+        <div className="whitespace-nowrap">
+          <span className="font-semibold text-ink-text mr-2">{formatCaseDate(c.hearingDate)}</span>
+          {kind === 'overdue'
+            ? <span className={`stamp ${c.daysAgo > 90 ? 'stamp-danger' : 'stamp-warning'}`}>{formatDuration(c.daysAgo)} ago</span>
+            : <span className={`stamp ${c.inDays <= 7 ? 'stamp-warning' : 'stamp-info'}`}>{c.inDays === 0 ? 'Today' : c.inDays === 1 ? 'Tomorrow' : `in ${c.inDays} days`}</span>}
+        </div>
+      )
+    }, { key: 'days', header: kind === 'overdue' ? 'Days Ago' : 'In Days', excelWidth: 10, value: c => (kind === 'overdue' ? c.daysAgo : c.inDays), screen: false }]),
+    ...registerCols,
+    ...(kind === 'info' ? [
+      { key: 'stayDate', header: 'Date of Stay', align: 'left', excelWidth: 14, value: c => formatCaseDate(c.stayDate), sortValue: c => (c.stayDate ? new Date(c.stayDate).getTime() : null) },
+      { key: 'days', header: 'Stay Since', excelHeader: 'Days on Stay', value: c => c.days, render: c => (c.days == null ? <span className="text-ink-text-faint">—</span> : <span className={`stamp ${c.days >= 365 ? 'stamp-danger' : 'stamp-warning'}`}>{formatDuration(c.days)}</span>) }
+    ] : []),
+    { key: 'spp', header: 'Spl PP', align: 'left', excelWidth: 24, value: c => c.sppName || '' }
+  ];
+
+  /* ── Excel: the sheets of the tab on screen ────────────────────────────────────── */
+  const tabSheets = () => {
+    const sheet = (sheetName, reportTitle, columns, rows, extra = {}) => excelSheet({ sheetName, reportTitle, columns, rows, ...extra });
+    switch (activeTab) {
+      case 'abstract': return { slug: 'Abstract', sheets: [
+        sheet('Abstract', 'Abstract — Type of Case and Stage of the Case', abstractColumns, typeStageRows),
+        sheet('By Year of FIR', 'Cases by Year of FIR', yearColumns, yearRows)
+      ] };
+      case 'district': return { slug: 'District_Wise', sheets: [sheet('District-wise', 'District-wise Case Status', districtColumns, districtRows)] };
+      case 'io': return { slug: 'IO_Wise', sheets: [sheet('I.O-wise', 'I.O-wise Case Status', ioColumns, ioRows)] };
+      case 'dept': return { slug: 'Department_Wise', sheets: [
+        sheet('Department-wise', 'Department-wise AGOs and Cases', deptColumns, deptRows),
+        sheet('Sub Departments', 'Department-wise AGOs and Cases — with Sub Departments', deptColumns, deptRows, { getChildren: r => r.subs })
+      ] };
+      case 'investigation': return { slug: 'Investigation', sheets: [
+        sheet('District-wise', 'Under Investigation — Time Since FIR (District-wise)', invDistrictColumns, invDistrictRows),
+        sheet('I.O-wise', 'Under Investigation — Time Since FIR (I.O-wise)', invIoColumns, invIoRows)
+      ] };
+      case 'pt': return { slug: 'PT', sheets: [
+        sheet('District-wise', 'PT — Stage of the PT (District-wise)', ptDistrictColumns, ptDistrictRows),
+        sheet('Court-wise', 'PT — Stage of the PT (Court-wise)', courtColumns, courtRows),
+        sheet('Spl PP-wise', 'PT — Stage of the PT (Spl PP-wise)', ppColumns, ppRows)
+      ] };
+      case 'stay': return { slug: 'Stay', sheets: [sheet('Stay', 'High Court Stay — District-wise', stayColumns, stayRows)] };
+      case 'stayage': return { slug: 'Stay_Age', sheets: [
+        sheet('District-wise', 'Stay — Time Since the Stay (District-wise)', ageColumns, ageRows),
+        sheet('Oldest Stays', 'Stays — Oldest First', oldestColumns, oldestRows, { showTotals: false })
+      ] };
+      case 'sc': return { slug: 'Supreme_Court', sheets: [sheet('Supreme Court', "Hon'ble Supreme Court — Petitions", scColumns, scRows, { showTotals: false })] };
+      default: return { slug: 'Follow_Up', sheets: [
+        sheet('Hearing Date Passed', 'Hearing Date Passed — Stay', hearingColumns('overdue'), data?.hearingsOverdue || [], { showTotals: false }),
+        sheet('Upcoming Hearings', `Hearings in the Next ${hearingDays} Days`, hearingColumns('upcoming'), data?.hearingsUpcoming || [], { showTotals: false }),
+        sheet('Info to IO Pending', 'Stays — Info to I.O by Counsel Pending', hearingColumns('info'), data?.sppNotInformed || [], { showTotals: false })
+      ] };
+    }
+  };
 
   const exportTab = async () => {
     try {
-      // Stay in Force / Vacated / Quashed count High Court petitions (a case can have several);
-      // the first column counts cases for districts and SPPs, petitions for benches
-      const statusCols = (totalHeader) => [
-        { header: totalHeader, key: 'total', width: 11, bold: true },
-        { header: 'Stay (Petitions)', key: 'pending', width: 13 },
-        { header: 'Vacated (Petitions)', key: 'vacated', width: 12 },
-        { header: 'Quashed (Petitions)', key: 'quash', width: 12 }
-      ];
-      const statusTotals = { total: t.total || 0, pending: t.pending || 0, vacated: t.vacated || 0, quash: t.quash || 0 };
-
-      if (activeTab === 'status') {
-        await exportTabularReportExcel({
-          bannerTitle: BANNER,
-          reportTitle: 'District-wise Case Status — Type, Stage and AGOs',
-          sheetName: 'Case Status',
-          scopeLabel,
-          columns: [
-            { header: 'Sl No', key: 'sl', width: 7 },
-            { header: 'District', key: 'district', width: 22, align: 'left', bold: true },
-            { header: 'Total Cases', key: 'total', width: 10, bold: true },
-            ...TYPE_META.map(ty => ({ header: ty.label, key: `type_${ty.key}`, width: 11 })),
-            ...STAGE_META.map(st => ({ header: st.label, key: `stage_${st.key}`, width: 13 })),
-            { header: 'AGOs', key: 'agoCount', width: 8, bold: true },
-            { header: 'AGOs Under Investigation', key: 'ago_ui', width: 13 },
-            { header: 'AGOs Charge Sheeted', key: 'ago_cs', width: 12 },
-            { header: 'AGOs on Stay', key: 'ago_stay', width: 10 }
-          ],
-          rows: caseRows.map((r, i) => ({
-            sl: i + 1, district: r.district, total: r.total, agoCount: r.agoCount,
-            ...Object.fromEntries(TYPE_META.map(ty => [`type_${ty.key}`, r.types[ty.key]])),
-            ...Object.fromEntries(STAGE_META.map(st => [`stage_${st.key}`, r.stages[st.key]])),
-            ago_ui: r.agoStatus.ui, ago_cs: r.agoStatus.cs, ago_stay: r.agoStatus.stay
-          })),
-          totalsRow: {
-            sl: '', district: 'TOTAL', total: t.total || 0, agoCount: t.agos || 0,
-            ...Object.fromEntries(TYPE_META.map(ty => [`type_${ty.key}`, t.types?.[ty.key] || 0])),
-            ...Object.fromEntries(STAGE_META.map(st => [`stage_${st.key}`, t.stages?.[st.key] || 0])),
-            ago_ui: t.agoStatus?.ui || 0, ago_cs: t.agoStatus?.cs || 0, ago_stay: t.agoStatus?.stay || 0
-          },
-          fileSlug: 'Case_Details_Case_Status'
-        });
-      } else if (activeTab === 'pendency') {
-        await exportTabularReportExcel({
-          bannerTitle: BANNER,
-          reportTitle: 'Under Investigation — Time Since FIR',
-          sheetName: 'Investigation Age',
-          scopeLabel,
-          columns: [
-            { header: 'Sl No', key: 'sl', width: 7 },
-            { header: 'District', key: 'district', width: 22, align: 'left', bold: true },
-            ...invBuckets.map(b => ({ header: b.label, key: b.key, width: 13 })),
-            { header: 'Under Investigation', key: 'ui', width: 13, bold: true }
-          ],
-          rows: invRows.map((r, i) => ({ sl: i + 1, district: r.district, ...r.invAging, ui: r.stages.ui })),
-          totalsRow: { sl: '', district: 'TOTAL', ...(t.invAging || {}), ui: t.stages?.ui || 0 },
-          extraSheets: [{
-            sheetName: 'Trial (PT)',
-            reportTitle: 'In Trial (PT) — Stage of the PT and Judgement',
-            columns: [
-              { header: 'Sl No', key: 'sl', width: 7 },
-              { header: 'District', key: 'district', width: 22, align: 'left', bold: true },
-              ...ptStageList.map((st, i) => ({ header: st, key: `p${i}`, width: 14 })),
-              { header: 'Not Recorded', key: 'none', width: 11 },
-              { header: 'In Trial', key: 'pt', width: 10, bold: true },
-              { header: 'Acquittal', key: 'acquittal', width: 10 },
-              { header: 'Conviction', key: 'conviction', width: 10 }
-            ],
-            rows: ptRows.map((r, i) => ({
-              sl: i + 1, district: r.district, none: r.ptStages.none, pt: r.stages.pt, acquittal: r.acquittal, conviction: r.conviction,
-              ...Object.fromEntries(ptStageList.map((st, j) => [`p${j}`, r.ptStages[st]]))
-            })),
-            totalsRow: {
-              sl: '', district: 'TOTAL', none: t.ptStages?.none || 0, pt: t.stages?.pt || 0,
-              acquittal: t.judgements?.acquittal || 0, conviction: t.judgements?.conviction || 0,
-              ...Object.fromEntries(ptStageList.map((st, j) => [`p${j}`, t.ptStages?.[st] || 0]))
-            }
-          }, {
-            sheetName: 'By FIR Year',
-            reportTitle: 'Cases by Year of FIR',
-            columns: [
-              { header: 'FIR Year', key: 'year', width: 10, bold: true },
-              { header: 'Cases', key: 'total', width: 9, bold: true },
-              ...STAGE_META.map(st => ({ header: st.label, key: st.key, width: 13 }))
-            ],
-            rows: [...(data.byFirYear || [])].reverse()
-          }],
-          fileSlug: 'Case_Details_Investigation_Trial'
-        });
-      } else if (activeTab === 'followup') {
-        await exportHearings('both');
-      } else if (activeTab === 'district') {
-        await exportTabularReportExcel({
-          bannerTitle: BANNER,
-          reportTitle: 'District-wise High Court Stays',
-          sheetName: 'HC Stays',
-          scopeLabel,
-          columns: [
-            { header: 'Sl No', key: 'sl', width: 7 },
-            { header: 'District', key: 'district', width: 22, align: 'left', bold: true },
-            ...statusCols('Total Cases'),
-            { header: 'HC Petitions', key: 'petitions', width: 11 },
-            { header: 'Partial Stay Cases', key: 'partialStay', width: 12 },
-            { header: 'SLPs Filed', key: 'slp', width: 10 },
-            { header: 'SPP Not Informed', key: 'sppNotInformed', width: 13 }
-          ],
-          rows: districtRows.map((r, i) => ({ sl: i + 1, ...r })),
-          totalsRow: {
-            sl: '', district: 'TOTAL', ...statusTotals, petitions: t.petitions || 0, partialStay: t.partialStayCases || 0,
-            slp: t.slpFiled || 0, sppNotInformed: t.sppNotInformed || 0
-          },
-          fileSlug: 'Court_Cases_District_Wise'
-        });
-      } else if (activeTab === 'bench') {
-        await exportTabularReportExcel({
-          bannerTitle: BANNER,
-          reportTitle: "Hon'ble High Court Bench-wise Status",
-          sheetName: 'Bench-wise',
-          scopeLabel,
-          columns: [
-            { header: 'Sl No', key: 'sl', width: 7 },
-            { header: 'High Court Bench', key: 'bench', width: 22, align: 'left', bold: true },
-            ...statusCols('Petitions')
-          ],
-          rows: (data.byBench || []).map((r, i) => ({ sl: i + 1, ...r })),
-          totalsRow: { sl: '', bench: 'TOTAL', ...statusTotals, total: t.petitions || 0 },
-          fileSlug: 'Court_Cases_Bench_Wise'
-        });
-      } else if (activeTab === 'spp') {
-        await exportTabularReportExcel({
-          bannerTitle: BANNER,
-          reportTitle: 'SPP-wise Court Case Status',
-          sheetName: 'SPP-wise',
-          scopeLabel,
-          columns: [
-            { header: 'Sl No', key: 'sl', width: 7 },
-            { header: 'Name of the SPP', key: 'spp', width: 26, align: 'left', bold: true },
-            ...statusCols('Total Cases'),
-            { header: 'SPP Not Informed', key: 'notInformed', width: 13 },
-            { header: 'Avg Days: Stay → SPP Informed', key: 'avgLag', width: 16 }
-          ],
-          rows: (data.bySpp || []).map((r, i) => ({ sl: i + 1, ...r, avgLag: r.avgLagDays ?? '' })),
-          totalsRow: { sl: '', spp: 'TOTAL', ...statusTotals, total: sppCaseTotal, notInformed: t.sppNotInformed || 0, avgLag: t.avgSppLagDays ?? '' },
-          fileSlug: 'Court_Cases_SPP_Wise'
-        });
-      } else {
-        await exportTabularReportExcel({
-          bannerTitle: BANNER,
-          reportTitle: 'Age of Stays — District-wise',
-          sheetName: 'Stay Aging',
-          scopeLabel,
-          columns: [
-            { header: 'Sl No', key: 'sl', width: 7 },
-            { header: 'District', key: 'district', width: 22, align: 'left', bold: true },
-            ...agingBuckets.map(b => ({ header: b.label, key: b.key, width: 14 })),
-            { header: 'Stays', key: 'pending', width: 12, bold: true }
-          ],
-          rows: districtRows.map((r, i) => ({ sl: i + 1, district: r.district, ...r.aging, pending: r.pending })),
-          totalsRow: { sl: '', district: 'TOTAL', ...agingTotals, pending: t.pending || 0 },
-          fileSlug: 'Court_Cases_Stay_Aging'
-        });
-      }
+      const { slug, sheets } = tabSheets();
+      const [first, ...rest] = sheets;
+      await exportTabularReportExcel({ bannerTitle: BANNER, scopeLabel, ...first, extraSheets: rest, fileSlug: `Case_Details_${slug}`, freezeColumns: 2 });
     } catch (err) {
       console.error('Export failed', err);
-      showError('Failed to export report to Excel.');
-    }
-  };
-
-  // Hearing lists (Follow-up tab): 'overdue', 'upcoming' or both as two sheets
-  const exportHearings = async (which) => {
-    const sheet = (kind) => ({
-      sheetName: kind === 'overdue' ? 'Hearing Date Passed' : 'Upcoming Hearings',
-      reportTitle: kind === 'overdue' ? 'Hearing Date Passed — Stay Still in Force' : `Hearings in the Next ${data?.hearingWindowDays || 30} Days`,
-      columns: [
-        { header: 'Sl No', key: 'sl', width: 7 },
-        { header: kind === 'overdue' ? 'Hearing Was' : 'Hearing On', key: 'hearing', width: 13, bold: true },
-        { header: kind === 'overdue' ? 'Days Ago' : 'In Days', key: 'days', width: 9 },
-        { header: 'District', key: 'district', width: 18, align: 'left' },
-        { header: 'Crime No', key: 'crimeNo', width: 18, bold: true },
-        { header: 'WP/Crl.P No', key: 'wpCrlpNo', width: 18 },
-        { header: 'Bench', key: 'hcBench', width: 12 },
-        { header: 'Petitioners', key: 'petitioners', width: 30, align: 'left', wrap: true },
-        { header: 'Name of the SPP', key: 'sppName', width: 22, align: 'left' }
-      ],
-      rows: (kind === 'overdue' ? data?.hearingsOverdue : data?.hearingsUpcoming || []).map((c, i) => ({
-        sl: i + 1, ...c, hearing: formatCaseDate(c.hearingDate), days: kind === 'overdue' ? c.daysAgo : c.inDays
-      }))
-    });
-    try {
-      const first = sheet(which === 'upcoming' ? 'upcoming' : 'overdue');
-      await exportTabularReportExcel({
-        bannerTitle: BANNER,
-        scopeLabel,
-        ...first,
-        extraSheets: which === 'both' ? [sheet('upcoming')] : [],
-        fileSlug: which === 'upcoming' ? 'Case_Details_Upcoming_Hearings' : which === 'overdue' ? 'Case_Details_Hearing_Date_Passed' : 'Case_Details_Follow_Up'
-      });
-    } catch (err) {
-      console.error('Export failed', err);
-      showError('Failed to export hearings to Excel.');
-    }
-  };
-
-  const exportPendingRegister = async () => {
-    try {
-      await exportTabularReportExcel({
-        bannerTitle: BANNER,
-        reportTitle: 'Stays — Oldest First',
-        sheetName: 'Stays',
-        scopeLabel,
-        columns: [
-          { header: 'Sl No', key: 'sl', width: 7 },
-          { header: 'District', key: 'district', width: 18, align: 'left' },
-          { header: 'Crime No', key: 'crimeNo', width: 10, bold: true },
-          { header: 'WP/Crl.P No', key: 'wpCrlpNo', width: 18 },
-          { header: 'Bench', key: 'hcBench', width: 12 },
-          { header: 'Petitioners', key: 'petitioners', width: 30, align: 'left', wrap: true },
-          { header: 'Name of the SPP', key: 'sppName', width: 22, align: 'left' },
-          { header: 'Stay Date', key: 'stayDate', width: 13 },
-          { header: 'Stay Type', key: 'stayType', width: 20, align: 'left' },
-          { header: 'Days on Stay', key: 'days', width: 11, bold: true }
-        ],
-        rows: pendingRegister.map((c, i) => ({ sl: i + 1, ...c, stayDate: formatCaseDate(c.stayDate) })),
-        fileSlug: 'Court_Cases_Stays_In_Force'
-      });
-    } catch (err) {
-      console.error('Export failed', err);
-      showError('Failed to export register to Excel.');
+      showError('Failed to export the report to Excel.');
     }
   };
 
   const exportFullRegister = async () => {
     try {
-      await exportCourtCasesToExcel({ districtId }, scopeLabel);
+      await exportCourtCasesToExcel({ districtId, ...(caseType ? { caseType } : {}) }, scopeLabel);
     } catch (err) {
       console.error('Export failed', err);
       showError('Failed to export court cases to Excel.');
     }
   };
 
-  // The first column counts cases (districts, SPPs) or petitions (benches). Stay in Force /
-  // Vacated / Quashed always count High Court petitions, since a case can have several.
-  const statusHeaders = (totalLabel, withPetitions = false) => (
-    <>
-      <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>{totalLabel}</th>
-      {withPetitions && <th className={`${thClass} text-center`}>HC Petitions</th>}
-      {['Pending', 'Vacated', 'Quash'].map(s => (
-        <th key={s} className={`${thClass} text-center`}>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: STATUS_META[s].color }} />
-            {STATUS_META[s].label}
-          </span>
-        </th>
-      ))}
-    </>
+  const stageLegend = <Legend items={STAGES.map(st => ({ key: st.key, color: st.color, label: st.label }))} />;
+  // Only on the district-wise tables, and only when every district is in view
+  const districtToggle = canPick && !districtId && (view === undefined || view === 'district') && (
+    <label className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-ink-text-soft cursor-pointer select-none whitespace-nowrap no-print">
+      <input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} className="w-3.5 h-3.5 accent-[#000E89]" />
+      Only districts with cases
+    </label>
   );
-  const statusCells = (r, base, withPetitions = false) => (
-    <>
-      <td className={`${tdClass} font-bold text-ink-text bg-[#F5F2E9]/70`}><CountLink value={r.total} to={listLink(base)} /></td>
-      {withPetitions && (
-        <td className={`${tdClass} font-semibold text-ink-text tabular-nums`}>
-          {r.petitions || <span className="text-ink-text-faint font-normal">·</span>}
-        </td>
-      )}
-      <td className={tdClass}><CountLink value={r.pending} to={listLink({ ...base, hcStatus: PENDING })} tone="text-rust" /></td>
-      <td className={tdClass}><CountLink value={r.vacated} to={listLink({ ...base, hcStatus: 'Vacated' })} tone="text-[#1D6FA8]" /></td>
-      <td className={tdClass}><CountLink value={r.quash} to={listLink({ ...base, hcStatus: 'Quash' })} tone="text-brick" /></td>
-    </>
-  );
-  const statusFoot = (total, petitions) => (
-    <>
-      <td className={`${footTd} text-[#000E89] text-[13.5px]`}>{total || 0}</td>
-      {petitions !== undefined && <td className={footTd}>{petitions || 0}</td>}
-      <td className={footTd}>{t.pending || 0}</td>
-      <td className={footTd}>{t.vacated || 0}</td>
-      <td className={footTd}>{t.quash || 0}</td>
-    </>
-  );
+  const summary = [
+    { label: 'Total Cases', value: t.total, to: listLink() },
+    ...TYPE_META.map(ty => ({ label: ty.short, value: t.types?.[ty.key], color: ty.color, to: listLink({ caseType: ty.value }) })),
+    { label: 'Under Inv.', value: t.stages?.ui, color: STAGE_META[0].color, to: listLink({ caseStage: 'Under investigation' }) },
+    { label: 'PT', value: t.stages?.pt, color: '#000E89', to: listLink({ caseStage: 'PT' }) },
+    { label: 'Stay', value: t.casesPending, color: STATUS_META.Pending.color, to: listLink({ hcStatus: PENDING }) },
+    { label: 'Supreme Court', value: t.scCases, to: listLink({ scStatus: 'filed' }) },
+    { label: 'AGOs', value: t.agos }
+  ];
 
   return (
-    <div style={{ animation: 'fadeSlideIn 0.3s ease-out' }} className="pb-16 space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3 flex-wrap">
-          <div>
-            <h2 className="text-[20px] font-serif font-bold text-ink-text tracking-tight leading-tight">Case Details Reports</h2>
-            <p className="text-[11.5px] text-ink-text-soft">ನ್ಯಾಯಾಲಯ ಪ್ರಕರಣಗಳ ವರದಿಗಳು · {scopeLabel}</p>
-          </div>
-          <div className="flex items-center flex-wrap p-0.5 rounded-lg bg-stone-200/70 border border-rule/70 no-print">
-            {TABS.map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => switchTab(tab.id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-bold text-[12px] transition-all ${
-                  activeTab === tab.id ? 'bg-[#000E89] text-white shadow-xs' : 'text-ink-text hover:text-black hover:bg-white/60'
-                }`}
-              >
-                <tab.icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
+    <div style={{ animation: 'fadeSlideIn 0.3s ease-out' }} className="report-print space-y-2.5 pb-2">
+      {/* Title, filters and actions */}
+      <div className="flex items-center justify-between flex-wrap gap-x-3 gap-y-2">
+        <div className="min-w-0">
+          <h2 className="text-[19px] font-serif font-bold text-ink-text leading-tight">
+            Case Details Reports<span className="hidden print:inline"> — {TABS.find(tab => tab.id === activeTab)?.label}</span>
+          </h2>
+          <p className="text-[11.5px] text-ink-text-soft">
+            <span className="font-semibold text-ink-text">{scopeLabel}</span>
+            <span className="hidden print:inline"> · as on {formatCaseDate(new Date())}</span>
+          </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap no-print">
-          <button type="button" className="btn btn-excel btn-sm" onClick={exportTab} disabled={loading || !t.total}>
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Export Excel
-          </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={exportFullRegister} disabled={loading || !t.total}>
-            <Download className="w-3.5 h-3.5" /> Full Register
-          </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()} disabled={loading || !data}>
-            <Printer className="w-3.5 h-3.5" /> Print
-          </button>
-          <button type="button" className="p-2 rounded-lg border border-rule/70 bg-white text-ink-text-soft hover:text-ink-text transition shadow-2xs" onClick={load} title="Refresh report data">
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#A97B33]' : ''}`} />
-          </button>
-        </div>
-      </div>
-
-      <div className="bg-[#FFFDF7] border border-rule/70 rounded-xl px-4 py-3 shadow-soft flex flex-col md:flex-row md:items-center justify-between gap-3 no-print">
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-text mr-1">
-            <Filter className="w-3.5 h-3.5 text-brass" />
-            <span>Jurisdiction:</span>
-          </div>
-          {!canPick ? (
-            <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-brass" />
-              {userDistrictName}
-            </span>
-          ) : (
+          {canPick ? (
             <SearchableSelect
-              className="w-auto min-w-[220px]"
+              className="!w-auto min-w-[220px] !py-[7px] !bg-white"
               value={districtId}
               onChange={setDistrictId}
               options={[{ value: '', label: isGlobalUser ? 'All Districts (State-wide)' : 'All My Districts' }, ...districts.map(d => ({ value: d.id, label: d.name }))]}
               label="Filter by District"
             />
+          ) : (
+            <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5" /> {userDistrictName}
+            </span>
           )}
+          <Segmented
+            value={caseType}
+            onChange={setCaseType}
+            options={[{ value: '', label: 'All Types' }, ...CASE_TYPES.map(ty => ({ value: ty, label: ty === 'Criminal Misconduct' ? 'Crl. Misconduct' : ty }))]}
+          />
+          <button type="button" className="btn btn-excel btn-sm" onClick={exportTab} disabled={loading || !t.total}>
+            <FileSpreadsheet className="w-3.5 h-3.5" /> Export Excel
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm !bg-white" onClick={exportFullRegister} disabled={loading || !t.total} title="Every case with all its fields">
+            <Download className="w-3.5 h-3.5" /> Full Register
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm !bg-white" onClick={() => window.print()} disabled={loading || !data}>
+            <Printer className="w-3.5 h-3.5" /> Print
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm !bg-white !px-2.5" onClick={load} title="Refresh the figures" aria-label="Refresh">
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
-        {canPick && !districtId && DISTRICT_TABS.includes(activeTab) && (
-          <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-ink-text-soft cursor-pointer select-none">
-            <input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} className="w-3.5 h-3.5 accent-[#000E89]" />
-            Only districts with cases
-          </label>
-        )}
       </div>
 
-      {data && !error && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          <MiniKpi icon={Gavel} label="Total Cases" value={t.total} to={listLink()} />
-          <MiniKpi icon={Search} label="Under Investigation" value={t.stages?.ui} color={STAGE_META[0].color} to={listLink({ caseStage: 'Under investigation' })} />
-          <MiniKpi icon={Scale} label="In Trial (PT)" value={t.stages?.pt} color="#000E89" to={listLink({ caseStage: 'PT' })} />
-          <MiniKpi icon={Users} label="AGOs" value={t.agos} />
-          <MiniKpi icon={Hourglass} label="Stays in Force" value={t.pending} color={STATUS_META.Pending.color} to={listLink({ hcStatus: PENDING })} />
-          <MiniKpi icon={CalendarClock} label="Hearing Date Passed" value={t.hearingsOverdue} color="#B3261E" to={listLink({ attention: 'hearingOverdue' })} />
+      {/* Report tabs, with the headline numbers beside them */}
+      <div className="flex items-center justify-between gap-x-4 gap-y-2 flex-wrap">
+        <div className="flex items-center flex-wrap p-0.5 rounded-lg bg-[#E9EEF8] border border-[#D5DEF0] no-print">
+          {TABS.map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => switchTab(tab.id)}
+              className={`flex items-center gap-1.5 px-2.5 py-[5px] rounded-md font-bold text-[12px] whitespace-nowrap transition-colors ${
+                activeTab === tab.id ? 'bg-[#000E89] text-white shadow-[0_1px_3px_rgba(0,14,137,0.35)]' : 'text-ink-text hover:bg-white/70'
+              }`}
+            >
+              <tab.icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          ))}
         </div>
-      )}
+        {data && !error && (
+          <div className="flex items-center gap-x-3.5 gap-y-1 flex-wrap text-[12px]">
+            {summary.map(s => {
+              const body = (
+                <>
+                  {s.color && <span className="w-2 h-2 rounded-full" style={{ backgroundColor: s.color }} />}
+                  <span className="text-ink-text-soft">{s.label}</span>
+                  <span className="font-bold text-ink-text tabular-nums">{fmt(s.value)}</span>
+                </>
+              );
+              return s.to
+                ? <Link key={s.label} to={s.to} className="inline-flex items-center gap-1.5 whitespace-nowrap hover:underline">{body}</Link>
+                : <span key={s.label} className="inline-flex items-center gap-1.5 whitespace-nowrap">{body}</span>;
+            })}
+          </div>
+        )}
+      </div>
 
       {loading && !data ? (
         <div className="h-96 skeleton-card rounded-xl" />
@@ -619,519 +598,272 @@ export default function CourtCaseReports() {
           <button type="button" onClick={load} className="mt-3 px-4 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-semibold hover:bg-rose-700">Retry</button>
         </div>
       ) : !t.total ? (
-        <div className="bg-[#FFFDF7] border border-rule rounded-xl py-16 text-center shadow-soft">
+        <div className="bg-white border border-[#D5DEF0] rounded-xl py-16 text-center">
           <Landmark className="w-10 h-10 mx-auto text-ink-text-faint mb-3" strokeWidth={1.5} />
-          <h3 className="font-serif text-[17px] text-ink-text">No cases on record</h3>
+          <h3 className="font-serif text-[17px] text-ink-text">No cases on record{caseType ? ` for ${caseType}` : ''}</h3>
           <p className="text-[12.5px] text-ink-text-soft mt-1">Reports appear once cases are registered.</p>
           <button type="button" className="btn btn-primary btn-sm mt-4" onClick={() => navigate('/court-cases/new')}>Add Case</button>
         </div>
       ) : (
         <>
-          {activeTab === 'status' && (
-            <ReportSection
-              title="District-wise Case Status"
-              subtitle="Every case by type and stage, and its AGOs by status. Click a number to open those cases."
-              actions={<StageLegend />}
-            >
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr>
-                      <th className={`${thClass} border-b-0`} colSpan={3} />
-                      <th className={`${groupTh}`} colSpan={TYPE_META.length}>Type of Case</th>
-                      <th className={`${groupTh}`} colSpan={STAGE_META.length}>Stage of the Case</th>
-                      <th className={`${groupTh}`} colSpan={4}>AGOs</th>
-                    </tr>
-                    <tr>
-                      <th className={`${thClass} w-12 text-center`}>Sl</th>
-                      <th className={`${thClass} text-left min-w-[190px]`}>District</th>
-                      <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>Total Cases</th>
-                      {TYPE_META.map(ty => <th key={ty.key} className={`${thClass} text-center`}>{ty.key === 'cm' ? 'Crl. Misconduct' : ty.label}</th>)}
-                      {STAGE_META.map(st => (
-                        <th key={st.key} className={`${thClass} text-center`}>
-                          <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: st.color }} />{st.short}</span>
-                        </th>
-                      ))}
-                      <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>Total</th>
-                      <th className={`${thClass} text-center`}>Under Inv.</th>
-                      <th className={`${thClass} text-center`}>Charge Sheeted</th>
-                      <th className={`${thClass} text-center`}>Stay</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {caseRows.map((r, idx) => {
-                      const base = { districtId: r.districtId };
-                      return (
-                        <tr key={r.districtId} className={idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'}>
-                          <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
-                          <td className={`${tdLeft} font-semibold text-ink-text`}>
-                            {r.district}
-                            <StageBar stages={r.stages} total={r.total} />
-                          </td>
-                          <td className={`${tdClass} font-bold text-ink-text bg-[#F5F2E9]/70`}><CountLink value={r.total} to={listLink(base)} /></td>
-                          {TYPE_META.map(ty => <td key={ty.key} className={tdClass}><CountLink value={r.types[ty.key]} to={listLink({ ...base, caseType: ty.value })} /></td>)}
-                          {STAGE_META.map(st => (
-                            <td key={st.key} className={tdClass}>
-                              <CountLink value={r.stages[st.key]} to={listLink({ ...base, caseStage: st.value })} tone={st.key === 'none' ? 'text-rust hover:underline' : undefined} />
-                            </td>
-                          ))}
-                          <td className={`${tdClass} font-bold text-ink-text bg-[#F5F2E9]/70`}>{r.agoCount || <span className="text-ink-text-faint">·</span>}</td>
-                          <td className={tdClass}><CountLink value={r.agoStatus.ui} to={listLink({ ...base, agoStatus: 'Under investigation' })} /></td>
-                          <td className={tdClass}><CountLink value={r.agoStatus.cs} to={listLink({ ...base, agoStatus: 'Charge Sheeted' })} /></td>
-                          <td className={tdClass}><CountLink value={r.agoStatus.stay} to={listLink({ ...base, agoStatus: 'Stay' })} tone="text-rust hover:underline" /></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-[#FFF6DA]">
-                      <td className={footTd} />
-                      <td className={`${footTd} !text-left uppercase tracking-wide text-[11.5px]`}>Total</td>
-                      <td className={`${footTd} text-[#000E89] text-[13.5px]`}>{t.total || 0}</td>
-                      {TYPE_META.map(ty => <td key={ty.key} className={footTd}>{t.types?.[ty.key] || 0}</td>)}
-                      {STAGE_META.map(st => <td key={st.key} className={footTd}>{t.stages?.[st.key] || 0}</td>)}
-                      <td className={`${footTd} text-[#000E89]`}>{t.agos || 0}</td>
-                      <td className={footTd}>{t.agoStatus?.ui || 0}</td>
-                      <td className={footTd}>{t.agoStatus?.cs || 0}</td>
-                      <td className={footTd}>{t.agoStatus?.stay || 0}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-              {(t.types?.other > 0 || t.agoStatus?.none > 0) && (
-                <p className="px-5 py-2.5 text-[11.5px] text-ink-text-soft border-t border-rule/50">
-                  {t.types?.other > 0 && <>{t.types.other} case{t.types.other === 1 ? '' : 's'} without a type of case. </>}
-                  {t.agoStatus?.none > 0 && <>{t.agoStatus.none} AGO{t.agoStatus.none === 1 ? '' : 's'} without a status.</>}
-                </p>
-              )}
-            </ReportSection>
-          )}
-
-          {activeTab === 'pendency' && (
-            <>
-              <ReportSection
-                title="Under Investigation — Time Since FIR"
-                subtitle={`${t.stages?.ui || 0} cases are under investigation; ${t.investigationOver2y || 0} of them were registered more than 2 years ago.`}
-                actions={
-                  <div className="flex items-center gap-3 flex-wrap text-[11px] text-ink-text-soft">
-                    {invBuckets.map(b => (
-                      <span key={b.key} className="inline-flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: INV_AGE_COLORS[b.key] }} />
-                        {b.label}
-                      </span>
-                    ))}
+          {activeTab === 'abstract' && (
+            <div className="space-y-3">
+              <Panel icon={Layers} title="Type of Case and Stage of the Case" subtitle="Every case by its type and where it stands · click a number to open the cases" bodyClass="p-0">
+                  <DataTable columns={abstractColumns} rows={typeStageRows} rowKey={r => r.key} />
+                  <div className="px-3.5 py-2.5 border-t border-[#E4EAF6]">
+                    <SegBar height={12} segments={STAGE_META.map(st => ({ key: st.key, label: st.label, value: t.stages?.[st.key] || 0, color: st.color }))} />
+                    <Legend className="mt-2" items={STAGE_META.filter(st => t.stages?.[st.key] > 0).map(st => ({ key: st.key, color: st.color, label: `${st.label} ${fmt(t.stages[st.key])} (${pct(t.stages[st.key], t.total)}%)` }))} />
                   </div>
-                }
-              >
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse">
-                    <thead>
-                      <tr>
-                        <th className={`${thClass} w-12 text-center`}>Sl</th>
-                        <th className={`${thClass} text-left min-w-[170px]`}>District</th>
-                        {invBuckets.map(b => <th key={b.key} className={`${thClass} text-center`}>{b.label}</th>)}
-                        <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>Under Investigation</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {invRows.map((r, idx) => (
-                        <tr key={r.districtId} className={idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'}>
-                          <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
-                          <td className={`${tdLeft} font-semibold text-ink-text`}>{r.district}</td>
-                          {invBuckets.map(b => (
-                            <td key={b.key} className={tdClass}>
-                              <CountLink
-                                value={r.invAging[b.key]}
-                                to={listLink({ districtId: r.districtId, invAge: b.key })}
-                                tone={b.key === '2to5y' || b.key === '5plus' ? 'font-bold text-brick hover:underline' : undefined}
-                              />
-                            </td>
-                          ))}
-                          <td className={`${tdClass} font-bold text-ink-text bg-[#F5F2E9]/70`}>
-                            <CountLink value={r.stages.ui} to={listLink({ districtId: r.districtId, caseStage: 'Under investigation' })} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-[#FFF6DA]">
-                        <td className={footTd} />
-                        <td className={`${footTd} !text-left uppercase tracking-wide text-[11.5px]`}>Total</td>
-                        {invBuckets.map(b => <td key={b.key} className={footTd}>{t.invAging?.[b.key] || 0}</td>)}
-                        <td className={`${footTd} text-[#000E89] text-[13.5px]`}>{t.stages?.ui || 0}</td>
-                      </tr>
-                    </tfoot>
-                  </table>
+              </Panel>
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
+                <div className="xl:col-span-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 print:grid-cols-3 gap-3 min-w-0">
+                  <Panel icon={Users} title="AGOs — Status of the AGO" subtitle={`${fmt(t.agos)} AGOs in ${fmt(t.agoCases)} cases`} bodyClass="p-0">
+                    <MiniTable
+                      headers={['Status of the AGO', 'AGOs', '%']}
+                      rows={[
+                        ...AGO_STATUS_META.map(st => ({
+                          key: st.key,
+                          cells: [
+                            <span key="l" className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-[2px] shrink-0" style={{ background: st.color }} />{st.label}</span>,
+                            <CountLink key="v" value={t.agoStatus?.[st.key]} to={listLink({ agoStatus: st.value })} tone={st.key === 'stay' ? STAY_TONE : undefined} />,
+                            `${pct(t.agoStatus?.[st.key], t.agos)}%`
+                          ]
+                        })),
+                        ...(t.agoStatus?.none > 0 ? [{ key: 'none', cells: [<span key="l" className="italic font-normal text-ink-text-soft">Not recorded</span>, <CountLink key="v" value={t.agoStatus.none} tone={WARN_TONE} />, `${pct(t.agoStatus.none, t.agos)}%`] }] : []),
+                        { key: 'dept', cells: ['Departments', <CountLink key="v" value={t.departmentCount} to="/court-cases/reports?tab=dept" />, ''] }
+                      ]}
+                    />
+                  </Panel>
+                  <Panel icon={Scale} title="PT — Stage of the PT" subtitle={`${fmt(t.stages?.pt)} cases in PT`} bodyClass="p-0">
+                    <MiniTable
+                      headers={['Stage of the PT', 'Cases', '%']}
+                      rows={[
+                        ...ptStageList.map(s => ({ key: s, cells: [s, <CountLink key="v" value={t.ptStages?.[s]} to={listLink({ ptStage: s })} />, `${pct(t.ptStages?.[s], t.stages?.pt)}%`] })),
+                        { key: 'none', cells: [<span key="l" className="italic font-normal text-ink-text-soft">Not recorded</span>, <CountLink key="v" value={t.ptStages?.none} to={listLink({ ptStage: '__none' })} tone={WARN_TONE} />, `${pct(t.ptStages?.none, t.stages?.pt)}%`] },
+                        { key: 'ja', cells: ['Judgement — Acquittal', <CountLink key="v" value={t.judgements?.acquittal} to={listLink({ judgementResult: 'Acquittal' })} />, ''] },
+                        { key: 'jc', cells: ['Judgement — Conviction', <CountLink key="v" value={t.judgements?.conviction} to={listLink({ judgementResult: 'Conviction' })} />, ''] }
+                      ]}
+                    />
+                  </Panel>
+                  <Panel icon={Landmark} title="Stay and Supreme Court" subtitle={`${fmt(t.petitions)} High Court petitions in ${fmt(t.stayCases)} cases`} bodyClass="p-0">
+                    <MiniTable
+                      headers={['High Court / Supreme Court', 'Count']}
+                      rows={[
+                        { cells: ['Cases with stay', <CountLink key="v" value={t.casesPending} to={listLink({ hcStatus: PENDING })} tone={STAY_TONE} />] },
+                        { cells: ['Petitions — Stay', <CountLink key="v" value={t.pending} to={listLink({ hcStatus: PENDING })} />] },
+                        { cells: ['Petitions — Vacated', <CountLink key="v" value={t.vacated} to={listLink({ hcStatus: 'Vacated' })} />] },
+                        { cells: ['Petitions — Quashed', <CountLink key="v" value={t.quash} to={listLink({ hcStatus: 'Quash' })} />] },
+                        { cells: ['Partial stay cases', <CountLink key="v" value={t.partialStayCases} />] },
+                        { cells: ['Supreme Court — cases', <CountLink key="v" value={t.scCases} to={listLink({ scStatus: 'filed' })} />] },
+                        { cells: ['Supreme Court — orders received', <CountLink key="v" value={t.scWithOrder} />] }
+                      ]}
+                    />
+                  </Panel>
                 </div>
-              </ReportSection>
-
-              <ReportSection
-                title="In Trial (PT) — Stage of the PT and Judgement"
-                subtitle={t.ptStages?.none
-                  ? `${t.ptStages.none} of ${t.stages?.pt || 0} cases in trial have no Stage of the PT recorded — update them so this report is complete.`
-                  : `${t.stages?.pt || 0} cases in trial.`}
-              >
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse">
-                    <thead>
-                      <tr>
-                        <th className={`${thClass} w-12 text-center`}>Sl</th>
-                        <th className={`${thClass} text-left min-w-[170px]`}>District</th>
-                        {ptStageList.map(s => <th key={s} className={`${thClass} text-center !whitespace-normal min-w-[92px]`}>{s}</th>)}
-                        <th className={`${thClass} text-center`}>Not Recorded</th>
-                        <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>In Trial</th>
-                        <th className={`${thClass} text-center`}>Acquittal</th>
-                        <th className={`${thClass} text-center`}>Conviction</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ptRows.map((r, idx) => (
-                        <tr key={r.districtId} className={idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'}>
-                          <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
-                          <td className={`${tdLeft} font-semibold text-ink-text`}>{r.district}</td>
-                          {ptStageList.map(s => <td key={s} className={tdClass}><CountLink value={r.ptStages[s]} to={listLink({ districtId: r.districtId, ptStage: s })} /></td>)}
-                          <td className={tdClass}><CountLink value={r.ptStages.none} to={listLink({ districtId: r.districtId, ptStage: '__none' })} tone="text-rust hover:underline" /></td>
-                          <td className={`${tdClass} font-bold text-ink-text bg-[#F5F2E9]/70`}><CountLink value={r.stages.pt} to={listLink({ districtId: r.districtId, caseStage: 'PT' })} /></td>
-                          <td className={tdClass}><CountLink value={r.acquittal} to={listLink({ districtId: r.districtId, judgementResult: 'Acquittal' })} tone="text-[#17683F] font-semibold hover:underline" /></td>
-                          <td className={tdClass}><CountLink value={r.conviction} to={listLink({ districtId: r.districtId, judgementResult: 'Conviction' })} tone="text-brick font-semibold hover:underline" /></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-[#FFF6DA]">
-                        <td className={footTd} />
-                        <td className={`${footTd} !text-left uppercase tracking-wide text-[11.5px]`}>Total</td>
-                        {ptStageList.map(s => <td key={s} className={footTd}>{t.ptStages?.[s] || 0}</td>)}
-                        <td className={footTd}>{t.ptStages?.none || 0}</td>
-                        <td className={`${footTd} text-[#000E89] text-[13.5px]`}>{t.stages?.pt || 0}</td>
-                        <td className={footTd}>{t.judgements?.acquittal || 0}</td>
-                        <td className={footTd}>{t.judgements?.conviction || 0}</td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </ReportSection>
-
-              <ReportSection title="Cases by Year of FIR" subtitle="When the cases were registered, and the stage each has reached.">
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse">
-                    <thead>
-                      <tr>
-                        <th className={`${thClass} text-left w-24`}>FIR Year</th>
-                        <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>Cases</th>
-                        {STAGE_META.map(st => (
-                          <th key={st.key} className={`${thClass} text-center`}>
-                            <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: st.color }} />{st.short}</span>
-                          </th>
-                        ))}
-                        <th className={`${thClass} text-left min-w-[220px]`}>Stage Mix</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...(data.byFirYear || [])].reverse().map((y, idx) => (
-                        <tr key={y.year} className={idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'}>
-                          <td className={`${tdLeft} font-mono font-bold text-ink-text`}>{y.year}</td>
-                          <td className={`${tdClass} font-bold text-ink-text bg-[#F5F2E9]/70`}>{y.total}</td>
-                          {STAGE_META.map(st => <td key={st.key} className={tdClass}>{y[st.key] || <span className="text-ink-text-faint">·</span>}</td>)}
-                          <td className={tdLeft}><StageBar stages={y} total={y.total} thick /></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {t.gaps?.firDateMissing > 0 && (
-                  <p className="px-5 py-2.5 text-[11.5px] text-ink-text-soft border-t border-rule/50">
-                    <Link to={listLink({ attention: 'firDateMissing' })} className="text-maroon font-semibold hover:underline">{t.gaps.firDateMissing} case{t.gaps.firDateMissing === 1 ? '' : 's'}</Link> without a FIR date are not counted here.
+                <Panel icon={Layers} title="Cases by Year of FIR" subtitle="When the cases were registered, by type and by the stage reached" className="xl:col-span-8 print:break-before-page" bodyClass="p-0" action={stageLegend}>
+                <DataTable columns={yearColumns} rows={yearRows} rowKey={r => r.year} />
+                {(t.gaps?.firDateMissing > 0 || t.gaps?.firDateWrong > 0) && (
+                  <p className="px-3.5 py-2 text-[11.5px] text-ink-text-soft border-t border-[#E4EAF6]">
+                    Not counted here:{' '}
+                    {t.gaps?.firDateMissing > 0 && <><Link to={listLink({ attention: 'firDateMissing' })} className="text-[#000E89] font-bold hover:underline">{fmt(t.gaps.firDateMissing)} cases</Link> without an FIR date</>}
+                    {t.gaps?.firDateMissing > 0 && t.gaps?.firDateWrong > 0 && ' · '}
+                    {t.gaps?.firDateWrong > 0 && <><Link to={listLink({ attention: 'firDateWrong' })} className="text-[#B42318] font-bold hover:underline">{fmt(t.gaps.firDateWrong)} cases</Link> with a wrong year in the FIR date</>}
                   </p>
                 )}
-              </ReportSection>
-            </>
+                </Panel>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'district' && (
+            <Panel icon={MapPin} title="District-wise Case Status" subtitle="Cases of each district by type and stage, stay and its AGOs · click a number to open the cases, a heading to sort" bodyClass="p-0" action={<>{stageLegend}{districtToggle}</>}>
+              <DataTable columns={districtColumns} rows={districtRows} rowKey={r => r.districtId} maxHeightClass={TABLE_H} minWidthClass="min-w-[1180px]" />
+            </Panel>
+          )}
+
+          {activeTab === 'io' && (
+            <Panel
+              icon={UserCheck} title="I.O-wise Case Status" subtitle={`${fmt(t.ioCount)} investigating officers · every case of the I.O / Holding I.O by type and stage`} bodyClass="p-0"
+              action={<SearchBox value={query} onChange={setQuery} placeholder="Search I.O name, rank, district…" />}
+            >
+              <DataTable columns={ioColumns} rows={ioRows} rowKey={r => r.value} maxHeightClass={TABLE_H} minWidthClass="min-w-[1180px]" empty="No I.O matches this search." />
+            </Panel>
+          )}
+
+          {activeTab === 'dept' && (
+            <Panel
+              icon={Building2} title="Department-wise AGOs and Cases" bodyClass="p-0"
+              subtitle={`${fmt(t.agos)} AGOs of ${fmt(t.departmentCount)} departments · a case with AGOs of two departments counts under both · open a row for its sub departments`}
+              action={<SearchBox value={query} onChange={setQuery} placeholder="Search department…" />}
+            >
+              <DataTable columns={deptColumns} rows={deptRows} rowKey={r => r.value} getChildren={r => (r.subs.length > 1 || r.subs[0]?.recorded ? r.subs : [])} maxHeightClass={TABLE_H} minWidthClass="min-w-[1240px]" empty="No department matches this search." />
+            </Panel>
+          )}
+
+          {activeTab === 'investigation' && (
+            <Panel
+              icon={Search} title="Under Investigation — Time Since FIR" bodyClass="p-0"
+              subtitle={`${fmt(t.stages?.ui)} cases under investigation · ${fmt(t.investigationOver2y)} of them registered more than 2 years ago`}
+              action={<>
+                {districtToggle}
+                {view === 'io' && <SearchBox value={query} onChange={setQuery} placeholder="Search I.O name, district…" />}
+                <Segmented value={view} onChange={setView} options={[{ value: 'district', label: 'District-wise' }, { value: 'io', label: 'I.O-wise' }]} />
+              </>}
+            >
+              {view === 'io'
+                ? <DataTable key="io" columns={invIoColumns} rows={invIoRows} rowKey={r => r.value} defaultSort={{ key: 'inv_total', dir: 'desc' }} maxHeightClass={TABLE_H} empty="No I.O matches this search." />
+                : <DataTable key="district" columns={invDistrictColumns} rows={invDistrictRows} rowKey={r => r.districtId} maxHeightClass={TABLE_H} />}
+            </Panel>
+          )}
+
+          {activeTab === 'pt' && (
+            <Panel
+              icon={Scale} title="PT — Stage of the PT and Judgement" bodyClass="p-0"
+              subtitle={t.ptStages?.none
+                ? `${fmt(t.stages?.pt)} cases in PT · ${fmt(t.ptStages.none)} of them have no stage of the PT recorded`
+                : `${fmt(t.stages?.pt)} cases in PT`}
+              action={<>
+                {districtToggle}
+                {view !== 'district' && <SearchBox value={query} onChange={setQuery} placeholder={view === 'court' ? 'Search court, Spl PP…' : 'Search Spl PP, court…'} />}
+                <Segmented value={view} onChange={setView} options={[{ value: 'district', label: 'District-wise' }, { value: 'court', label: 'Court-wise' }, { value: 'pp', label: 'Spl PP-wise' }]} />
+              </>}
+            >
+              {view === 'court'
+                ? <DataTable key="court" columns={courtColumns} rows={courtRows} rowKey={r => r.value} maxHeightClass={TABLE_H} minWidthClass="min-w-[1180px]" empty="No court matches this search." />
+                : view === 'pp'
+                  ? <DataTable key="pp" columns={ppColumns} rows={ppRows} rowKey={r => r.value} maxHeightClass={TABLE_H} minWidthClass="min-w-[1180px]" empty="No Spl PP matches this search." />
+                  : <DataTable key="district" columns={ptDistrictColumns} rows={ptDistrictRows} rowKey={r => r.districtId} maxHeightClass={TABLE_H} minWidthClass="min-w-[1080px]" />}
+            </Panel>
+          )}
+
+          {activeTab === 'stay' && (
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
+              <Panel
+                icon={Landmark} title="High Court Stay — District-wise" className="xl:col-span-8" bodyClass="p-0"
+                subtitle="Stay, Vacated and Quashed count petitions — a case can have more than one"
+                action={districtToggle}
+              >
+                <DataTable columns={stayColumns} rows={stayRows} rowKey={r => r.districtId} maxHeightClass={TABLE_H} minWidthClass="min-w-[900px]" empty="No High Court petitions." />
+              </Panel>
+              {/* The side tables scroll on their own, so the page stays in one screen */}
+              <div className="xl:col-span-4 space-y-3 min-w-0 xl:max-h-[calc(100vh-214px)] xl:overflow-y-auto xl:pr-1 print:max-h-none print:overflow-visible">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-3">
+                  <Panel icon={Landmark} title="Bench-wise" subtitle="Petitions before each bench" bodyClass="p-0">
+                    <MiniTable
+                      headers={['High Court Bench', 'Petitions', 'Stay', 'Vacated', 'Quashed']}
+                      rows={(data.byBench || []).map(b => {
+                        const base = b.bench === 'Not recorded' ? {} : { hcBench: b.bench };
+                        return { key: b.bench, cells: [
+                          b.bench === 'Not recorded' ? <span key="l" className="italic font-normal text-ink-text-soft">Bench not recorded</span> : b.bench,
+                          <CountLink key="t" strong value={b.total} to={b.bench === 'Not recorded' ? null : listLink(base)} />,
+                          <CountLink key="p" value={b.pending} to={b.bench === 'Not recorded' ? null : listLink({ ...base, hcStatus: PENDING })} tone={STAY_TONE} />,
+                          <CountLink key="v" value={b.vacated} to={b.bench === 'Not recorded' ? null : listLink({ ...base, hcStatus: 'Vacated' })} />,
+                          <CountLink key="q" value={b.quash} to={b.bench === 'Not recorded' ? null : listLink({ ...base, hcStatus: 'Quash' })} />
+                        ] };
+                      })}
+                    />
+                  </Panel>
+                  <Panel icon={ClipboardList} title="Follow-up of the Petitions" subtitle="As recorded against each petition · opens the cases" bodyClass="p-0">
+                    <MiniTable
+                      headers={['Step', 'Done', 'Not Done', 'Not Recorded']}
+                      rows={processRows.map(p => {
+                        const g = data.process?.[p.key] || {};
+                        return { key: p.key, cells: [
+                          <div key="l"><div>{p.label}</div><div className="text-[10.5px] font-normal text-ink-text-faint">{p.yes} / {p.no}</div></div>,
+                          <CountLink key="y" value={g[p.yes]} to={listLink({ [p.key]: p.yes })} />,
+                          <CountLink key="n" value={g[p.no]} to={listLink({ [p.key]: p.no })} tone={p.key === 'appealToSc' || p.key === 'clcOpinion' ? undefined : WARN_TONE} />,
+                          <CountLink key="x" value={g.none} to={listLink({ [p.key]: '__none' })} tone="text-ink-text-soft hover:text-ink-text" />
+                        ] };
+                      })}
+                    />
+                  </Panel>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Panel icon={Gavel} title="Stay Type" bodyClass="p-0">
+                    <MiniTable
+                      headers={['Stay Type', 'Petitions']}
+                      rows={(data.byStayType || []).map(s => ({ key: s.stayType, cells: [s.stayType, <CountLink key="v" value={s.count} to={listLink({ stayType: s.stayType })} />] }))}
+                    />
+                  </Panel>
+                  <Panel icon={Layers} title="Petition Type" bodyClass="p-0">
+                    <MiniTable
+                      headers={['Petition Type', 'Petitions']}
+                      rows={(data.byPetitionType || []).map(s => ({ key: s.petitionType, cells: [
+                        s.petitionType === 'Not recorded' ? <span key="l" className="italic font-normal text-ink-text-soft">Not recorded</span> : s.petitionType,
+                        <CountLink key="v" value={s.count} to={listLink({ petitionType: s.petitionType === 'Not recorded' ? '__none' : s.petitionType })} />
+                      ] }))}
+                    />
+                  </Panel>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'stayage' && (
+            <Panel
+              icon={Hourglass} title="Stay — Time Since the Stay" bodyClass="p-0"
+              subtitle={`${fmt(t.pending)} stays · ${fmt(t.longPending)} of them older than 1 year`}
+              action={<>
+                {districtToggle}
+                {view === 'oldest' && <SearchBox value={query} onChange={setQuery} placeholder="Search crime no, petition, district…" />}
+                <Segmented value={view} onChange={setView} options={[{ value: 'district', label: 'District-wise' }, { value: 'oldest', label: 'Oldest stays', count: (data.watchlist || []).length }]} />
+              </>}
+            >
+              {view === 'oldest'
+                ? <DataTable key="oldest" columns={oldestColumns} rows={oldestRows} rowKey={c => c.petitionId || c.id} showTotals={false} maxHeightClass={TABLE_H} onRowClick={c => navigate(`/court-cases/${c.id}`)} empty="No stays match this search." />
+                : <DataTable key="district" columns={ageColumns} rows={ageRows} rowKey={r => r.districtId} maxHeightClass={TABLE_H} empty="No stays." />}
+            </Panel>
+          )}
+
+          {activeTab === 'sc' && (
+            <Panel
+              icon={Gavel} title="Hon'ble Supreme Court — Petitions" bodyClass="p-0"
+              subtitle={`${fmt((data.scMatters || []).length)} petitions in ${fmt(t.scCases)} cases · orders received in ${fmt(t.scWithOrder)} · click a row to open the case`}
+              action={<SearchBox value={query} onChange={setQuery} placeholder="Search crime no, petition, counsel…" />}
+            >
+              <DataTable columns={scColumns} rows={scRows} rowKey={c => c.petitionId} showTotals={false} maxHeightClass={TABLE_H} minWidthClass="min-w-[1240px]" onRowClick={c => navigate(`/court-cases/${c.id}`)} empty="No Supreme Court petitions." />
+            </Panel>
           )}
 
           {activeTab === 'followup' && (
             <>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
                 {followUps.map(f => (
                   <Link
                     key={f.key}
                     to={listLink(f.params)}
-                    className={`rounded-lg border px-3.5 py-2.5 shadow-2xs transition-colors hover:border-brass ${f.value ? f.tone : 'bg-[#FFFDF7] border-rule/80'}`}
                     title={f.hint}
+                    className={`rounded-lg border px-2.5 py-1.5 transition-colors ${!f.value ? 'bg-white border-[#D5DEF0]' : f.danger ? 'bg-rose-50 border-rose-200 hover:border-rose-400' : 'bg-amber-50/70 border-amber-200 hover:border-amber-400'}`}
                   >
-                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-ink-text-soft">{f.label}</div>
-                    <div className="text-[22px] font-serif font-bold text-ink-text tabular-nums leading-tight">{f.value || 0}</div>
-                    <div className="text-[10.5px] text-ink-text-soft">{f.hint}</div>
+                    <div className="font-serif text-[20px] font-bold text-ink-text tabular-nums leading-tight">{fmt(f.value)}</div>
+                    <div className="text-[11px] font-semibold text-ink-text-soft leading-snug">{f.label}</div>
                   </Link>
                 ))}
               </div>
-
-              <HearingTable
-                title="Hearing Date Passed — Stay Still in Force"
-                subtitle="The next hearing date recorded for these petitions is in the past. Enter the outcome or the new hearing date."
-                rows={data.hearingsOverdue || []}
-                kind="overdue"
-                navigate={navigate}
-                onExport={() => exportHearings('overdue')}
-              />
-              <HearingTable
-                title={`Hearings in the Next ${data.hearingWindowDays || 30} Days`}
-                subtitle="Brief the counsel and the IO before these dates."
-                rows={data.hearingsUpcoming || []}
-                kind="upcoming"
-                navigate={navigate}
-                onExport={() => exportHearings('upcoming')}
-              />
+              <Panel
+                icon={ClipboardList} bodyClass="p-0"
+                title={hearingKind === 'overdue' ? 'Hearing Date Passed' : hearingKind === 'upcoming' ? `Hearings in the Next ${hearingDays} Days` : 'Info to I.O by Counsel Pending'}
+                subtitle={hearingKind === 'overdue'
+                  ? 'The next hearing date of these stays is in the past · enter the outcome or the new hearing date'
+                  : hearingKind === 'upcoming' ? 'Brief the counsel and the I.O before these dates' : 'Stays without the date the counsel informed the I.O'}
+                action={<>
+                  <SearchBox value={query} onChange={setQuery} placeholder="Search crime no, petition, district…" />
+                  <Segmented value={hearingKind} onChange={setView} options={[
+                    { value: 'overdue', label: 'Hearing date passed', count: (data.hearingsOverdue || []).length },
+                    { value: 'upcoming', label: 'Upcoming hearings', count: (data.hearingsUpcoming || []).length },
+                    { value: 'info', label: 'Info to I.O pending', count: (data.sppNotInformed || []).length }
+                  ]} />
+                </>}
+              >
+                <DataTable
+                  key={hearingKind} columns={hearingColumns(hearingKind)} rows={hearingRows} rowKey={c => c.petitionId || c.id} showTotals={false}
+                  maxHeightClass="max-h-[calc(100vh-337px)]" onRowClick={c => navigate(`/court-cases/${c.id}`)}
+                  empty={needle ? 'No petitions match this search.' : hearingKind === 'upcoming' ? 'No hearings recorded in this period.' : 'Nothing pending.'}
+                />
+              </Panel>
             </>
           )}
 
-          {activeTab === 'district' && (
-            <ReportSection title="District-wise High Court Stays" subtitle="Stay, Vacated and Quashed count High Court petitions — a case can have more than one. Click a number to open those cases.">
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr>
-                      <th className={`${thClass} w-12 text-center`}>Sl</th>
-                      <th className={`${thClass} text-left min-w-[170px]`}>District</th>
-                      {statusHeaders('Total Cases', true)}
-                      <th className={`${thClass} text-center`} title="Cases where some AGOs are on stay and investigation continues for the others">Partial Stay Cases</th>
-                      <th className={`${thClass} text-center`}>SLPs Filed</th>
-                      <th className={`${thClass} text-center`}>SPP Not Informed</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {districtRows.map((r, idx) => (
-                      <tr key={r.districtId} className={idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'}>
-                        <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
-                        <td className={`${tdLeft} font-semibold text-ink-text`}>{r.district}</td>
-                        {statusCells(r, { districtId: r.districtId }, true)}
-                        <td className={`${tdClass} tabular-nums`}>{r.partialStay || <span className="text-ink-text-faint">·</span>}</td>
-                        <td className={tdClass}><CountLink value={r.slp} to={listLink({ districtId: r.districtId, scStatus: 'filed' })} /></td>
-                        <td className={tdClass}>
-                          {r.sppNotInformed ? (
-                            <Link to={listLink({ districtId: r.districtId, attention: 'sppNotInformed' })} className="text-[11px] font-bold px-2 py-0.5 rounded border bg-amber-50 text-amber-900 border-amber-200 hover:underline">{r.sppNotInformed}</Link>
-                          ) : <span className="text-ink-text-faint">·</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-[#FFF6DA]">
-                      <td className={footTd} />
-                      <td className={`${footTd} !text-left uppercase tracking-wide text-[11.5px]`}>Total</td>
-                      {statusFoot(t.total, t.petitions)}
-                      <td className={footTd}>{t.partialStayCases || 0}</td>
-                      <td className={footTd}>{t.slpFiled || 0}</td>
-                      <td className={footTd}>{t.sppNotInformed || 0}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </ReportSection>
-          )}
-
-          {activeTab === 'bench' && (
-            <ReportSection title="Hon'ble High Court Bench-wise Status" subtitle="Petitions before the Bengaluru (Principal), Dharwad and Kalaburagi benches.">
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr>
-                      <th className={`${thClass} w-12 text-center`}>Sl</th>
-                      <th className={`${thClass} text-left min-w-[170px]`}>High Court Bench</th>
-                      {statusHeaders('Petitions')}
-                      <th className={`${thClass} text-left min-w-[220px]`}>Distribution</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(data.byBench || []).map((r, idx) => (
-                      <tr key={r.bench} className={idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'}>
-                        <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
-                        <td className={`${tdLeft} font-semibold text-ink-text`}>{r.bench === 'Not recorded' ? 'Bench not recorded' : `${r.bench} Bench`}</td>
-                        {statusCells(r, r.bench === 'Not recorded' ? {} : { hcBench: r.bench })}
-                        <td className={tdLeft}>
-                          {r.total ? (
-                            <div className="flex h-2.5 w-full rounded-full overflow-hidden bg-parchment-2 gap-[2px]">
-                              {['Pending', 'Vacated', 'Quash'].map(s => {
-                                const v = r[s === 'Pending' ? 'pending' : s.toLowerCase()];
-                                return v ? <div key={s} style={{ flex: v, backgroundColor: STATUS_META[s].color }} title={`${STATUS_META[s].label}: ${v}`} /> : null;
-                              })}
-                            </div>
-                          ) : <span className="text-ink-text-faint">—</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-[#FFF6DA]">
-                      <td className={footTd} />
-                      <td className={`${footTd} !text-left uppercase tracking-wide text-[11.5px]`}>Total</td>
-                      {statusFoot(t.petitions)}
-                      <td className={footTd} />
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </ReportSection>
-          )}
-
-          {activeTab === 'spp' && (
-            <ReportSection title="SPP-wise Court Case Status" subtitle="Workload and follow-up for each Special Public Prosecutor.">
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr>
-                      <th className={`${thClass} w-12 text-center`}>Sl</th>
-                      <th className={`${thClass} text-left min-w-[200px]`}>Name of the SPP</th>
-                      {statusHeaders('Total Cases')}
-                      <th className={`${thClass} text-center`}>SPP Not Informed</th>
-                      <th className={`${thClass} text-center`}>Avg Days: Stay → SPP</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(data.bySpp || []).map((r, idx) => {
-                      const base = { sppName: r.assigned ? r.spp : '__none' };
-                      return (
-                        <tr key={r.spp} className={idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'}>
-                          <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
-                          <td className={`${tdLeft} font-semibold ${r.assigned ? 'text-ink-text' : 'text-ink-text-faint italic'}`}>{r.spp}</td>
-                          {statusCells(r, base)}
-                          <td className={tdClass}>
-                            {r.notInformed ? (
-                              <Link to={listLink({ ...base, attention: 'sppNotInformed' })} className="text-[11px] font-bold px-2 py-0.5 rounded border bg-amber-50 text-amber-900 border-amber-200 hover:underline">{r.notInformed}</Link>
-                            ) : <span className="text-ink-text-faint">·</span>}
-                          </td>
-                          <td className={tdClass}>{r.avgLagDays !== null ? `${r.avgLagDays} days` : <span className="text-ink-text-faint">—</span>}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-[#FFF6DA]">
-                      <td className={footTd} />
-                      <td className={`${footTd} !text-left uppercase tracking-wide text-[11.5px]`}>Total</td>
-                      {statusFoot(sppCaseTotal)}
-                      <td className={footTd}>{t.sppNotInformed || 0}</td>
-                      <td className={footTd}>{t.avgSppLagDays !== null && t.avgSppLagDays !== undefined ? `${t.avgSppLagDays} days` : '—'}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </ReportSection>
-          )}
-
-          {activeTab === 'aging' && (
-            <>
-              <ReportSection
-                title="Age of Stays — District-wise"
-                subtitle="Pending stays grouped by time since the stay was granted."
-                actions={
-                  <div className="flex items-center gap-3 flex-wrap text-[11px] text-ink-text-soft">
-                    {agingBuckets.map(b => (
-                      <span key={b.key} className="inline-flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: AGING_COLORS[b.key] }} />
-                        {b.label}
-                      </span>
-                    ))}
-                  </div>
-                }
-              >
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse">
-                    <thead>
-                      <tr>
-                        <th className={`${thClass} w-12 text-center`}>Sl</th>
-                        <th className={`${thClass} text-left min-w-[170px]`}>District</th>
-                        {agingBuckets.map(b => <th key={b.key} className={`${thClass} text-center`}>{b.label}</th>)}
-                        <th className={`${thClass} text-center bg-[#ECE6D3] text-ink-text`}>Stays</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {districtRows.map((r, idx) => (
-                        <tr key={r.districtId} className={idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'}>
-                          <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
-                          <td className={`${tdLeft} font-semibold text-ink-text`}>{r.district}</td>
-                          {agingBuckets.map(b => (
-                            <td key={b.key} className={`${tdClass} ${(b.key === '1to2y' || b.key === '2plus') && r.aging[b.key] ? 'font-bold text-brick' : 'text-ink-text'}`}>
-                              {r.aging[b.key] || <span className="text-ink-text-faint">·</span>}
-                            </td>
-                          ))}
-                          <td className={`${tdClass} font-bold text-ink-text bg-[#F5F2E9]/70`}>
-                            <CountLink value={r.pending} to={listLink({ districtId: r.districtId, hcStatus: PENDING })} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-[#FFF6DA]">
-                        <td className={footTd} />
-                        <td className={`${footTd} !text-left uppercase tracking-wide text-[11.5px]`}>Total</td>
-                        {agingBuckets.map(b => <td key={b.key} className={footTd}>{agingTotals[b.key] || 0}</td>)}
-                        <td className={`${footTd} text-[#000E89] text-[13.5px]`}>{t.pending || 0}</td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </ReportSection>
-
-              <ReportSection
-                title="Stays — Oldest First"
-                subtitle={`${(data.watchlist || []).length} pending stays with a recorded stay date.`}
-                actions={
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <div className="relative w-full sm:w-[260px] no-print">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-text-faint pointer-events-none" />
-                      <input
-                        type="text"
-                        className="app-input !py-2 pl-9 text-[13px]"
-                        placeholder="Search crime no, petition, petitioner, district, SPP…"
-                        value={registerSearch}
-                        onChange={e => setRegisterSearch(e.target.value)}
-                      />
-                    </div>
-                    <button type="button" className="btn btn-excel btn-sm no-print" onClick={exportPendingRegister} disabled={pendingRegister.length === 0}>
-                      <FileSpreadsheet className="w-3.5 h-3.5" /> Export
-                    </button>
-                  </div>
-                }
-              >
-                {pendingRegister.length === 0 ? (
-                  <p className="px-5 py-10 text-center text-[13px] text-ink-text-soft">{needle ? 'No stays match this search.' : 'No stays with a recorded stay date.'}</p>
-                ) : (
-                  <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
-                    <table className="w-full border-collapse">
-                      <thead className="sticky top-0 z-10">
-                        <tr>
-                          <th className={`${thClass} w-12 text-center`}>Sl</th>
-                          <th className={`${thClass} text-left`}>Crime No</th>
-                          <th className={`${thClass} text-left`}>Petition No · Bench · Petitioners</th>
-                          <th className={`${thClass} text-left`}>District</th>
-                          <th className={`${thClass} text-left`}>SPP</th>
-                          <th className={`${thClass} text-left`}>Stay Date · Type</th>
-                          <th className={`${thClass} text-center`}>Stay Since</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {pendingRegister.map((c, idx) => (
-                          <tr key={c.petitionId || c.id} onClick={() => navigate(`/court-cases/${c.id}`)} className={`${idx % 2 ? 'bg-[#FCFAF6]' : 'bg-white'} hover:bg-[#F4EEDF] cursor-pointer transition-colors`}>
-                            <td className={`${tdClass} text-ink-text-faint font-mono`}>{idx + 1}</td>
-                            <td className={`${tdLeft} font-mono font-bold text-maroon`}>{c.crimeNo}</td>
-                            <td className={tdLeft}>
-                              <span className="font-mono font-semibold text-ink-text">{c.wpCrlpNo || '—'}</span>
-                              {c.hcBench && <span className="text-ink-text-soft"> · {c.hcBench}</span>}
-                              {c.petitioners && <div className="text-[11.5px] text-ink-text-faint">{c.petitioners}</div>}
-                            </td>
-                            <td className={`${tdLeft} font-medium text-ink-text`}>{c.district}</td>
-                            <td className={`${tdLeft} text-ink-text-soft`}>{c.sppName || '—'}</td>
-                            <td className={`${tdLeft} text-ink-text-soft whitespace-nowrap`}>{formatCaseDate(c.stayDate)}{c.stayType ? ` · ${c.stayType}` : ''}</td>
-                            <td className={tdClass}><span className={`stamp ${c.days >= 365 ? 'stamp-danger' : 'stamp-warning'}`}>{formatDuration(c.days)}</span></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </ReportSection>
-            </>
-          )}
         </>
       )}
     </div>

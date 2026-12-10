@@ -144,8 +144,11 @@ export const AGING_COLORS = {
   na: '#D9D2B4'
 };
 
-export async function fetchCourtCaseAnalytics(districtId = '') {
-  const qs = districtId ? `?districtId=${encodeURIComponent(districtId)}` : '';
+export async function fetchCourtCaseAnalytics(districtId = '', caseType = '') {
+  const params = new URLSearchParams();
+  if (districtId) params.set('districtId', districtId);
+  if (caseType) params.set('caseType', caseType);
+  const qs = params.toString() ? `?${params}` : '';
   const res = await apiFetch(`/court-cases/meta/analytics${qs}`);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -154,8 +157,14 @@ export async function fetchCourtCaseAnalytics(districtId = '') {
   return res.json();
 }
 
-export const formatCaseDate = (d) =>
-  d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+// "24 Sep 2026" — a fixed three-letter month (some browsers write "Sept")
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const formatCaseDate = (d) => {
+  if (!d) return '—';
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '—';
+  return `${String(dt.getDate()).padStart(2, '0')} ${MONTHS[dt.getMonth()]} ${dt.getFullYear()}`;
+};
 
 export const daysBetween = (from, to = new Date()) =>
   from ? Math.max(0, Math.floor((new Date(to).getTime() - new Date(from).getTime()) / (24 * 60 * 60 * 1000))) : null;
@@ -178,13 +187,33 @@ export const STAGE_META = [
   { key: 'ui', label: 'Under investigation', short: 'Under Inv.', value: 'Under investigation', color: '#AFC0EE' },
   { key: 'fr', label: 'Final Report Submitted', short: 'FR Submitted', value: 'Final Report Submitted', color: '#6F86D6' },
   { key: 'cs', label: 'Charge Sheeted', short: 'Charge Sheeted', value: 'Charge Sheeted', color: '#2F49B8' },
-  { key: 'pt', label: 'PT (Trial)', short: 'PT (Trial)', value: 'PT', color: '#000E89' },
+  { key: 'pt', label: 'PT', short: 'PT', value: 'PT', color: '#000E89' },
   { key: 'none', label: 'Stage not recorded', short: 'Not set', value: '__none', color: '#D9D2B4' }
 ];
+// Type of case. Cyan / violet / pink were checked for colour-blind separation from each other
+// and from the amber used for Stay; every use also carries the text label.
 export const TYPE_META = [
-  { key: 'trap', label: 'Trap', value: 'Trap' },
-  { key: 'da', label: 'DA', value: 'DA' },
-  { key: 'cm', label: 'Criminal Misconduct', value: 'Criminal Misconduct' }
+  { key: 'trap', label: 'Trap', short: 'Trap', value: 'Trap', color: '#0891B2' },
+  { key: 'da', label: 'DA', short: 'DA', value: 'DA', color: '#7C3AED' },
+  { key: 'cm', label: 'Criminal Misconduct', short: 'Crl. Misconduct', value: 'Criminal Misconduct', color: '#DB2777' }
 ];
+export const TYPE_NOT_RECORDED = { key: 'other', label: 'Type not recorded', short: 'Not set', value: '__none', color: '#C9CFDC' };
+
+// Status recorded against each AGO — the stage colours, with the amber of Stay
+export const AGO_STATUS_META = [
+  { key: 'ui', label: 'Under investigation', short: 'Under Inv.', value: 'Under investigation', color: '#AFC0EE' },
+  { key: 'cs', label: 'Charge Sheeted', short: 'Charge Sheeted', value: 'Charge Sheeted', color: '#2F49B8' },
+  { key: 'stay', label: 'Stay', short: 'Stay', value: 'Stay', color: '#C98A10' }
+];
+
+// Short column headings for the stage of the PT
+export const PT_STAGE_SHORT = {
+  'Hearing before charge': 'Hearing Before Charge',
+  'Framing of charge': 'Framing of Charge',
+  'Examination of witness': 'Exam. of Witness',
+  'CrPC 313 / BNSS 351 statement': 'CrPC 313 / BNSS 351',
+  Argument: 'Argument',
+  Judgement: 'Judgement'
+};
 // Investigation age (time since FIR), light → dark = older
 export const INV_AGE_COLORS = { lt1y: '#E7D9B0', '1to2y': '#D2AE5A', '2to5y': '#A8721A', '5plus': '#6E4A08', na: '#D9D2B4' };

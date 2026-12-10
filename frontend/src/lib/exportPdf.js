@@ -791,7 +791,7 @@ export function exportCourtCaseToPdf(c) {
     const o = (p?.hcCourtOrders || '').trim();
     if (/^quash/i.test(o)) return { text: 'Quashed', color: RED };
     if (/^vacat/i.test(o)) return { text: 'Vacated', color: BLUE };
-    return { text: 'Stay in force', color: AMBER };
+    return { text: 'Stay', color: AMBER };
   };
   const petitionNo = (p) => {
     if (!p?.hcPetitionNo) return 'No. not entered';
@@ -851,8 +851,8 @@ export function exportCourtCaseToPdf(c) {
   doc.setFontSize(10.5);
   doc.setTextColor(...NAVY);
   doc.text(`CR. NO: ${val(c.crimeNo)}`, margin + 12, y + 18);
-  const stayCount = petitions.filter(p => orderOf(p).text === 'Stay in force').length;
-  const right = [c.district?.name, c.caseType, c.caseStage, stayCount ? `STAY IN FORCE (${stayCount})` : null]
+  const stayCount = petitions.filter(p => orderOf(p).text === 'Stay').length;
+  const right = [c.district?.name, c.caseType, c.caseStage, stayCount ? `STAY (${stayCount})` : null]
     .filter(Boolean).join('  ·  ').toUpperCase();
   doc.setFontSize(8.5);
   doc.setTextColor(140, 60, 20);

@@ -65,14 +65,31 @@ const STAGE_KEYS = { 'Under investigation': 'ui', 'Final Report Submitted': 'fr'
 const CASE_TYPES = ['Trap', 'DA', 'Criminal Misconduct'];
 const TYPE_KEYS = { Trap: 'trap', DA: 'da', 'Criminal Misconduct': 'cm' };
 // How long cases still under investigation have been open, counted from the FIR date
+// A year typed as "25" is stored as the year 0025: such an FIR date cannot be used for a year or an age.
+const FIR_DATE_MIN = new Date('1950-01-01T00:00:00.000Z');
+const usableFirDate = (value) => {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) || d < FIR_DATE_MIN ? null : d;
+};
+
 const INVESTIGATION_AGE_BUCKETS = [
   { key: 'lt1y', label: 'Under 1 year', maxDays: 365 },
   { key: '1to2y', label: '1–2 years', maxDays: 730 },
   { key: '2to5y', label: '2–5 years', maxDays: 1826 },
   { key: '5plus', label: '5+ years', maxDays: Infinity },
-  { key: 'na', label: 'FIR date not recorded' }
+  { key: 'na', label: 'FIR date missing / wrong' }
 ];
 const HEARING_WINDOW_DAYS = 30;
+// Follow-up fields of a High Court petition that reports drill into: query param → column
+const PETITION_DRILL_FIELDS = {
+  counselInfo: 'hcCounselInfoStatus',
+  parawise: 'hcParawiseStatus',
+  hearing: 'hcHearingStatus',
+  clcOpinion: 'hcClcOpinion',
+  appealToSc: 'petitionerAppealToSc',
+  petitionType: 'hcPetitionType'
+};
 const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const STAY_AGING_BUCKETS = [
   { key: 'lt6m', label: 'Under 6 months', maxDays: 182 },
@@ -358,6 +375,11 @@ router.get('/', async (req, res) => {
     else if (req.query.scStatus) petitionWhere.push({ scCourtOrders: req.query.scStatus });
 
     if (req.query.stayType) petitionWhere.push({ hcStayType: req.query.stayType });
+    // Follow-up of a petition (reports drill-down): the value as saved, or __none for not recorded
+    Object.entries(PETITION_DRILL_FIELDS).forEach(([param, field]) => {
+      const v = req.query[param];
+      if (v) petitionWhere.push({ [field]: v === '__none' ? null : v });
+    });
     if (req.query.hcBench) petitionWhere.push({ hcBench: { in: benchFilterValues(req.query.hcBench) } });
     const attention = req.query.attention || '';
     const today = startOfToday();
@@ -407,29 +429,39 @@ router.get('/', async (req, res) => {
       ptStageMissing: { caseStage: 'PT', ptStage: null },
       courtMissing: { caseStage: 'PT', OR: [{ courtName: null }, { ccNo: null }] },
       firDateMissing: { firRegDate: null },
-      investigationOver2y: { caseStage: 'Under investigation', firRegDate: { lt: new Date(today.getTime() - 730 * MS_PER_DAY) } }
+      firDateWrong: { firRegDate: { lt: FIR_DATE_MIN } },
+      firDateIssue: { OR: [{ firRegDate: null }, { firRegDate: { lt: FIR_DATE_MIN } }] },
+      investigationOver2y: { caseStage: 'Under investigation', firRegDate: { gte: FIR_DATE_MIN, lt: new Date(today.getTime() - 730 * MS_PER_DAY) } }
     }[attention];
     if (caseAttention) andClauses.push(caseAttention);
     const invAge = INVESTIGATION_AGE_BUCKETS.find(b => b.key === req.query.invAge);
     if (invAge) {
       const idx = INVESTIGATION_AGE_BUCKETS.indexOf(invAge);
       const since = (days) => new Date(today.getTime() - days * MS_PER_DAY);
-      const fir = invAge.key === 'na'
-        ? null
-        : { ...(idx > 0 ? { lte: since(INVESTIGATION_AGE_BUCKETS[idx - 1].maxDays) } : {}), ...(Number.isFinite(invAge.maxDays) ? { gt: since(invAge.maxDays) } : {}) };
-      andClauses.push({ caseStage: 'Under investigation', firRegDate: fir });
+      if (invAge.key === 'na') {
+        andClauses.push({ caseStage: 'Under investigation', OR: [{ firRegDate: null }, { firRegDate: { lt: FIR_DATE_MIN } }] });
+      } else {
+        const fir = { gte: FIR_DATE_MIN, ...(idx > 0 ? { lte: since(INVESTIGATION_AGE_BUCKETS[idx - 1].maxDays) } : {}), ...(Number.isFinite(invAge.maxDays) ? { gt: since(invAge.maxDays) } : {}) };
+        andClauses.push({ caseStage: 'Under investigation', firRegDate: fir });
+      }
     }
     if (req.query.ptStage) andClauses.push({ caseStage: 'PT', ptStage: req.query.ptStage === '__none' ? null : req.query.ptStage });
     if (req.query.judgementResult) andClauses.push({ judgementResult: req.query.judgementResult });
-    if (req.query.agoStatus) andClauses.push({ agos: { some: { status: req.query.agoStatus } } });
+    // AGO filters must hold for the same AGO of the case
+    const agoWhere = {};
+    if (req.query.agoStatus) agoWhere.status = req.query.agoStatus;
+    if (req.query.department === '__none') agoWhere.OR = [{ department: null }, { department: '' }];
+    else if (req.query.department) agoWhere.department = req.query.department;
+    if (req.query.subDepartment) agoWhere.subDepartment = req.query.subDepartment;
+    if (Object.keys(agoWhere).length) andClauses.push({ agos: { some: agoWhere } });
 
     const where = {
       isActive: true,
       ...districtIdWhere(scope.ids),
       ...(stage === '__none' ? { caseStage: null } : stage ? { caseStage: stage } : {}),
-      ...(caseType ? { caseType } : {}),
+      ...(caseType === '__none' ? { caseType: null } : caseType ? { caseType } : {}),
       ...(req.query.act ? { act: req.query.act } : {}),
-      ...(req.query.courtName ? { courtName: req.query.courtName } : {}),
+      ...(req.query.courtName === '__none' ? { courtName: null } : req.query.courtName ? { courtName: req.query.courtName } : {}),
       ...(req.query.ioName === '__none' ? { ioName: null } : req.query.ioName ? { ioName: req.query.ioName } : {}),
       ...(req.query.sppName === '__none' ? { sppName: null } : req.query.sppName ? { sppName: req.query.sppName } : {}),
       ...(andClauses.length ? { AND: andClauses } : {})
@@ -496,17 +528,19 @@ router.get('/meta/analytics', async (req, res) => {
     const scope = resolveDistrictIds(req.user, req.query.districtId || '');
     if (scope.error) return res.status(scope.status).json({ error: scope.error });
 
-    const cacheKey = `courtcases:analytics:v2:${scopeKey(scope.ids)}`;
+    // Reports can be narrowed to one type of case (Trap / DA / Criminal Misconduct)
+    const typeFilter = CASE_TYPES.includes(req.query.caseType) ? req.query.caseType : '';
+    const cacheKey = `courtcases:analytics:v4:${scopeKey(scope.ids)}:${typeFilter || 'all'}`;
     const cached = await redisClient.get(cacheKey);
     if (cached) return res.json(JSON.parse(cached));
 
     const [cases, districts] = await Promise.all([
       prisma.courtCase.findMany({
-        where: { isActive: true, ...districtIdWhere(scope.ids) },
+        where: { isActive: true, ...districtIdWhere(scope.ids), ...(typeFilter ? { caseType: typeFilter } : {}) },
         include: {
           district: { select: { id: true, name: true } },
           petitions: { orderBy: listOrder },
-          agos: { select: { id: true, name: true, status: true, petitionId: true }, orderBy: listOrder }
+          agos: { select: { id: true, name: true, status: true, petitionId: true, department: true, subDepartment: true }, orderBy: listOrder }
         },
         orderBy: { createdAt: 'desc' }
       }),
@@ -536,7 +570,7 @@ router.get('/meta/analytics', async (req, res) => {
           petitions: 0, stayCases: 0, partialStay: 0, slp: 0, sppNotInformed: 0, aging: emptyAging(),
           stages: emptyStages(), types: emptyTypes(), agoCount: 0, agoStatus: emptyAgoStatus(),
           invAging: emptyInvAging(), ptStages: emptyPtStages(), acquittal: 0, conviction: 0,
-          hearingsOverdue: 0, hearingsUpcoming: 0
+          hearingsOverdue: 0, hearingsUpcoming: 0, casesPending: 0, scCases: 0
         });
       }
       return districtMap.get(id);
@@ -569,8 +603,58 @@ router.get('/meta/analytics', async (req, res) => {
     const invAgingTotals = emptyInvAging();
     const ptStageTotals = emptyPtStages();
     const judgements = { acquittal: 0, conviction: 0 };
-    const gaps = { noStage: 0, ptStageMissing: 0, courtMissing: 0, firDateMissing: 0, stayDateMissing: 0, petitionNoMissing: 0 };
+    const gaps = { noStage: 0, ptStageMissing: 0, courtMissing: 0, firDateMissing: 0, firDateWrong: 0, stayDateMissing: 0, petitionNoMissing: 0 };
     const firYearMap = new Map();
+
+    // Type of case × stage of the case, with the cases that have a stay / High Court / Supreme Court matter
+    const typeStage = Object.fromEntries(['trap', 'da', 'cm', 'other'].map(k => [k, { total: 0, ...emptyStages(), stay: 0, hc: 0, sc: 0, agos: 0 }]));
+
+    // I.O-wise: every case of the investigating officer, by type and stage
+    const ioMap = new Map();
+    const ensureIo = (c) => {
+      const key = c.ioName || '';
+      if (!ioMap.has(key)) {
+        ioMap.set(key, {
+          io: (c.ioName || '').trim() || 'I.O not recorded', value: c.ioName || '__none', assigned: !!c.ioName,
+          ranks: new Map(), districts: new Map(), total: 0, types: emptyTypes(), stages: emptyStages(),
+          invAging: emptyInvAging(), over2y: 0, stay: 0, agos: 0, oldestUiDays: null
+        });
+      }
+      return ioMap.get(key);
+    };
+
+    // Department-wise: AGOs by their status; a case counts once for each department it involves
+    const deptShape = () => ({ agos: 0, cases: 0, types: emptyTypes(), stages: emptyStages(), agoStatus: emptyAgoStatus(), stay: 0 });
+    const deptMap = new Map();
+    const ensureDept = (name) => {
+      const key = (name || '').trim();
+      if (!deptMap.has(key)) deptMap.set(key, { department: key || 'Department not recorded', value: key ? name : '__none', recorded: !!key, ...deptShape(), subs: new Map() });
+      return deptMap.get(key);
+    };
+    let agoCases = 0;
+
+    // Trial court-wise and Spl PP-wise: cases at PT by the stage of the PT
+    const trialShape = () => ({ total: 0, ptStages: emptyPtStages(), acquittal: 0, conviction: 0, ccMissing: 0 });
+    const courtMap = new Map();
+    const ppMap = new Map();
+    const ensureTrial = (map, raw, missingLabel, field) => {
+      const key = raw || '';
+      if (!map.has(key)) map.set(key, { [field]: (raw || '').trim() || missingLabel, value: raw || '__none', recorded: !!raw, ...trialShape(), others: new Set(), districts: new Set() });
+      return map.get(key);
+    };
+
+    // Follow-up recorded against each High Court petition, as the form saves it
+    const tally = (keys) => ({ ...Object.fromEntries(keys.map(k => [k, 0])), none: 0 });
+    const process = {
+      counselInfo: tally(['Given', 'Not Given']),
+      parawise: tally(['Submitted', 'Not Submitted']),
+      hearing: tally(['Listed', 'Not Listed']),
+      clcOpinion: tally(['Fit', 'Not Fit']),
+      appealToSc: tally(['Yes', 'No'])
+    };
+    const bump = (group, value) => { if (value in group && value !== 'none') group[value]++; else group.none++; };
+    const petitionTypeCounts = {};
+    const scMatters = [];
     const hearingsOverdue = [];
     const hearingsUpcoming = [];
     const lagDays = [];
@@ -615,20 +699,72 @@ router.get('/meta/analytics', async (req, res) => {
       const typeKey = TYPE_KEYS[c.caseType] || 'other';
       types[typeKey]++; row.types[typeKey]++;
       if (stageKey === 'none') gaps.noStage++;
+      const firDate = usableFirDate(c.firRegDate);
       if (!c.firRegDate) gaps.firDateMissing++;
+      else if (!firDate) gaps.firDateWrong++;
+
+      const hasStay = petitions.some(p => petitionStatus(p) === 'pending');
+      const hasSc = petitions.some(p => p.scPetitionNo);
+      const ts = typeStage[typeKey];
+      ts.total++; ts[stageKey]++; ts.agos += c.agos.length;
+      if (hasStay) { ts.stay++; row.casesPending++; }
+      if (petitions.length) ts.hc++;
+      if (hasSc) { ts.sc++; row.scCases++; }
+      const uiAgeDays = stageKey === 'ui' && firDate ? Math.floor((nowMs - firDate.getTime()) / MS_PER_DAY) : null;
+
+      const io = ensureIo(c);
+      io.total++; io.types[typeKey]++; io.stages[stageKey]++; io.agos += c.agos.length;
+      if (hasStay) io.stay++;
+      if (c.ioDesignation) io.ranks.set(c.ioDesignation, (io.ranks.get(c.ioDesignation) || 0) + 1);
+      if (c.district?.name) io.districts.set(c.district.name, (io.districts.get(c.district.name) || 0) + 1);
+      if (stageKey === 'ui') {
+        const bucket = uiAgeDays === null ? 'na' : INVESTIGATION_AGE_BUCKETS.find(b => b.maxDays && uiAgeDays < b.maxDays).key;
+        io.invAging[bucket]++;
+        if (uiAgeDays !== null && uiAgeDays >= 730) io.over2y++;
+        if (uiAgeDays !== null && (io.oldestUiDays === null || uiAgeDays > io.oldestUiDays)) io.oldestUiDays = uiAgeDays;
+      }
+
+      if (c.agos.length) agoCases++;
+      const seenDept = new Set();
+      const seenSub = new Set();
+      c.agos.forEach(a => {
+        const dept = ensureDept(a.department);
+        const statusKey = a.status === AGO_STAY ? 'stay' : a.status === 'Charge Sheeted' ? 'cs' : a.status === 'Under investigation' ? 'ui' : 'none';
+        const subName = (a.subDepartment || '').trim();
+        if (!dept.subs.has(subName)) dept.subs.set(subName, { subDepartment: subName || 'Sub department not recorded', value: subName ? a.subDepartment : '', recorded: !!subName, ...deptShape() });
+        const sub = dept.subs.get(subName);
+        [[dept, seenDept, dept.department], [sub, seenSub, `${dept.department}\u0000${subName}`]].forEach(([node, seen, id]) => {
+          node.agos++; node.agoStatus[statusKey]++;
+          if (seen.has(id)) return;
+          seen.add(id);
+          node.cases++; node.types[typeKey]++; node.stages[stageKey]++;
+          if (hasStay) node.stay++;
+        });
+      });
+
+      if (stageKey === 'pt') {
+        const ptKey = PT_STAGES.includes(c.ptStage) ? c.ptStage : 'none';
+        [[ensureTrial(courtMap, c.courtName, 'Court not recorded', 'court'), c.sppName], [ensureTrial(ppMap, c.sppName, 'Spl PP not recorded', 'spp'), c.courtName]].forEach(([node, other]) => {
+          node.total++; node.ptStages[ptKey]++;
+          if (c.judgementResult === 'Acquittal') node.acquittal++;
+          if (c.judgementResult === 'Conviction') node.conviction++;
+          if (!c.ccNo) node.ccMissing++;
+          if (other) node.others.add(other.trim());
+          if (c.district?.name) node.districts.add(c.district.name);
+        });
+      }
 
       // FIR year — when cases were registered, and how many of them are still under investigation
-      const firYear = c.firRegDate ? new Date(c.firRegDate).getFullYear() : null;
+      const firYear = firDate ? firDate.getFullYear() : null;
       if (firYear) {
-        if (!firYearMap.has(firYear)) firYearMap.set(firYear, { year: firYear, total: 0, ...emptyStages() });
+        if (!firYearMap.has(firYear)) firYearMap.set(firYear, { year: firYear, total: 0, ...emptyStages(), ...emptyTypes() });
         const y = firYearMap.get(firYear);
-        y.total++; y[stageKey]++;
+        y.total++; y[stageKey]++; y[typeKey]++;
       }
 
       // Cases still under investigation, by time since the FIR
       if (stageKey === 'ui') {
-        const ageDays = c.firRegDate ? Math.floor((nowMs - new Date(c.firRegDate).getTime()) / MS_PER_DAY) : null;
-        const bucket = ageDays === null ? 'na' : INVESTIGATION_AGE_BUCKETS.find(b => b.maxDays && ageDays < b.maxDays).key;
+        const bucket = uiAgeDays === null ? 'na' : INVESTIGATION_AGE_BUCKETS.find(b => b.maxDays && uiAgeDays < b.maxDays).key;
         invAgingTotals[bucket]++; row.invAging[bucket]++;
       }
 
@@ -686,6 +822,13 @@ router.get('/meta/analytics', async (req, res) => {
         bench.total++; bench[key]++;
 
         if (p.hcStayType) stayTypeCounts[p.hcStayType] = (stayTypeCounts[p.hcStayType] || 0) + 1;
+        const pType = p.hcPetitionType || 'Not recorded';
+        petitionTypeCounts[pType] = (petitionTypeCounts[pType] || 0) + 1;
+        bump(process.counselInfo, p.hcCounselInfoStatus);
+        bump(process.parawise, p.hcParawiseStatus);
+        bump(process.hearing, p.hcHearingStatus);
+        bump(process.clcOpinion, p.hcClcOpinion);
+        bump(process.appealToSc, p.petitionerAppealToSc);
         if (!p.hcStayDate) gaps.stayDateMissing++;
         if (!p.hcPetitionNo) gaps.petitionNoMissing++;
 
@@ -702,6 +845,13 @@ router.get('/meta/analytics', async (req, res) => {
         }
 
         if (p.scPetitionNo) {
+          scMatters.push({
+            id: c.id, petitionId: p.id, crimeNo: c.crimeNo, district: c.district?.name || '—', caseType: c.caseType,
+            hcPetition: petitionLabel(p), hcBench: canonicalBench(p.hcBench), hcOrder: p.hcCourtOrders || null, clcOpinion: p.hcClcOpinion || null,
+            scPetitionType: p.scPetitionType, scPetitionNo: p.scPetitionNo, scPetitionDate: p.scPetitionDate,
+            scPetitionerName: p.scPetitionerName, scHearingDate: p.scHearingDate, scCounselName: p.scCounselName,
+            scCourtOrders: p.scCourtOrders, petitioners: petitionerNames(c, p)
+          });
           totals.slpFiled++; row.slp++;
           if (p.scCourtOrders === 'Vacated') totals.scVacated++;
           else if (QUASH_VALUES.includes(p.scCourtOrders)) totals.scQuash++;
@@ -752,13 +902,38 @@ router.get('/meta/analytics', async (req, res) => {
       .filter(b => HC_BENCHES.includes(b.bench) || b.total > 0)
       .sort((a, b) => (a.bench === NO_BENCH) - (b.bench === NO_BENCH));
 
+    const topOf = (map) => [...map.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    const byIo = Array.from(ioMap.values())
+      .map(({ ranks, districts: ioDistricts, ...r }) => ({ ...r, designation: topOf(ranks), district: topOf(ioDistricts), districtCount: ioDistricts.size }))
+      .sort((a, b) => (a.assigned === b.assigned ? b.total - a.total || a.io.localeCompare(b.io) : a.assigned ? -1 : 1));
+    const byDepartment = Array.from(deptMap.values())
+      .map(({ subs, ...d }) => ({ ...d, subs: Array.from(subs.values()).sort((a, b) => (a.recorded === b.recorded ? b.agos - a.agos : a.recorded ? -1 : 1)) }))
+      .sort((a, b) => (a.recorded === b.recorded ? b.agos - a.agos || a.department.localeCompare(b.department) : a.recorded ? -1 : 1));
+    const trialRows = (map) => Array.from(map.values())
+      .map(({ others, districts: trialDistricts, ...r }) => ({ ...r, others: [...others].sort(), districts: [...trialDistricts].sort() }))
+      .sort((a, b) => (a.recorded === b.recorded ? b.total - a.total : a.recorded ? -1 : 1));
+    scMatters.sort((a, b) => (new Date(b.scPetitionDate || 0)) - (new Date(a.scPetitionDate || 0)));
+
     const result = {
       generatedAt: new Date(nowMs).toISOString(),
+      caseTypeFilter: typeFilter || null,
+      typeStage,
+      byIo,
+      byDepartment,
+      byCourt: trialRows(courtMap),
+      byPp: trialRows(ppMap),
+      process,
+      byPetitionType: Object.entries(petitionTypeCounts).map(([petitionType, count]) => ({ petitionType, count })).sort((a, b) => b.count - a.count),
+      scMatters,
       agingBuckets: STAY_AGING_BUCKETS.map(({ key, label }) => ({ key, label })),
       totals: {
         ...totals,
         totalDistricts: districts.length,
         districtsWithCases: byDistrict.filter(d => d.total > 0).length,
+        agoCases,
+        ioCount: byIo.filter(r => r.assigned).length,
+        departmentCount: byDepartment.filter(r => r.recorded).length,
+        scWithOrder: scMatters.filter(m => m.scCourtOrders).length,
         longPending: agingTotals['1to2y'] + agingTotals['2plus'],
         avgSppLagDays: lagDays.length ? Math.round(lagDays.reduce((s, v) => s + v, 0) / lagDays.length) : null,
         stages,

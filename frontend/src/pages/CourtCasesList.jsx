@@ -25,7 +25,7 @@ const agoTone = (st) => (
       ? 'bg-[#EEF2FB] text-[#000E89] border-[#CBD8EF]'
       : 'bg-[#F3EFE6] text-ink-text-soft border-rule/80'
 );
-// Stay in force / vacated / quashed — colours as on the case page, always with the text label
+// Stay / vacated / quashed — colours as on the case page, always with the text label
 const stayTone = (st) => (
   st === 'Vacated'
     ? 'bg-[#E8F2FA] text-[#1D6FA8] border-[#BBD8EE]'
@@ -33,25 +33,39 @@ const stayTone = (st) => (
       ? 'bg-[#FCECEB] text-[#B3261E] border-[#F2C3C0]'
       : 'bg-[#FEF6E7] text-[#9A6700] border-[#F2D388]'
 );
-// sppName, scStatus, ptStage, judgementResult, agoStatus, invAge and attention have no dropdown
-// here but arrive from dashboard and report links (shown in the drill-down banner)
-const FILTER_KEYS = ['districtId', 'ioName', 'caseStage', 'caseType', 'hcBench', 'hcStatus', 'sppName', 'stayType', 'scStatus', 'attention', 'ptStage', 'judgementResult', 'agoStatus', 'invAge'];
+// sppName, scStatus, ptStage, judgementResult, agoStatus, invAge, attention and the keys after
+// them have no dropdown here but arrive from dashboard and report links (shown in the drill-down banner)
+const FILTER_KEYS = [
+  'districtId', 'ioName', 'caseStage', 'caseType', 'hcBench', 'hcStatus', 'sppName', 'stayType', 'scStatus', 'attention', 'ptStage', 'judgementResult', 'agoStatus', 'invAge',
+  'courtName', 'department', 'subDepartment', 'counselInfo', 'parawise', 'hearing', 'clcOpinion', 'appealToSc', 'petitionType'
+];
+// Follow-up recorded against a High Court petition (Stay report)
+const PETITION_FOLLOW_UP = {
+  counselInfo: 'Information about Counsel',
+  parawise: 'Parawise remarks',
+  hearing: 'Hearing',
+  clcOpinion: 'Opinion of CLC',
+  appealToSc: 'Petitioner appeal to Supreme Court',
+  petitionType: 'Petition type'
+};
 
 const ATTENTION_LABELS = {
-  sppNotInformed: 'Stays where the SPP has not been informed yet',
-  hearingOverdue: 'Stays in force whose next hearing date has passed',
+  sppNotInformed: 'Stays where the counsel has not yet informed the I.O',
+  hearingOverdue: 'Stays whose next hearing date has passed',
   hearingUpcoming: 'Petitions with a hearing in the next 30 days',
   noStage: 'Cases without a stage of the case',
   ptStageMissing: 'Cases in trial (PT) without the stage of the PT',
   courtMissing: 'Cases in trial (PT) without the court name or CC No',
   firDateMissing: 'Cases without the FIR registration date',
+  firDateWrong: 'Cases with a wrong year in the FIR date',
+  firDateIssue: 'Cases without an FIR date or with a wrong year in it',
   investigationOver2y: 'Cases under investigation for more than 2 years since the FIR'
 };
 const INV_AGE_LABELS = {
-  lt1y: 'under 1 year', '1to2y': '1–2 years', '2to5y': '2–5 years', '5plus': 'over 5 years', na: 'FIR date not recorded'
+  lt1y: 'under 1 year', '1to2y': '1–2 years', '2to5y': '2–5 years', '5plus': 'over 5 years', na: 'FIR date missing or wrong'
 };
 const SC_LABELS = { filed: 'SLP filed', Vacated: 'SC vacated', Quash: 'SC quashed' };
-const HC_LABELS = { [PENDING]: 'Stay in force', Vacated: 'Stay vacated', Quash: 'Quashed' };
+const HC_LABELS = { [PENDING]: 'Stay', Vacated: 'Stay vacated', Quash: 'Quashed' };
 
 // Quick views above the filters; each sets caseStage / hcStatus / scStatus and clears the other two
 const VIEW_KEYS = ['caseStage', 'hcStatus', 'scStatus'];
@@ -71,13 +85,20 @@ function drillDownChips(filters) {
   if (filters.caseStage && !['Under investigation', 'PT'].includes(filters.caseStage)) {
     chips.push({ key: 'caseStage', label: filters.caseStage === '__none' ? 'Stage of the case not recorded' : `Stage of the case: ${filters.caseStage}` });
   }
+  if (filters.caseType === '__none') chips.push({ key: 'caseType', label: 'Type of case not recorded' });
   if (filters.stayType) chips.push({ key: 'stayType', label: `Stay type: ${filters.stayType}` });
   if (filters.attention) chips.push({ key: 'attention', label: ATTENTION_LABELS[filters.attention] || filters.attention });
   if (filters.invAge) chips.push({ key: 'invAge', label: `Under investigation · ${INV_AGE_LABELS[filters.invAge] || filters.invAge} since FIR` });
   if (filters.ptStage) chips.push({ key: 'ptStage', label: filters.ptStage === '__none' ? 'Stage of the PT not recorded' : `Stage of the PT: ${filters.ptStage}` });
   if (filters.judgementResult) chips.push({ key: 'judgementResult', label: `Judgement: ${filters.judgementResult}` });
   if (filters.agoStatus) chips.push({ key: 'agoStatus', label: `Has an AGO with status: ${filters.agoStatus === 'Stay' ? 'Stay' : filters.agoStatus}` });
-  if (filters.sppName) chips.push({ key: 'sppName', label: filters.sppName === '__none' ? 'SPP not assigned' : `SPP: ${filters.sppName}` });
+  if (filters.sppName) chips.push({ key: 'sppName', label: filters.sppName === '__none' ? 'Spl PP not recorded' : `Spl PP: ${filters.sppName}` });
+  if (filters.courtName) chips.push({ key: 'courtName', label: filters.courtName === '__none' ? 'Court not recorded' : `Court: ${filters.courtName}` });
+  if (filters.department) chips.push({ key: 'department', label: filters.department === '__none' ? 'Has an AGO without a department' : `Department: ${filters.department}` });
+  if (filters.subDepartment) chips.push({ key: 'subDepartment', label: `Sub department: ${filters.subDepartment}` });
+  Object.entries(PETITION_FOLLOW_UP).forEach(([key, label]) => {
+    if (filters[key]) chips.push({ key, label: `${label}: ${filters[key] === '__none' ? 'not recorded' : filters[key]}` });
+  });
   if (filters.hcStatus && filters.hcStatus !== 'any') chips.push({ key: 'hcStatus', label: `High Court: ${HC_LABELS[filters.hcStatus] || filters.hcStatus}` });
   if (filters.scStatus && filters.scStatus !== 'filed') chips.push({ key: 'scStatus', label: SC_LABELS[filters.scStatus] || `SC: ${filters.scStatus}` });
   return chips;
@@ -353,9 +374,9 @@ export default function CourtCasesList() {
         <>
           {/* Fixed layout: columns share the width and text wraps, so the whole row fits on screen.
               It scrolls sideways only on narrow screens (below 1240px). */}
-          <section className="bg-[#FFFDF7] border border-rule rounded-m overflow-hidden shadow-soft">
-            <div ref={tableRef} className="overflow-auto max-h-[calc(100vh-282px)] min-h-[380px]">
-              <table className="data-table cc-table !overflow-visible !rounded-none w-full min-w-[1240px] table-fixed [&_thead_th]:px-2 [&_thead_th]:py-2.5 [&_thead_th]:text-[10px] [&_thead_th]:tracking-[0.05em] [&_thead_th]:leading-tight [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_td]:!px-2">
+          <section className="bg-white border border-[#C9D6F0] rounded-m overflow-hidden shadow-soft flex flex-col">
+            <div ref={tableRef} className="overflow-auto max-h-[calc(100vh-275px)] min-h-[380px]">
+              <table className="data-table cc-table !overflow-visible !rounded-none w-full min-w-[1240px] table-fixed [&_thead_th]:px-2 [&_thead_th]:py-2.5 [&_thead_th]:text-[10px] [&_thead_th]:tracking-[0.05em] [&_thead_th]:leading-tight [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_td]:!px-2 [&_thead_th]:!bg-[#EAF0FB] [&_thead_th]:!text-[#13266F] [&_thead_th]:!border-b [&_thead_th]:!border-[#C9D6F0] [&_td]:!border-[#E4EAF6] [&_tbody_tr]:!bg-white [&_tbody_tr:nth-child(even)]:!bg-[#F6F8FD] [&_tbody_tr:hover]:!bg-[#E9F0FF]">
                 <colgroup>
                   <col className="w-[62px]" />
                   <col className="w-[7.5%]" />
@@ -658,18 +679,18 @@ export default function CourtCasesList() {
                 </tbody>
               </table>
             </div>
-          </section>
-
-          <div className="flex items-center justify-between mt-2.5 flex-wrap gap-3">
-            <p className="text-[12.5px] text-ink-text-soft">
-              Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
-            </p>
-            <div className="flex items-center gap-1.5">
-              <button type="button" className="btn btn-secondary btn-sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
-              <span className="text-[12.5px] text-ink-text-soft px-2">Page {page} of {totalPages}</span>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>Next</button>
+            {/* Pager, a slim footer of the table card */}
+            <div className="flex items-center justify-between gap-3 px-3 py-1.5 bg-[#F3F6FC] border-t border-[#C9D6F0]">
+              <p className="text-[12px] text-ink-text-soft">
+                Showing <span className="font-bold text-ink-text tabular-nums">{(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)}</span> of <span className="font-bold text-ink-text tabular-nums">{total}</span>
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button type="button" className="btn btn-secondary btn-sm !py-1 !min-h-0" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+                <span className="text-[12px] text-ink-text-soft px-2 tabular-nums">Page {page} of {totalPages}</span>
+                <button type="button" className="btn btn-secondary btn-sm !py-1 !min-h-0" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>Next</button>
+              </div>
             </div>
-          </div>
+          </section>
         </>
       )}
     </div>

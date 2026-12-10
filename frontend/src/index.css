@@ -390,5 +390,15 @@
   main { padding: 0 !important; }
   body { background: white !important; color: black !important; }
   .bg-ink { background: #000E89 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  /* Case Details reports: the whole table on landscape paper, heading repeated on each page, total once at the end */
+  .report-print { page: report; zoom: 0.8; animation: none !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .report-table { overflow: visible !important; max-height: none !important; }
+  .report-table thead th, .report-table tfoot td { position: static !important; }
+  .report-table tfoot { display: table-row-group; }
+  .report-table tr { break-inside: avoid; }
+  /* the small summary panels stay whole; only the long tables run over pages */
+  .report-print section:not(:has(.report-table)) { break-inside: avoid; }
 }
+@page report { size: A4 landscape; margin: 8mm; }
 
