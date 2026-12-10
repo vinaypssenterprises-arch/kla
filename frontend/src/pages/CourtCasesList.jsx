@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Search, Plus, Eye, Pencil, Download, RotateCcw, MapPin, Landmark, AlertTriangle, X, FileDown, FileText, ChevronDown, ChevronUp, Users,
+  Search, Plus, Eye, Pencil, Download, RotateCcw, MapPin, Landmark, AlertTriangle, X, FileDown, ChevronDown, ChevronUp,
   Layers, Scale, Gavel
 } from 'lucide-react';
 import SearchableSelect from '../components/ui/SearchableSelect';
@@ -11,7 +11,7 @@ import { isSingleDistrictUser, visibleDistricts, myDistrictNames } from '../lib/
 import { exportCourtCasesToExcel, exportCourtCaseToPdf } from '../lib/exports';
 import {
   HC_BENCHES, STATUS_META, PENDING, caseStaySummary, stayCoverageLabel, agoStayStatus, petitionLabel,
-  daysBetween, formatDuration, formatCaseDate, fetchCourtCaseAnalytics, CASE_TYPES, CASE_STAGES
+  daysBetween, formatDuration, formatCaseDate, fetchCourtCaseAnalytics, CASE_TYPES
 } from '../lib/courtCases';
 
 const PAGE_SIZE = 15;
@@ -35,7 +35,7 @@ const stayTone = (st) => (
 );
 // sppName, scStatus, ptStage, judgementResult, agoStatus, invAge and attention have no dropdown
 // here but arrive from dashboard and report links (shown in the drill-down banner)
-const FILTER_KEYS = ['districtId', 'caseStage', 'caseType', 'hcBench', 'hcStatus', 'sppName', 'stayType', 'scStatus', 'attention', 'ptStage', 'judgementResult', 'agoStatus', 'invAge'];
+const FILTER_KEYS = ['districtId', 'ioName', 'caseStage', 'caseType', 'hcBench', 'hcStatus', 'sppName', 'stayType', 'scStatus', 'attention', 'ptStage', 'judgementResult', 'agoStatus', 'invAge'];
 
 const ATTENTION_LABELS = {
   sppNotInformed: 'Stays where the SPP has not been informed yet',
@@ -67,6 +67,11 @@ const viewMatches = (v, filters) => VIEW_KEYS.every(k => (filters[k] || '') === 
 // Plain-language chips for the drill-down filters that have no dropdown
 function drillDownChips(filters) {
   const chips = [];
+  // Stages other than the two quick views (Under investigation, PT) come only from report links
+  if (filters.caseStage && !['Under investigation', 'PT'].includes(filters.caseStage)) {
+    chips.push({ key: 'caseStage', label: filters.caseStage === '__none' ? 'Stage of the case not recorded' : `Stage of the case: ${filters.caseStage}` });
+  }
+  if (filters.stayType) chips.push({ key: 'stayType', label: `Stay type: ${filters.stayType}` });
   if (filters.attention) chips.push({ key: 'attention', label: ATTENTION_LABELS[filters.attention] || filters.attention });
   if (filters.invAge) chips.push({ key: 'invAge', label: `Under investigation · ${INV_AGE_LABELS[filters.invAge] || filters.invAge} since FIR` });
   if (filters.ptStage) chips.push({ key: 'ptStage', label: filters.ptStage === '__none' ? 'Stage of the PT not recorded' : `Stage of the PT: ${filters.ptStage}` });
@@ -101,19 +106,13 @@ export default function CourtCasesList() {
   const [loading, setLoading] = useState(true);
   const [counts, setCounts] = useState(null);
   const [districts, setDistricts] = useState([]);
-  const [stayTypes, setStayTypes] = useState([]);
+  const [ioNames, setIoNames] = useState([]);
 
   const setFilter = (key, value) => setFilters(f => ({ ...f, [key]: value }));
 
   // Cases whose full AGO list is open
   const [expanded, setExpanded] = useState({});
   const toggleExpand = (id) => setExpanded(prev => ({ ...prev, [id]: !prev[id] }));
-  const expandable = cases.filter(c => (c.agos?.length || 0) > AGO_PREVIEW);
-  const allExpanded = expandable.length > 0 && expandable.every(c => expanded[c.id]);
-  const toggleExpandAll = () => {
-    const next = !allExpanded;
-    setExpanded(Object.fromEntries(expandable.map(c => [c.id, next])));
-  };
 
   /* An AGO's name and designation can wrap onto two lines; give the status and stay cells on
    * that line the same height so every badge stays beside its AGO. */
@@ -150,8 +149,13 @@ export default function CourtCasesList() {
   useEffect(() => {
     const activeOnly = (d) => (Array.isArray(d) ? d.filter(x => x.isActive) : []);
     if (canPick) apiFetch('/districts').then(r => r.json()).then(d => setDistricts(visibleDistricts(activeOnly(d)))).catch(() => {});
-    apiFetch('/master-items/stayType').then(r => r.json()).then(d => setStayTypes(activeOnly(d))).catch(() => {});
   }, [canPick]);
+
+  // IO names on record in the chosen district(s)
+  useEffect(() => {
+    const qs = filters.districtId ? `?districtId=${filters.districtId}` : '';
+    apiFetch(`/court-cases/meta/io-names${qs}`).then(r => (r.ok ? r.json() : [])).then(setIoNames).catch(() => setIoNames([]));
+  }, [filters.districtId]);
 
   // Status tab counts follow the district filter
   useEffect(() => {
@@ -273,71 +277,57 @@ export default function CourtCasesList() {
       )}
 
       {/* Filters */}
-      <section className="flex flex-col md:flex-row md:flex-wrap gap-3 mb-[22px] items-stretch md:items-center">
-        <div className="relative flex-1 min-w-[240px]">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(240px,1.6fr)_repeat(4,minmax(150px,1fr))_auto] gap-3 mb-[22px] items-center">
+        <div className="relative sm:col-span-2 lg:col-span-1">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-text-faint pointer-events-none" />
           <input
             type="text"
             className="app-input pl-[38px]"
-            placeholder="Search crime no, WP/Crl.P, SLP, section, SPP, I.O…"
+            placeholder="Search crime no, complainant, AGO, section, I.O…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
         </div>
         {!canPick ? (
-          <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-3 py-2 rounded-lg inline-flex items-center gap-1.5 flex-shrink-0">
-            <MapPin className="w-3.5 h-3.5 text-brass" />
+          <span className="font-mono text-xs font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-3 py-2.5 rounded-lg inline-flex items-center gap-1.5 truncate">
+            <MapPin className="w-3.5 h-3.5 text-brass flex-shrink-0" />
             {userDistrictName}
           </span>
         ) : (
           <SearchableSelect
-            className="w-auto min-w-[160px]"
+            className="w-full"
             value={filters.districtId}
-            onChange={(val) => setFilter('districtId', val)}
+            onChange={(val) => setFilters(f => ({ ...f, districtId: val, ioName: '' }))}
             options={[{ value: '', label: isGlobalUser ? 'All Districts' : 'All My Districts' }, ...districts.map(d => ({ value: d.id, label: d.name }))]}
             label="Filter by District"
           />
         )}
         <SearchableSelect
-          className="w-auto min-w-[150px]"
-          value={filters.caseStage}
-          onChange={(val) => setFilter('caseStage', val)}
-          options={[{ value: '', label: 'All Stages' }, ...CASE_STAGES.map(s => ({ value: s, label: s })), { value: '__none', label: 'Stage not recorded' }]}
-          label="Filter by Stage"
+          className="w-full"
+          value={filters.ioName}
+          onChange={(val) => setFilter('ioName', val)}
+          options={[
+            { value: '', label: 'All I.O Names' },
+            ...ioNames.map(io => ({ value: io.name, label: `${io.name}${io.designation ? ` (${io.designation})` : ''} · ${io.count}` })),
+            ...(filters.ioName && !ioNames.some(io => io.name === filters.ioName) ? [{ value: filters.ioName, label: filters.ioName }] : [])
+          ]}
+          label="Filter by I.O Name"
         />
         <SearchableSelect
-          className="w-auto min-w-[140px]"
+          className="w-full"
           value={filters.caseType}
           onChange={(val) => setFilter('caseType', val)}
           options={[{ value: '', label: 'All Case Types' }, ...CASE_TYPES.map(t => ({ value: t, label: t }))]}
           label="Filter by Type"
         />
         <SearchableSelect
-          className="w-auto min-w-[140px]"
+          className="w-full"
           value={filters.hcBench}
           onChange={(val) => setFilter('hcBench', val)}
           options={[{ value: '', label: 'All Benches' }, ...HC_BENCHES.map(b => ({ value: b, label: `${b} Bench` }))]}
           label="Filter by Bench"
         />
-        <SearchableSelect
-          className="w-auto min-w-[150px]"
-          value={filters.stayType}
-          onChange={(val) => setFilter('stayType', val)}
-          options={[{ value: '', label: 'All Stay Types' }, ...stayTypes.map(s => ({ value: s.name, label: s.name }))]}
-          label="Filter by Stay Type"
-        />
-        {expandable.length > 0 && (
-          <button
-            type="button"
-            className="btn btn-secondary hidden md:inline-flex"
-            onClick={toggleExpandAll}
-            title={allExpanded ? 'Collapse all AGO lists' : 'Show every AGO of every case'}
-          >
-            <Users className="w-[15px] h-[15px] text-brass" />
-            {allExpanded ? 'Collapse All' : 'Expand All'}
-          </button>
-        )}
-        <button type="button" className="btn btn-secondary" onClick={resetFilters} title="Reset filters">
+        <button type="button" className="btn btn-secondary justify-center" onClick={resetFilters} title="Reset filters">
           <RotateCcw className="w-[15px] h-[15px]" />
           Reset
         </button>
@@ -359,22 +349,33 @@ export default function CourtCasesList() {
         </div>
       ) : (
         <>
+          {/* Fixed layout: columns share the width and text wraps, so the whole row fits on screen.
+              It scrolls sideways only on narrow screens (below 1040px). */}
           <section className="bg-[#FFFDF7] border border-rule rounded-m overflow-hidden shadow-soft">
             <div ref={tableRef} className="overflow-x-auto">
-              <table className="data-table cc-table w-full min-w-[1560px]">
+              <table className="data-table cc-table w-full min-w-[1040px] table-fixed [&_thead_th]:px-2.5 [&_thead_th]:py-3 [&_thead_th]:text-[10.5px] [&_thead_th]:tracking-[0.06em]">
+                <colgroup>
+                  <col className="w-[58px]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[13%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[17%]" />
+                </colgroup>
                 <thead>
                   <tr>
-                    <th className="w-[54px] text-center">Case #</th>
-                    <th className="w-[50px] text-center">Action</th>
-                    <th className="w-[120px]">District</th>
-                    <th className="min-w-[160px]">Cr. No.</th>
-                    <th className="min-w-[160px]">Complainant</th>
-                    <th className="min-w-[250px]">AGOs</th>
-                    <th className="min-w-[140px] text-center">AGO Status</th>
-                    <th className="min-w-[200px]">High Court Stay</th>
-                    <th className="w-[160px]">Act &amp; Section</th>
-                    <th className="w-[160px]">Stage &amp; Trial Court</th>
-                    <th className="w-[140px]">I.O</th>
+                    <th className="text-center">#</th>
+                    <th>Crime No</th>
+                    <th>Act &amp; Section</th>
+                    <th>I.O Name</th>
+                    <th>Stage of the Case</th>
+                    <th>Complainant</th>
+                    <th>AGOs</th>
+                    <th className="text-center">AGO Status</th>
+                    <th>High Court Stay</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -391,6 +392,14 @@ export default function CourtCasesList() {
                     const actList = c.actSections?.length
                       ? c.actSections
                       : (c.act || c.section || c.sectionOfLaw ? [{ act: c.act, section: c.section || c.sectionOfLaw }] : []);
+                    // One line per act with all its sections: "PC Act 1988 — 7(a), 13(1)(d)"
+                    const actGroups = [];
+                    actList.forEach(a => {
+                      const name = (a.act || '').trim() || 'Act not entered';
+                      let g = actGroups.find(x => x.act === name);
+                      if (!g) { g = { act: name, sections: [] }; actGroups.push(g); }
+                      if (a.section && !g.sections.includes(a.section)) g.sections.push(a.section);
+                    });
 
                     // Footer under the per-AGO cells: the "+N more" toggle in the AGO column, a filler elsewhere
                     const moreFooter = (withButton) => hasMore && (
@@ -411,43 +420,27 @@ export default function CourtCasesList() {
                       </div>
                     );
                     const noAgo = (
-                      <div className="min-h-[34px] px-3 py-1.5 flex items-center text-[11.5px] text-ink-text-faint italic font-mono">—</div>
+                      <div className="min-h-[34px] px-2.5 py-1.5 flex items-center text-[11.5px] text-ink-text-faint italic font-mono">—</div>
                     );
+                    const dash = <span className="text-ink-text-faint">—</span>;
 
                     return (
                       <tr key={c.id} onClick={() => navigate(`/court-cases/${c.id}`)} className="cursor-pointer">
-                        {/* Case number */}
-                        <td className="text-center align-middle px-2 py-2">
-                          <div className="flex flex-col items-center gap-0.5">
+                        {/* Number with edit / summary PDF below */}
+                        <td onClick={e => e.stopPropagation()} className="text-center align-top px-1 py-2">
+                          <div className="flex flex-col items-center gap-1">
                             <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-1 rounded-md bg-[#000E89] text-white font-mono font-bold text-[11px] shadow-xs">
                               {(page - 1) * PAGE_SIZE + idx + 1}
                             </span>
-                            <span className="text-[8.5px] font-bold tracking-wider text-[#7C88A2] uppercase">Case</span>
-                          </div>
-                        </td>
-
-                        {/* Actions: edit and summary PDF */}
-                        <td onClick={e => e.stopPropagation()} className="text-center px-1 py-1.5 align-middle">
-                          <div className="flex flex-col items-center gap-1">
-                            {canEdit ? (
-                              <button
-                                type="button"
-                                className="w-7 h-7 rounded-lg inline-flex items-center justify-center border bg-[#F4F7FC] hover:bg-[#000E89] text-[#000E89] hover:text-white border-[#CBD8EF] transition-all"
-                                title="Edit case"
-                                onClick={() => navigate(`/court-cases/${c.id}/edit`)}
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="w-7 h-7 rounded-lg inline-flex items-center justify-center border bg-[#F4F7FC] hover:bg-[#000E89] text-[#000E89] hover:text-white border-[#CBD8EF] transition-all"
-                                title="View case"
-                                onClick={() => navigate(`/court-cases/${c.id}`)}
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              className="w-7 h-7 rounded-lg inline-flex items-center justify-center border bg-[#F4F7FC] hover:bg-[#000E89] text-[#000E89] hover:text-white border-[#CBD8EF] transition-all"
+                              title={canEdit ? 'Edit case' : 'View case'}
+                              aria-label={canEdit ? `Edit ${c.crimeNo}` : `View ${c.crimeNo}`}
+                              onClick={() => navigate(canEdit ? `/court-cases/${c.id}/edit` : `/court-cases/${c.id}`)}
+                            >
+                              {canEdit ? <Pencil className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
                             <button
                               type="button"
                               className="w-7 h-7 rounded-lg inline-flex items-center justify-center border border-emerald-300 hover:border-emerald-600 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white shadow-2xs active:scale-90 transition-all"
@@ -460,39 +453,74 @@ export default function CourtCasesList() {
                           </div>
                         </td>
 
-                        {/* District */}
-                        <td className="align-middle py-2 px-3 whitespace-nowrap">
-                          <div className="flex items-center gap-1.5 font-semibold text-ink-text text-[12.5px]">
-                            <MapPin className="w-3.5 h-3.5 text-brass flex-shrink-0" />
-                            <span className="truncate">{c.district?.name || '—'}</span>
+                        {/* Crime No, district, type and FIR date */}
+                        <td className="align-top py-2.5 px-2.5">
+                          {/* breaks only after a "/" when the column is narrow */}
+                          <span className="inline-block font-mono text-[11.5px] font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-1.5 py-0.5 rounded leading-snug" title={c.crimeNo}>
+                            {(c.crimeNo || '').split('/').map((part, i, all) => (
+                              <React.Fragment key={i}>{part}{i < all.length - 1 && <>/<wbr /></>}</React.Fragment>
+                            ))}
+                          </span>
+                          <div className="flex items-center gap-1 mt-1.5 text-[12px] font-semibold text-ink-text">
+                            <MapPin className="w-3 h-3 text-brass flex-shrink-0" />
+                            <span className="break-words">{c.district?.name || '—'}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                            {c.caseType && (
+                              <span className="inline-flex items-center text-[9.5px] font-semibold px-1.5 rounded border bg-slate-50 text-slate-600 border-slate-200">{c.caseType}</span>
+                            )}
+                            {c.firRegDate && (
+                              <span className="text-[10px] text-ink-text-soft font-mono whitespace-nowrap" title="Date of registration of FIR">FIR {formatCaseDate(c.firRegDate)}</span>
+                            )}
                           </div>
                         </td>
 
-                        {/* Cr. No. */}
-                        <td className="align-middle py-2 px-3">
-                          <div className="flex flex-col items-start gap-1">
-                            <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-2 py-0.5 rounded shadow-xs whitespace-nowrap" title={c.crimeNo}>
-                              <FileText className="w-3.5 h-3.5 text-[#000E89]/70 flex-shrink-0" />
-                              {c.crimeNo}
-                            </span>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {c.caseType && (
-                                <span className="inline-flex items-center text-[9.5px] font-semibold px-1.5 py-0.2 rounded border bg-slate-50 text-slate-600 border-slate-200">{c.caseType}</span>
-                              )}
-                              {c.firRegDate && (
-                                <span className="text-[10px] text-ink-text-soft font-mono whitespace-nowrap" title="Date of registration of FIR">FIR {formatCaseDate(c.firRegDate)}</span>
+                        {/* Act & Section — every act with all its sections */}
+                        <td className="align-top py-2.5 px-2.5">
+                          {actGroups.length ? (
+                            <div className="space-y-1.5">
+                              {actGroups.map(g => (
+                                <div key={g.act} className="leading-snug">
+                                  <div className="text-[11.5px] font-medium text-ink-text break-words">{g.act}</div>
+                                  {g.sections.length > 0 && (
+                                    <div className="text-[11px] font-mono text-[#000E89] break-words">Sec {g.sections.join(', ')}</div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : dash}
+                        </td>
+
+                        {/* I.O */}
+                        <td className="align-top py-2.5 px-2.5">
+                          {c.ioName ? (
+                            <>
+                              <div className="text-[12.5px] font-semibold text-ink-text break-words leading-snug">{c.ioName}</div>
+                              {c.ioDesignation && <div className="text-[10.5px] text-ink-text-soft break-words leading-snug mt-0.5">{c.ioDesignation}</div>}
+                            </>
+                          ) : dash}
+                        </td>
+
+                        {/* Stage of the case (and of the PT) */}
+                        <td className="align-top py-2.5 px-2.5">
+                          {c.caseStage ? (
+                            <div className="font-semibold text-[12.5px] text-[#000E89] leading-snug">{c.caseStage}</div>
+                          ) : <span className="text-[11.5px] text-ink-text-faint italic">Not recorded</span>}
+                          {c.caseStage === 'PT' && c.ptStage && (
+                            <div className="text-[11px] text-ink-text-soft mt-0.5 leading-snug">
+                              {c.ptStage}
+                              {c.judgementResult && (
+                                <span className={`font-bold ${c.judgementResult === 'Conviction' ? 'text-brick' : 'text-[#17683F]'}`}> · {c.judgementResult}</span>
                               )}
                             </div>
-                          </div>
+                          )}
                         </td>
 
                         {/* Complainant */}
-                        <td className="align-middle py-2 px-3 max-w-[200px]">
+                        <td className="align-top py-2.5 px-2.5">
                           {c.complainantName ? (
-                            <div className="font-bold text-ink-text text-[13px] leading-snug line-clamp-2 break-words" title={c.complainantName}>{c.complainantName}</div>
-                          ) : (
-                            <span className="text-ink-text-faint">—</span>
-                          )}
+                            <div className="font-semibold text-ink-text text-[12.5px] leading-snug break-words line-clamp-4" title={c.complainantName}>{c.complainantName}</div>
+                          ) : dash}
                         </td>
 
                         {/* AGOs, one line each */}
@@ -502,7 +530,7 @@ export default function CourtCasesList() {
                               <div
                                 key={a.id || i}
                                 data-ago-row={`${c.id}:${i}`}
-                                className="min-h-[34px] px-3 py-1.5 text-[12px] flex items-start gap-1.5 leading-snug"
+                                className="min-h-[34px] px-2.5 py-1.5 text-[12px] flex items-start gap-1.5 leading-snug"
                                 title={`${a.name}${a.designation ? ` (${a.designation})` : ''}${a.department ? ` · ${a.department}` : ''}`}
                               >
                                 <span className="w-4 h-4 rounded-full bg-[#EAE4D2] text-[#4A3E25] text-[9.5px] font-bold flex items-center justify-center flex-shrink-0 border border-[#DDD5BE] mt-0.5">{i + 1}</span>
@@ -520,9 +548,9 @@ export default function CourtCasesList() {
                         <td className="p-0 align-top">
                           <div className="divide-y divide-[#E2D9C2]">
                             {shownAgos.length ? shownAgos.map((a, i) => (
-                              <div key={a.id || i} data-ago-align={`${c.id}:${i}`} className="min-h-[34px] px-2 py-1.5 flex items-center justify-center">
+                              <div key={a.id || i} data-ago-align={`${c.id}:${i}`} className="min-h-[34px] px-1.5 py-1.5 flex items-center justify-center">
                                 {a.status ? (
-                                  <span className={`inline-block px-2 py-0.5 rounded-md border text-[10.5px] font-bold whitespace-nowrap ${agoTone(a.status)}`}>{a.status}</span>
+                                  <span className={`inline-block px-1.5 py-0.5 rounded-md border text-[10.5px] font-bold text-center leading-tight ${agoTone(a.status)}`}>{a.status}</span>
                                 ) : (
                                   <span className="text-[11.5px] text-ink-text-faint font-mono">—</span>
                                 )}
@@ -543,15 +571,15 @@ export default function CourtCasesList() {
                                   {p ? (
                                     <>
                                       <div className="flex items-center gap-1.5 flex-wrap">
-                                        <span className={`inline-block px-1.5 py-0.2 rounded border text-[10px] font-bold whitespace-nowrap ${stayTone(s.status)}`}>
+                                        <span className={`inline-block px-1.5 rounded border text-[10px] font-bold whitespace-nowrap ${stayTone(s.status)}`}>
                                           {STATUS_META[s.status].label}
                                         </span>
-                                        <span className="font-mono text-[11px] font-semibold text-ink-text truncate" title={`${petitionLabel(p) || 'No. not entered'}${p.hcBench ? ` · ${p.hcBench}` : ''}${p.hcStayType ? ` · ${p.hcStayType}` : ''}`}>
+                                        <span className="font-mono text-[11px] font-semibold text-ink-text break-all" title={`${petitionLabel(p) || 'No. not entered'}${p.hcBench ? ` · ${p.hcBench}` : ''}${p.hcStayType ? ` · ${p.hcStayType}` : ''}`}>
                                           {petitionLabel(p) || 'No. not entered'}
                                         </span>
                                       </div>
                                       {(p.hcStayDate || p.hcNextHearingDate) && (
-                                        <div className="text-[10px] text-ink-text-soft whitespace-nowrap">
+                                        <div className="text-[10px] text-ink-text-soft">
                                           {p.hcStayDate && <>Stay {formatCaseDate(p.hcStayDate)}</>}
                                           {s.status === PENDING && p.hcStayDate && (() => {
                                             const days = daysBetween(p.hcStayDate);
@@ -571,62 +599,14 @@ export default function CourtCasesList() {
                           {moreFooter(false)}
                           {(coverage || scPetitions.length > 0) && (
                             <div className="px-2.5 py-1 border-t border-[#E2D9C2] bg-[#FAF6EC]/50">
-                              {coverage && <div className="text-[10.5px] font-bold text-[#9A6700] whitespace-nowrap" title="AGOs not covered by a stay remain under investigation">{coverage}</div>}
-                              {scPetitions.length > 0 && (
-                                <div className="text-[10.5px] font-mono font-semibold text-[#000E89] truncate" title={scPetitions.map(p => `${p.scPetitionNo} (${p.scCourtOrders || 'Pending'})`).join('\n')}>
-                                  SC: {scPetitions[0].scPetitionNo}{scPetitions.length > 1 ? ` +${scPetitions.length - 1}` : ''}
+                              {coverage && <div className="text-[10.5px] font-bold text-[#9A6700]" title="AGOs not covered by a stay remain under investigation">{coverage}</div>}
+                              {scPetitions.map(p => (
+                                <div key={p.id || p.scPetitionNo} className="mt-0.5" title={p.scCourtOrders ? `Supreme Court order: ${p.scCourtOrders}` : undefined}>
+                                  <div className="text-[10.5px] font-mono font-semibold text-[#000E89] break-words">SC: {p.scPetitionNo}</div>
+                                  {p.scCourtOrders && <div className="text-[10px] text-ink-text-soft leading-snug line-clamp-2">{p.scCourtOrders}</div>}
                                 </div>
-                              )}
+                              ))}
                             </div>
-                          )}
-                        </td>
-
-                        {/* Act & Section */}
-                        <td className="align-middle py-2 px-3 max-w-[180px]" title={actList.map(a => `${a.act || ''}${a.section ? ` (${a.section})` : ''}`).join('\n')}>
-                          {actList.length ? (
-                            <>
-                              <div className="text-[12px] font-medium text-ink-text truncate">{actList[0].act || '—'}</div>
-                              <div className="text-[11.5px] font-mono text-ink-text-soft truncate mt-0.5">
-                                {actList[0].section ? `Sec: ${actList[0].section}` : '—'}
-                                {actList.length > 1 && <span className="text-[#000E89] font-sans font-bold ml-1.5">+{actList.length - 1} more</span>}
-                              </div>
-                            </>
-                          ) : (
-                            <span className="text-ink-text-faint">—</span>
-                          )}
-                        </td>
-
-                        {/* Stage & trial court */}
-                        <td className="align-middle py-2 px-3 max-w-[180px]">
-                          {c.caseStage ? (
-                            <div className="font-semibold text-[12.5px] text-[#000E89]">{c.caseStage}</div>
-                          ) : (
-                            <span className="text-ink-text-faint">—</span>
-                          )}
-                          {c.caseStage === 'PT' && c.ptStage && (
-                            <div className="text-[11px] text-ink-text-soft mt-0.5">
-                              {c.ptStage}
-                              {c.judgementResult && (
-                                <span className={`font-bold ${c.judgementResult === 'Conviction' ? 'text-brick' : 'text-[#17683F]'}`}> · {c.judgementResult}</span>
-                              )}
-                            </div>
-                          )}
-                          {(c.courtName || c.ccNo) && (
-                            <div className="text-[11px] text-ink-text-soft truncate mt-0.5" title={c.courtName || ''}>
-                              {c.courtName || ''}{c.courtName && c.ccNo ? ' · ' : ''}{c.ccNo ? `CC ${c.ccNo}` : ''}
-                            </div>
-                          )}
-                        </td>
-
-                        {/* I.O */}
-                        <td className="align-middle py-2 px-3 max-w-[150px]">
-                          {c.ioName ? (
-                            <>
-                              <div className="text-[12.5px] font-medium text-ink-text truncate" title={c.ioName}>{c.ioName}</div>
-                              {c.ioDesignation && <div className="text-[10.5px] text-ink-text-soft truncate" title={c.ioDesignation}>{c.ioDesignation}</div>}
-                            </>
-                          ) : (
-                            <span className="text-ink-text-faint">—</span>
                           )}
                         </td>
                       </tr>

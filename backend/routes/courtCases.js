@@ -430,6 +430,7 @@ router.get('/', async (req, res) => {
       ...(caseType ? { caseType } : {}),
       ...(req.query.act ? { act: req.query.act } : {}),
       ...(req.query.courtName ? { courtName: req.query.courtName } : {}),
+      ...(req.query.ioName === '__none' ? { ioName: null } : req.query.ioName ? { ioName: req.query.ioName } : {}),
       ...(req.query.sppName === '__none' ? { sppName: null } : req.query.sppName ? { sppName: req.query.sppName } : {}),
       ...(andClauses.length ? { AND: andClauses } : {})
     };
@@ -453,6 +454,33 @@ router.get('/', async (req, res) => {
     res.json({ data: cases, total, page, pageSize, totalPages: Math.max(Math.ceil(total / pageSize), 1) });
   } catch (error) {
     console.error('Fetch court cases error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// IO names on record (for the list filter), with their rank and case count, in the user's districts
+router.get('/meta/io-names', async (req, res) => {
+  try {
+    const scope = resolveDistrictIds(req.user, req.query.districtId || '');
+    if (scope.error) return res.status(scope.status).json({ error: scope.error });
+    const rows = await prisma.courtCase.groupBy({
+      by: ['ioName', 'ioDesignation'],
+      where: { isActive: true, ioName: { not: null }, ...districtIdWhere(scope.ids) },
+      _count: { _all: true }
+    });
+    // One entry per name; the most used rank labels it
+    const byName = new Map();
+    rows.forEach(r => {
+      const name = (r.ioName || '').trim();
+      if (!name) return;
+      const e = byName.get(r.ioName) || { name: r.ioName, designation: null, count: 0, best: 0 };
+      e.count += r._count._all;
+      if (r.ioDesignation && r._count._all > e.best) { e.designation = r.ioDesignation; e.best = r._count._all; }
+      byName.set(r.ioName, e);
+    });
+    res.json([...byName.values()].map(({ best, ...e }) => e).sort((a, b) => a.name.localeCompare(b.name)));
+  } catch (error) {
+    console.error('Fetch IO names error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
