@@ -2,6 +2,14 @@ import { apiFetch } from './api';
 
 // Must match backend/routes/courtCases.js
 export const HC_BENCHES = ['Bengaluru', 'Dharwad', 'Kalburgi'];
+export const canonicalBench = (value) => {
+  const s = String(value || '').trim().toLowerCase();
+  if (!s) return '';
+  if (s.startsWith('kal')) return 'Kalburgi';
+  if (s.startsWith('beng') || s.startsWith('bang')) return 'Bengaluru';
+  if (s.startsWith('dhar')) return 'Dharwad';
+  return String(value || '').trim();
+};
 export const CASE_STATUSES = ['Vacated', 'Quashed', 'Quash'];
 export const PENDING = 'Pending';
 
@@ -19,6 +27,20 @@ export const JUDGEMENT_RESULTS = ['Acquittal', 'Conviction'];
 export const judgementDateLabel = (result) => (result === 'Conviction' ? 'Conviction Date' : 'Acquittal Date');
 
 export const HC_PETITION_TYPES = ['WP', 'Crl.Pet', 'Appeal', 'Others'];
+
+// Required in every High Court petition block, in the order they appear in the form
+export const HC_REQUIRED_FIELDS = [
+  ['hcBench', 'High Court Bench'],
+  ['hcPetitionType', 'Petition Type'],
+  ['hcPetitionNo', 'Petition No.'],
+  ['hcPetitionDate', 'Date of Petition'],
+  ['hcRespondents', 'Respondents'],
+  ['hcStayDate', 'Date of Stay'],
+  ['hcStayType', 'Stay Type']
+];
+export const QUASH_VALUES = ['Quash', 'Quashed'];
+export const isPetitionQuashed = (p) => QUASH_VALUES.includes(p?.hcCourtOrders);
+export const missingPetitionFields = (p) => HC_REQUIRED_FIELDS.filter(([f]) => !String(p?.[f] ?? '').trim());
 export const HC_COURT_ORDERS = ['Vacated', 'Quashed'];
 export const COUNSEL_INFO_STATUSES = ['Given', 'Not Given'];
 export const PARAWISE_STATUSES = ['Submitted', 'Not Submitted'];
@@ -57,12 +79,14 @@ export const formatCrimeNo = ({ districtCode, number, year }) => {
 };
 
 /* ── AGO status and High Court stay details ───────────────────────────────────────────
- * Every AGO has a status. Only an AGO on "Stay" has stay details: the High Court petition they
- * filed (ago.petitionId). AGOs who filed together share one petition, so a case can have
+ * Every AGO has a status. AGOs on "Stay" or "Quashed" have High Court petition details
+ * (ago.petitionId). AGOs who filed together share one petition, so a case can have
  * several petitions; Supreme Court details belong to the petition they arise from.
  * Must match backend/routes/courtCases.js. */
-export const AGO_STATUSES = ['Under investigation', 'Charge Sheeted', 'Stay'];
 export const AGO_STAY = 'Stay';
+export const AGO_QUASHED = 'Quashed';
+export const AGO_STATUSES = ['Under investigation', 'Charge Sheeted', AGO_STAY, AGO_QUASHED];
+export const hasPetitionStatus = (status) => status === AGO_STAY || status === AGO_QUASHED;
 
 export const PETITION_TEXT_FIELDS = [
   'hcBench', 'hcCourtHall', 'hcPetitionType', 'hcPetitionNo', 'hcStayType', 'hcRespondents',
@@ -199,11 +223,12 @@ export const TYPE_META = [
 ];
 export const TYPE_NOT_RECORDED = { key: 'other', label: 'Type not recorded', short: 'Not set', value: '__none', color: '#C9CFDC' };
 
-// Status recorded against each AGO — the stage colours, with the amber of Stay
+// Status recorded against each AGO — the stage colours, with the amber of Stay and brick-red of Quashed
 export const AGO_STATUS_META = [
   { key: 'ui', label: 'Under investigation', short: 'Under Inv.', value: 'Under investigation', color: '#AFC0EE' },
   { key: 'cs', label: 'Charge Sheeted', short: 'Charge Sheeted', value: 'Charge Sheeted', color: '#2F49B8' },
-  { key: 'stay', label: 'Stay', short: 'Stay', value: 'Stay', color: '#C98A10' }
+  { key: 'stay', label: 'Stay', short: 'Stay', value: 'Stay', color: '#C98A10' },
+  { key: 'quash', label: 'Quashed', short: 'Quashed', value: 'Quashed', color: '#B3261E' }
 ];
 
 // Short column headings for the stage of the PT

@@ -19,11 +19,13 @@ const PAGE_SIZE = 15;
 const AGO_PREVIEW = 3;
 
 const agoTone = (st) => (
-  st === 'Stay'
-    ? 'bg-[#FEF6E7] text-[#9A6700] border-[#F2D388]'
-    : st === 'Charge Sheeted'
-      ? 'bg-[#EEF2FB] text-[#000E89] border-[#CBD8EF]'
-      : 'bg-[#F3EFE6] text-ink-text-soft border-rule/80'
+  st === 'Quashed' || st === 'Quash'
+    ? 'bg-[#FCECEB] text-[#B3261E] border-[#F2C3C0]'
+    : st === 'Stay'
+      ? 'bg-[#FEF6E7] text-[#9A6700] border-[#F2D388]'
+      : st === 'Charge Sheeted'
+        ? 'bg-[#EEF2FB] text-[#000E89] border-[#CBD8EF]'
+        : 'bg-[#F3EFE6] text-ink-text-soft border-rule/80'
 );
 // Stay / vacated / quashed — colours as on the case page, always with the text label
 const stayTone = (st) => (
@@ -598,15 +600,19 @@ export default function CourtCasesList() {
                         {/* AGO status, on each AGO's line */}
                         <td className="p-0 align-top">
                           <div className="divide-y divide-[#E2D9C2]">
-                            {shownAgos.length ? shownAgos.map((a, i) => (
-                              <div key={a.id || i} data-ago-align={`${c.id}:${i}`} className="min-h-[34px] px-1.5 py-1.5 flex items-center justify-center">
-                                {a.status ? (
-                                  <span className={`inline-block px-1.5 py-0.5 rounded-md border text-[10.5px] font-bold text-center leading-tight ${agoTone(a.status)}`}>{a.status}</span>
-                                ) : (
-                                  <span className="text-[11.5px] text-ink-text-faint font-mono">—</span>
-                                )}
-                              </div>
-                            )) : noAgo}
+                            {shownAgos.length ? shownAgos.map((a, i) => {
+                              const s = agoStayStatus(a, petitions);
+                              const displayStatus = s.status === 'Quash' ? 'Quashed' : a.status;
+                              return (
+                                <div key={a.id || i} data-ago-align={`${c.id}:${i}`} className="min-h-[34px] px-1.5 py-1.5 flex items-center justify-center">
+                                  {displayStatus ? (
+                                    <span className={`inline-block px-1.5 py-0.5 rounded-md border text-[10.5px] font-bold text-center leading-tight ${agoTone(displayStatus)}`}>{displayStatus}</span>
+                                  ) : (
+                                    <span className="text-[11.5px] text-ink-text-faint font-mono">—</span>
+                                  )}
+                                </div>
+                              );
+                            }) : noAgo}
                           </div>
                           {moreFooter(false)}
                         </td>

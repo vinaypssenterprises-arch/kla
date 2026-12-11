@@ -12,6 +12,7 @@ const CATEGORIES = [
   'peStatus',
   'proposalStatus',
   'spp',
+  'highCourtSpp',
   'stayType',
   'workingDesignation',
   'workingDistrict',

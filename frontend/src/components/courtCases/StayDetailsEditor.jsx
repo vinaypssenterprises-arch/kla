@@ -1,35 +1,51 @@
-import React, { memo, useCallback, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Scale, Gavel, ChevronDown } from 'lucide-react';
 import SearchableSelect from '../ui/SearchableSelect';
 import { Section, Group, Field, thClass } from './FormParts';
 import {
-  HC_BENCHES, HC_PETITION_TYPES, HC_COURT_ORDERS, CLC_OPINIONS, SC_PETITION_TYPES,
+  HC_BENCHES, canonicalBench, HC_PETITION_TYPES, HC_COURT_ORDERS, CLC_OPINIONS, SC_PETITION_TYPES,
   COUNSEL_INFO_STATUSES, PARAWISE_STATUSES, HEARING_STATUSES,
-  STATUS_META, petitionStatus, petitionLabel, onlyCaseNo
+  STATUS_META, petitionStatus, petitionLabel, onlyCaseNo, missingPetitionFields
 } from '../../lib/courtCases';
 
 const grid4 = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4';
 const cell = 'py-2 px-3 text-[13px]';
-const PETITIONER_FIELDS = ['key', 'rowNo', 'name', 'designation', 'department', 'subDepartment'];
+const PETITIONER_FIELDS = ['key', 'rowNo', 'name', 'designation', 'department', 'subDepartment', 'status'];
 
 // A block re-renders only when its own petition or its petitioners change — typing in one
 // petition (or anywhere else in the form) leaves the other blocks alone.
 const sameBlock = (a, b) =>
-  a.petition === b.petition && a.index === b.index && a.many === b.many && a.open === b.open &&
-  a.stayTypes === b.stayTypes && a.today === b.today && a.onChange === b.onChange && a.onToggle === b.onToggle &&
+  a.petition === b.petition && a.index === b.index && a.many === b.many && a.open === b.open && a.showMissing === b.showMissing &&
+  a.stayTypes === b.stayTypes && a.highCourtSpps === b.highCourtSpps && a.today === b.today && a.onChange === b.onChange && a.onToggle === b.onToggle &&
   a.petitioners.length === b.petitioners.length &&
   a.petitioners.every((p, i) => PETITIONER_FIELDS.every(f => p[f] === b.petitioners[i][f]));
 
-const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, open, petitioners, stayTypes, today, onChange, onToggle }) {
+const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, open, showMissing, petitioners, stayTypes, highCourtSpps, today, onChange, onToggle }) {
   const status = petitionStatus(p);
   const showSc = p.hcClcOpinion === 'Fit' || p.petitionerAppealToSc === 'Yes';
   const set = (field) => (e) => onChange(p.key, field, e.target.value);
+  const miss = (field) => showMissing && !String(p[field] ?? '').trim();
   const label = petitionLabel(p);
   const stayTypeOptions = useMemo(() => [
     { value: '', label: 'Select Stay Type' },
     ...stayTypes.map(s => ({ value: s.name, label: s.name })),
     ...(p.hcStayType && !stayTypes.some(s => s.name === p.hcStayType) ? [{ value: p.hcStayType, label: `${p.hcStayType} (current)` }] : [])
   ], [stayTypes, p.hcStayType]);
+  const benchKey = canonicalBench(p.hcBench);
+  const benchSpps = useMemo(
+    () => highCourtSpps.filter(s => canonicalBench(s.parentId) === benchKey),
+    [highCourtSpps, benchKey]
+  );
+  const counselOptions = useMemo(() => {
+    const opts = [
+      { value: '', label: !benchKey ? 'Select High Court Bench first' : 'Select Name of the Counsel' },
+      ...benchSpps.map(s => ({ value: s.name, label: s.name }))
+    ];
+    if (p.hcCounselName && !benchSpps.some(s => s.name === p.hcCounselName)) {
+      opts.splice(1, 0, { value: p.hcCounselName, label: `${p.hcCounselName} (current)` });
+    }
+    return opts;
+  }, [benchKey, benchSpps, p.hcCounselName]);
 
   return (
     <div className="rounded-xl border border-[#D9CFB5] bg-white shadow-2xs">
@@ -58,7 +74,7 @@ const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, op
         <div className="px-4 lg:px-5 py-5 space-y-6">
           <Group
             title={petitioners.length > 1 ? 'Petitioners' : 'Petitioner'}
-            hint="Taken from the AGO list above — the AGO whose status is Stay."
+            hint="Taken from the AGO list above — the AGO whose status is Stay or Quashed."
           >
             <div className="overflow-x-auto rounded-lg border border-rule/80">
               <table className="w-full min-w-[720px] border-collapse bg-[#FBFAF6]">
@@ -90,7 +106,7 @@ const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, op
 
           <Group title="Petition">
             <div className={grid4}>
-              <Field label="High Court Bench">
+              <Field label="High Court Bench" required invalid={miss('hcBench')}>
                 <select className="app-input" value={p.hcBench} onChange={set('hcBench')}>
                   <option value="">Select bench</option>
                   {HC_BENCHES.map(b => <option key={b} value={b}>{b}</option>)}
@@ -108,13 +124,13 @@ const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, op
                   onChange={e => onChange(p.key, 'hcCourtHall', e.target.value.replace(/\D/g, '').slice(0, 6))}
                 />
               </Field>
-              <Field label="Petition Type">
+              <Field label="Petition Type" required invalid={miss('hcPetitionType')}>
                 <select className="app-input" value={p.hcPetitionType} onChange={set('hcPetitionType')}>
                   <option value="">Select petition type</option>
                   {HC_PETITION_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </Field>
-              <Field label="Petition No." hint="e.g. 1250/2024">
+              <Field label="Petition No." hint="e.g. 1250/2024" required invalid={miss('hcPetitionNo')}>
                 <input
                   type="text"
                   maxLength={20}
@@ -124,10 +140,10 @@ const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, op
                   onChange={e => onChange(p.key, 'hcPetitionNo', onlyCaseNo(e.target.value))}
                 />
               </Field>
-              <Field label="Date of Petition">
+              <Field label="Date of Petition" required invalid={miss('hcPetitionDate')}>
                 <input type="date" max={today} className="app-input" value={p.hcPetitionDate} onChange={set('hcPetitionDate')} />
               </Field>
-              <Field label="Respondents" className="sm:col-span-1 lg:col-span-3">
+              <Field label="Respondents" className="sm:col-span-1 lg:col-span-3" required invalid={miss('hcRespondents')}>
                 <input type="text" className="app-input" placeholder="e.g. State by Lokayukta Police" value={p.hcRespondents} onChange={set('hcRespondents')} />
               </Field>
             </div>
@@ -135,10 +151,10 @@ const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, op
 
           <Group title="Stay Details">
             <div className={grid4}>
-              <Field label="Date of Stay">
+              <Field label="Date of Stay" required invalid={miss('hcStayDate')}>
                 <input type="date" max={today} className="app-input" value={p.hcStayDate} onChange={set('hcStayDate')} />
               </Field>
-              <Field label="Stay Type">
+              <Field label="Stay Type" required invalid={miss('hcStayType')}>
                 <SearchableSelect
                   value={p.hcStayType}
                   onChange={val => onChange(p.key, 'hcStayType', val)}
@@ -185,15 +201,25 @@ const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, op
                   <input type="date" className="app-input" value={p.hcNextHearingDate} onChange={set('hcNextHearingDate')} />
                 </Field>
               )}
-              <Field label="Orders of the Court">
+              <Field label="Orders of the Court" help="Selecting Quashed updates linked AGO status to Quashed.">
                 <select className="app-input" value={p.hcCourtOrders} onChange={set('hcCourtOrders')}>
                   <option value="">Pending (Stay)</option>
                   {HC_COURT_ORDERS.map(o => <option key={o} value={o}>{o}</option>)}
                   {p.hcCourtOrders && !HC_COURT_ORDERS.includes(p.hcCourtOrders) && <option value={p.hcCourtOrders}>{p.hcCourtOrders} (current)</option>}
                 </select>
               </Field>
-              <Field label="Name of the Counsel">
-                <input type="text" className="app-input" placeholder="Advocate / counsel" value={p.hcCounselName} onChange={set('hcCounselName')} />
+              <Field
+                label="Name of the Counsel"
+                help={!benchKey ? 'Select High Court Bench above to list SPPs.' : undefined}
+              >
+                <SearchableSelect
+                  value={p.hcCounselName}
+                  onChange={val => onChange(p.key, 'hcCounselName', val)}
+                  options={counselOptions}
+                  label="Select Name of the Counsel"
+                  placeholder={!benchKey ? 'Select High Court Bench first' : 'Select Name of the Counsel'}
+                  disabled={!benchKey && !p.hcCounselName}
+                />
               </Field>
             </div>
           </Group>
@@ -265,14 +291,14 @@ const PetitionBlock = memo(function PetitionBlock({ petition: p, index, many, op
 }, sameBlock);
 
 /**
- * Stay details section of the court case form — shown only while an AGO's status is "Stay".
- * One block per High Court petition. The petitioners are the AGOs on Stay (taken from the AGO
- * table, not typed again); AGOs who filed together share a block.
+ * Stay details section of the court case form — shown while an AGO's status is "Stay" or "Quashed".
+ * One block per High Court petition. The petitioners are the AGOs on Stay / Quashed (taken from the
+ * AGO table, not typed again); AGOs who filed together share a block.
  *
  * `agos` are the form's rows { key, name, designation, department, subDepartment, petitionKey };
  * `petitions` are the form's petition rows, in display order.
  */
-function StayDetailsEditor({ step, agos, petitions, stayTypes, today, onChange }) {
+function StayDetailsEditor({ step, agos, petitions, stayTypes, highCourtSpps = [], today, onChange, showMissing = false, revealNonce = 0 }) {
   // A case with many petitions opens with only the first one expanded
   const [collapsed, setCollapsed] = useState(() => new Set(petitions.length > 2 ? petitions.slice(1).map(p => p.key) : []));
   const toggle = useCallback((key) => setCollapsed(prev => {
@@ -280,6 +306,16 @@ function StayDetailsEditor({ step, agos, petitions, stayTypes, today, onChange }
     if (next.has(key)) next.delete(key); else next.add(key);
     return next;
   }), []);
+
+  // After a save attempt, open every petition that still has a required field empty
+  useEffect(() => {
+    if (!revealNonce) return;
+    setCollapsed(prev => {
+      const next = new Set(prev);
+      petitions.forEach(p => { if (missingPetitionFields(p).length) next.delete(p.key); });
+      return next.size === prev.size ? prev : next;
+    });
+  }, [revealNonce]); // only when a save is tried, not while typing
 
   // Each petition's petitioners, with their row number in the AGO table
   const petitionersOf = useMemo(() => {
@@ -301,7 +337,7 @@ function StayDetailsEditor({ step, agos, petitions, stayTypes, today, onChange }
       title="Hon'ble High Court — Stay Details"
       subtitle={many
         ? `${petitions.length} petitions — one block for each. AGOs who filed together share a block.`
-        : 'Petition, stay, hearings and orders, and the CLC opinion for the AGO on stay.'}
+        : 'Petition, stay, hearings and orders, and the CLC opinion for the AGO.'}
       icon={Scale}
     >
       <div className="space-y-4">
@@ -312,8 +348,10 @@ function StayDetailsEditor({ step, agos, petitions, stayTypes, today, onChange }
             index={idx}
             many={many}
             open={!collapsed.has(p.key)}
+            showMissing={showMissing}
             petitioners={petitionersOf.get(p.key) || []}
             stayTypes={stayTypes}
+            highCourtSpps={highCourtSpps}
             today={today}
             onChange={onChange}
             onToggle={toggle}

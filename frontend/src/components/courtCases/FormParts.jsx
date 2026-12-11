@@ -38,17 +38,19 @@ export function Group({ title, hint, action, children }) {
   );
 }
 
-export function Field({ label, required, hint, help, className = '', labelClassName = '', children }) {
+// `invalid` marks a required field left empty after a save was tried
+export function Field({ label, required, invalid, hint, help, className = '', labelClassName = '', children }) {
   return (
-    <div className={`flex flex-col gap-1.5 min-w-0 ${className}`}>
+    <div className={`flex flex-col gap-1.5 min-w-0 ${invalid ? 'field-invalid' : ''} ${className}`} data-invalid={invalid ? 'true' : undefined}>
       <div className="flex items-baseline justify-between gap-2">
-        <label className={`text-[13px] font-semibold text-ink-text ${labelClassName}`}>
+        <label className={`text-[13px] font-semibold ${invalid ? 'text-brick' : 'text-ink-text'} ${labelClassName}`}>
           {label}
           {required && <span className="text-brick ml-0.5" title="Required">*</span>}
         </label>
         {hint && <span className="text-[11px] text-ink-text-faint whitespace-nowrap">{hint}</span>}
       </div>
       {children}
+      {invalid && <p className="text-[11.5px] font-semibold text-brick leading-snug">Required</p>}
       {help && <p className="text-[11.5px] text-ink-text-faint leading-snug">{help}</p>}
     </div>
   );

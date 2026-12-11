@@ -895,12 +895,13 @@ export function exportCourtCaseToPdf(c) {
       ? agos.map((a, i) => {
         const p = a.petitionId ? petitions.find(x => x.id === a.petitionId) : null;
         const o = p ? orderOf(p) : null;
+        const agoSt = o?.text === 'Quashed' ? 'Quashed' : a.status;
         return [
           String(i + 1),
           val(a.name),
           val(a.designation),
           [a.department, a.subDepartment].filter(Boolean).join(' / ') || '—',
-          { content: val(a.status), styles: { fontStyle: 'bold', textColor: a.status === 'Stay' ? AMBER : a.status === 'Charge Sheeted' ? NAVY : DARK_SLATE } },
+          { content: val(agoSt), styles: { fontStyle: 'bold', textColor: agoSt === 'Quashed' ? RED : agoSt === 'Stay' ? AMBER : agoSt === 'Charge Sheeted' ? NAVY : DARK_SLATE } },
           p
             ? { content: `${petitionNo(p)}${p.hcBench ? ` · ${p.hcBench}` : ''}\n${o.text}${p.hcStayDate ? ` · ${formatDate(p.hcStayDate)}` : ''}`, styles: { textColor: o.color, fontStyle: 'bold' } }
             : '—'

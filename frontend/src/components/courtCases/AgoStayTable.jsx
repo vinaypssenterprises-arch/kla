@@ -1,5 +1,5 @@
 import React from 'react';
-import { STATUS_META, AGO_STAY, agoStayStatus, petitionLabel, formatCaseDate } from '../../lib/courtCases';
+import { STATUS_META, hasPetitionStatus, agoStayStatus, petitionLabel, formatCaseDate } from '../../lib/courtCases';
 
 const th = 'py-2.5 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft';
 const td = 'py-2.5 px-3 text-[13px] align-top';
@@ -7,16 +7,18 @@ const td = 'py-2.5 px-3 text-[13px] align-top';
 const AGO_STATUS_STAMP = {
   'Under investigation': 'stamp-neutral',
   'Charge Sheeted': 'stamp-info',
-  Stay: 'stamp-warning'
+  Stay: 'stamp-warning',
+  Quashed: 'stamp-danger',
+  Quash: 'stamp-danger'
 };
 
 /**
- * Read-only AGO list with each AGO's status. For AGOs on Stay it also shows the High Court
- * petition they filed and how that petition stands (stay in force / vacated / quashed).
+ * Read-only AGO list with each AGO's status. For AGOs on Stay or Quashed it also shows the
+ * High Court petition they filed and how that petition stands (stay / vacated / quashed).
  * `agos` need { id, name, designation, department, subDepartment, status, petitionId }.
  */
 export default function AgoStayTable({ agos, petitions }) {
-  const anyStay = agos.some(a => a.status === AGO_STAY || a.petitionId);
+  const anyStay = agos.some(a => hasPetitionStatus(a.status) || a.petitionId);
 
   return (
     <div className="overflow-x-auto rounded-lg border border-rule/70">
@@ -29,12 +31,13 @@ export default function AgoStayTable({ agos, petitions }) {
             <th className={th}>Department</th>
             <th className={th}>Sub Department</th>
             <th className={th}>Status</th>
-            {anyStay && <th className={th}>Stay Petition</th>}
+            {anyStay && <th className={th}>High Court Petition</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-[#EFEAD9]">
           {agos.map((ago, idx) => {
             const stay = agoStayStatus(ago, petitions);
+            const displayStatus = stay.status === 'Quash' ? 'Quashed' : ago.status;
             return (
               <tr key={ago.id || idx} className="hover:bg-[#F9F6EE]/60 transition-colors">
                 <td className={`${td} text-center font-mono text-[12px] text-ink-text-faint`}>{idx + 1}</td>
@@ -43,8 +46,8 @@ export default function AgoStayTable({ agos, petitions }) {
                 <td className={`${td} text-ink-text-soft`}>{ago.department || '—'}</td>
                 <td className={`${td} text-ink-text-soft`}>{ago.subDepartment || '—'}</td>
                 <td className={td}>
-                  {ago.status ? (
-                    <span className={`stamp ${AGO_STATUS_STAMP[ago.status] || 'stamp-neutral'} whitespace-nowrap`}>{ago.status}</span>
+                  {displayStatus ? (
+                    <span className={`stamp ${AGO_STATUS_STAMP[displayStatus] || 'stamp-neutral'} whitespace-nowrap`}>{displayStatus}</span>
                   ) : (
                     <span className="text-ink-text-faint">—</span>
                   )}

@@ -2030,7 +2030,10 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
       agoDesignation: anyValue(agos, a => a.designation) ? lines(agos, a => a.designation) : '',
       agoDepartment: anyValue(agos, a => a.department) ? lines(agos, a => a.department) : '',
       agoSubDepartment: anyValue(agos, a => a.subDepartment) ? lines(agos, a => a.subDepartment) : '',
-      agoStatus: lines(agos, a => a.status),
+      agoStatus: lines(agos, a => {
+        const linked = a.petitionId ? stay.petitions.find(p => p.id === a.petitionId) : null;
+        return linked && ['Quash', 'Quashed'].includes(linked.hcCourtOrders) ? 'Quashed' : a.status;
+      }),
       agoPetition: anyValue(agos, petitionOf) ? lines(agos, petitionOf) : '',
       // Investigation Status
       ioName: c.ioName || '',
@@ -2113,7 +2116,7 @@ export async function exportCourtCasesToExcel(filters = {}, scopeLabel = 'State-
         designation: row.ago.designation || '',
         department: row.ago.department || '',
         subDepartment: row.ago.subDepartment || '',
-        agoStatus: row.ago.status || '',
+        agoStatus: row.status === 'Quash' ? 'Quashed' : (row.ago.status || ''),
         petitionNo: row.petition ? (petitionLabel(row.petition) || 'No. not entered') : '',
         hcBench: row.petition?.hcBench || '',
         stayDate: fmt(row.petition?.hcStayDate),

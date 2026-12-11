@@ -534,7 +534,7 @@ export default function CourtCasesDashboard() {
                     unit="AGOs"
                     segments={AGO_STATUS_META.map(st => ({ key: st.key, label: st.label, value: r.agoStatus[st.key] || 0, color: st.color }))}
                     scale={r.agos / deptMax}
-                    sub={`${fmt(r.cases)} cases · ${fmt(r.agoStatus.cs)} charge sheeted · ${fmt(r.agoStatus.stay)} on stay`}
+                    sub={`${fmt(r.cases)} cases · ${fmt(r.agoStatus.cs)} charge sheeted · ${fmt(r.agoStatus.stay)} on stay${r.agoStatus.quash ? ` · ${fmt(r.agoStatus.quash)} quashed` : ''}`}
                   />
                 ))}
               </div>

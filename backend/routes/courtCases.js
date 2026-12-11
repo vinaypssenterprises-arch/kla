@@ -19,9 +19,11 @@ const benchFilterValues = (bench) => BENCH_ALIASES[canonicalBench(bench)] || [be
 // Outcome of a petition (Vacated / Quashed); no order yet means it is pending — stay in force
 const QUASH_VALUES = ['Quash', 'Quashed'];
 const PENDING = 'Pending';
-// Where each AGO stands. Only an AGO on "Stay" has a High Court petition.
-const AGO_STATUSES = ['Under investigation', 'Charge Sheeted', 'Stay'];
+// Where each AGO stands. An AGO on "Stay" or "Quashed" keeps its High Court petition link.
 const AGO_STAY = 'Stay';
+const AGO_QUASHED = 'Quashed';
+const AGO_STATUSES = ['Under investigation', 'Charge Sheeted', AGO_STAY, AGO_QUASHED];
+const hasPetitionStatus = (status) => status === AGO_STAY || status === AGO_QUASHED;
 // Every AGO (max 50) can be on Stay with a petition of their own
 const MAX_PETITIONS = 50;
 
@@ -172,6 +174,17 @@ const PETITION_DATE_FIELDS = [
   ['scHearingDate', 'Hearing Date (Supreme Court)']
 ];
 
+// Required in every High Court petition (same list as the form)
+const HC_REQUIRED_FIELDS = [
+  ['hcBench', 'High Court Bench'],
+  ['hcPetitionType', 'Petition Type'],
+  ['hcPetitionNo', 'Petition No.'],
+  ['hcPetitionDate', 'Date of Petition'],
+  ['hcRespondents', 'Respondents'],
+  ['hcStayDate', 'Date of Stay'],
+  ['hcStayType', 'Stay Type']
+];
+
 const parseAgos = (raw) => {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -182,8 +195,8 @@ const parseAgos = (raw) => {
       department: clean(a?.department),
       subDepartment: clean(a?.subDepartment),
       status: clean(a?.status),
-      // Only an AGO on Stay belongs to a petition
-      petitionKey: clean(a?.status) === AGO_STAY ? clean(a?.petitionKey) : null
+      // Only an AGO on Stay or Quashed belongs to a High Court petition
+      petitionKey: hasPetitionStatus(clean(a?.status)) ? clean(a?.petitionKey) : null
     }))
     .filter(a => a.name || a.designation || a.department || a.subDepartment);
 };
@@ -229,14 +242,24 @@ const validatePayload = (body, agos, petitions) => {
   if (!clean(body.crimeNo)) return 'Crime No is required';
 
   if (body.firRegDate && parseDate(body.firRegDate) === undefined) return 'Date of Registration FIR is not a valid date';
+  const missing = [
+    [body.firRegDate, 'Date of FIR Registration'],
+    [body.caseType, 'Type of Case'],
+    [body.complainantName, 'Complainant Name'],
+    [body.ioName, 'IO / Holding IO (Officer Name)'],
+    [body.caseStage, 'Stage of the Case']
+  ].filter(([v]) => !clean(v)).map(([, label]) => label);
+  if (missing.length) return `Please fill the required fields: ${missing.join(', ')}`;
+  if (!CASE_TYPES.includes(clean(body.caseType))) return `Type of Case must be ${CASE_TYPES.join(' / ')}`;
+  if (clean(body.caseStage) === 'Stay') return 'Select a valid Stage of the Case';
 
   for (let i = 0; i < agos.length; i++) {
     const ago = agos[i];
     const who = `AGO ${i + 1}${ago.name ? ` (${ago.name})` : ''}`;
     if (!AGO_STATUSES.includes(ago.status)) return `${who}: select the status (${AGO_STATUSES.join(' / ')})`;
-    if (ago.status === AGO_STAY) {
-      if (!ago.name) return `${who}: enter the name of the AGO who is on stay`;
-      if (!petitions.some(p => p.key === ago.petitionKey)) return `${who}: the stay details are missing. Please refresh the page and try again.`;
+    if (hasPetitionStatus(ago.status)) {
+      if (!ago.name) return `${who}: enter the name of the AGO whose status is ${ago.status}`;
+      if (!petitions.some(p => p.key === ago.petitionKey)) return `${who}: the High Court petition details are missing. Please refresh the page and try again.`;
     }
   }
 
@@ -245,6 +268,9 @@ const validatePayload = (body, agos, petitions) => {
   for (let i = 0; i < petitions.length; i++) {
     const p = petitions[i];
     const name = `Petition ${i + 1}`;
+
+    const gaps = HC_REQUIRED_FIELDS.filter(([field]) => !p.data[field]).map(([, label]) => label);
+    if (gaps.length) return `${name}: please fill the required fields — ${gaps.join(', ')}`;
 
     if (p.data.hcCounselInfoStatus && !COUNSEL_INFO_STATUSES.includes(p.data.hcCounselInfoStatus)) {
       return `${name}: select a valid Information about Counsel status`;
@@ -448,12 +474,26 @@ router.get('/', async (req, res) => {
     if (req.query.ptStage) andClauses.push({ caseStage: 'PT', ptStage: req.query.ptStage === '__none' ? null : req.query.ptStage });
     if (req.query.judgementResult) andClauses.push({ judgementResult: req.query.judgementResult });
     // AGO filters must hold for the same AGO of the case
-    const agoWhere = {};
-    if (req.query.agoStatus) agoWhere.status = req.query.agoStatus;
-    if (req.query.department === '__none') agoWhere.OR = [{ department: null }, { department: '' }];
-    else if (req.query.department) agoWhere.department = req.query.department;
-    if (req.query.subDepartment) agoWhere.subDepartment = req.query.subDepartment;
-    if (Object.keys(agoWhere).length) andClauses.push({ agos: { some: agoWhere } });
+    const agoClauses = [];
+    if (req.query.agoStatus === AGO_QUASHED) {
+      agoClauses.push({ OR: [{ status: AGO_QUASHED }, { petition: { is: { hcCourtOrders: { in: QUASH_VALUES } } } }] });
+    } else if (req.query.agoStatus === AGO_STAY) {
+      agoClauses.push({
+        status: AGO_STAY,
+        OR: [
+          { petitionId: null },
+          { petition: { is: { hcCourtOrders: null } } },
+          { petition: { is: { hcCourtOrders: { notIn: QUASH_VALUES } } } }
+        ]
+      });
+    } else if (req.query.agoStatus) {
+      agoClauses.push({ status: req.query.agoStatus });
+    }
+    if (req.query.department === '__none') agoClauses.push({ OR: [{ department: null }, { department: '' }] });
+    else if (req.query.department) agoClauses.push({ department: req.query.department });
+    if (req.query.subDepartment) agoClauses.push({ subDepartment: req.query.subDepartment });
+    if (agoClauses.length === 1) andClauses.push({ agos: { some: agoClauses[0] } });
+    else if (agoClauses.length > 1) andClauses.push({ agos: { some: { AND: agoClauses } } });
 
     const where = {
       isActive: true,
@@ -556,7 +596,7 @@ router.get('/meta/analytics', async (req, res) => {
     const emptyAging = () => Object.fromEntries(STAY_AGING_BUCKETS.map(b => [b.key, 0]));
     const emptyStages = () => ({ ui: 0, fr: 0, cs: 0, pt: 0, none: 0 });
     const emptyTypes = () => ({ trap: 0, da: 0, cm: 0, other: 0 });
-    const emptyAgoStatus = () => ({ ui: 0, cs: 0, stay: 0, none: 0 });
+    const emptyAgoStatus = () => ({ ui: 0, cs: 0, stay: 0, quash: 0, none: 0 });
     const emptyInvAging = () => Object.fromEntries(INVESTIGATION_AGE_BUCKETS.map(b => [b.key, 0]));
     const emptyPtStages = () => ({ ...Object.fromEntries(PT_STAGES.map(s => [s, 0])), none: 0 });
     const todayMs = startOfToday().getTime();
@@ -594,7 +634,7 @@ router.get('/meta/analytics', async (req, res) => {
       petitions: 0, stayCases: 0, casesPending: 0, casesVacated: 0, casesQuash: 0,
       fullStayCases: 0, partialStayCases: 0, agosUnderStay: 0, agosOutsideStay: 0,
       // AGOs by the status recorded against them
-      agos: 0, agosUnderInvestigation: 0, agosChargeSheeted: 0, agosOnStay: 0,
+      agos: 0, agosUnderInvestigation: 0, agosChargeSheeted: 0, agosOnStay: 0, agosQuashed: 0,
       slpFiled: 0, scPending: 0, scVacated: 0, scQuash: 0, sppNotInformed: 0, scCases: 0
     };
     const stages = emptyStages();
@@ -725,11 +765,20 @@ router.get('/meta/analytics', async (req, res) => {
       }
 
       if (c.agos.length) agoCases++;
+      const petitionById = new Map(petitions.map(p => [p.id, p]));
+      const agoStatusKey = (a) => {
+        const linked = a.petitionId ? petitionById.get(a.petitionId) : null;
+        if (a.status === AGO_QUASHED || (linked && QUASH_VALUES.includes(linked.hcCourtOrders))) return 'quash';
+        if (a.status === AGO_STAY) return 'stay';
+        if (a.status === 'Charge Sheeted') return 'cs';
+        if (a.status === 'Under investigation') return 'ui';
+        return 'none';
+      };
       const seenDept = new Set();
       const seenSub = new Set();
       c.agos.forEach(a => {
         const dept = ensureDept(a.department);
-        const statusKey = a.status === AGO_STAY ? 'stay' : a.status === 'Charge Sheeted' ? 'cs' : a.status === 'Under investigation' ? 'ui' : 'none';
+        const statusKey = agoStatusKey(a);
         const subName = (a.subDepartment || '').trim();
         if (!dept.subs.has(subName)) dept.subs.set(subName, { subDepartment: subName || 'Sub department not recorded', value: subName ? a.subDepartment : '', recorded: !!subName, ...deptShape() });
         const sub = dept.subs.get(subName);
@@ -780,9 +829,10 @@ router.get('/meta/analytics', async (req, res) => {
 
       c.agos.forEach(a => {
         totals.agos++; row.agoCount++;
-        const k = a.status === AGO_STAY ? 'stay' : a.status === 'Charge Sheeted' ? 'cs' : a.status === 'Under investigation' ? 'ui' : 'none';
+        const k = agoStatusKey(a);
         agoStatusTotals[k]++; row.agoStatus[k]++;
-        if (k === 'stay') totals.agosOnStay++;
+        if (k === 'quash') totals.agosQuashed++;
+        else if (k === 'stay') totals.agosOnStay++;
         else if (k === 'cs') totals.agosChargeSheeted++;
         else if (k === 'ui') totals.agosUnderInvestigation++;
       });
@@ -998,8 +1048,18 @@ const readCasePayload = async (body, excludeCaseId) => {
   if (!Array.isArray(body.agos) || !Array.isArray(body.petitions)) return { status: 400, error: OUTDATED_PAGE };
 
   const agos = parseAgos(body.agos);
-  // A petition exists only through its petitioners — the AGOs on Stay who point at it
+  // A petition exists only through its petitioners — the AGOs on Stay or Quashed who point at it
   const petitions = parsePetitions(body.petitions).filter(p => agos.some(a => a.petitionKey === p.key));
+
+  // Keep Orders of the Court === Quashed and linked AGO Status === Quashed in sync
+  petitions.forEach(p => {
+    const linked = agos.filter(a => a.petitionKey === p.key);
+    if (QUASH_VALUES.includes(p.data.hcCourtOrders)) {
+      linked.forEach(a => { a.status = AGO_QUASHED; });
+    } else if (linked.length > 0 && linked.every(a => a.status === AGO_QUASHED) && !p.data.hcCourtOrders) {
+      p.data.hcCourtOrders = AGO_QUASHED;
+    }
+  });
 
   const validationError = validatePayload(body, agos, petitions);
   if (validationError) return { status: 400, error: validationError };

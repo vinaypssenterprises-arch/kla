@@ -292,7 +292,7 @@ export default function CourtCaseDetail() {
           <Section
             numeral={hcNumeral}
             title={`Hon'ble High Court — Stay Details${petitions.length > 1 ? ` (${petitions.length} petitions)` : ''}`}
-            subtitle={petitions.length > 1 ? 'One block per petition, with the AGOs who filed it.' : 'For the AGO whose status is Stay.'}
+            subtitle={petitions.length > 1 ? 'One block per petition, with the AGOs who filed it.' : 'For the AGO whose status is Stay or Quashed.'}
             icon={Scale}
           >
             <div className="space-y-5">
@@ -320,7 +320,7 @@ export default function CourtCaseDetail() {
                     <div className="p-4 lg:p-5 space-y-5">
                       <div>
                         <div className="text-[11px] uppercase tracking-[0.08em] font-bold text-ink-text-soft mb-1.5">
-                          {filedBy.length > 1 ? 'Petitioners (AGOs on Stay)' : 'Petitioner (AGO on Stay)'}
+                          {filedBy.length > 1 ? 'Petitioners (AGOs)' : 'Petitioner (AGO)'}
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {filedBy.map(a => (

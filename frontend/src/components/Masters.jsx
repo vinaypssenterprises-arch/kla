@@ -3,13 +3,19 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   MapPin, Shield, Building2, Network, Award, Activity, FileCheck, Plus, Pencil, Trash2, X, Search,
-  AlertCircle, Sparkles, Check, UserCheck, PauseCircle, Scale, BookOpen, Landmark
+  AlertCircle, Sparkles, Check, UserCheck, PauseCircle, Scale, BookOpen, Landmark, Gavel
 } from 'lucide-react';
 import Modal from './ui/Modal';
 import ConfirmDialog from './ui/ConfirmDialog';
 import SearchableSelect from './ui/SearchableSelect';
 import { useToast } from './ui/ToastProvider';
 import { compareDesignationsByRank } from '../lib/officerAnalytics';
+
+const HC_BENCH_OPTIONS = [
+  { id: 'Bengaluru', name: 'Bengaluru Bench' },
+  { id: 'Dharwad', name: 'Dharwad Bench' },
+  { id: 'Kalburgi', name: 'Kalaburgi Bench' }
+];
 
 const CATEGORIES = [
   {
@@ -77,6 +83,14 @@ const CATEGORIES = [
     apiCategory: 'spp',
     icon: UserCheck,
     description: 'Special Public Prosecutors (Spl PP / PP) mapped to parent Special Courts representing the Lokayukta.'
+  },
+  {
+    key: 'high-court-spp',
+    label: 'High Court SPP',
+    singular: 'High Court SPP',
+    apiCategory: 'highCourtSpp',
+    icon: Gavel,
+    description: 'High Court Special Public Prosecutors (Name of the Counsel) mapped to Bengaluru, Dharwad, and Kalaburgi Benches.'
   },
   {
     key: 'stay-type',
@@ -152,6 +166,7 @@ export default function Masters() {
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL, ACTIVE, INACTIVE
   const [districtFilter, setDistrictFilter] = useState('');
   const [courtFilter, setCourtFilter] = useState('');
+  const [benchFilter, setBenchFilter] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
@@ -173,6 +188,7 @@ export default function Masters() {
     setStatusFilter('ALL');
     setDistrictFilter('');
     setCourtFilter('');
+    setBenchFilter('');
     fetchItems();
   }, [active.key]);
 
@@ -236,7 +252,8 @@ export default function Masters() {
       shortName: '',
       isActive: true,
       parentId: (active.apiCategory === 'courtName' && districtFilter) ? districtFilter :
-                (active.apiCategory === 'spp' && courtFilter) ? courtFilter : '',
+                (active.apiCategory === 'spp' && courtFilter) ? courtFilter :
+                (active.apiCategory === 'highCourtSpp' && benchFilter) ? benchFilter : '',
       districtId: districtFilter && districtFilter !== '__STATE_WIDE__' ? districtFilter : '',
       isAllDistricts: districtFilter === '__STATE_WIDE__'
     });
@@ -314,6 +331,11 @@ export default function Masters() {
       return;
     }
 
+    if (active.apiCategory === 'highCourtSpp' && !form.parentId) {
+      setError(`Parent High Court Bench is required.`);
+      return;
+    }
+
     if (active.hasDistrict && !form.isAllDistricts && !form.districtId) {
       setError(`Please select a district or check "All Districts / Head Office".`);
       return;
@@ -328,7 +350,8 @@ export default function Masters() {
         ...(active.apiCategory === 'subDepartment' ||
             active.apiCategory === 'actSection' ||
             active.apiCategory === 'courtName' ||
-            active.apiCategory === 'spp'
+            active.apiCategory === 'spp' ||
+            active.apiCategory === 'highCourtSpp'
           ? { parentId: form.parentId || null }
           : {}),
         ...(active.hasDistrict ? {
@@ -407,6 +430,11 @@ export default function Masters() {
         if (item.parentId !== courtFilter) return false;
       }
 
+      // Bench filter for High Court SPPs
+      if (active.apiCategory === 'highCourtSpp' && benchFilter) {
+        if (item.parentId !== benchFilter) return false;
+      }
+
       // Search query
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
@@ -421,6 +449,8 @@ export default function Masters() {
         ? districts.find(d => d.id === item.parentId)?.name?.toLowerCase().includes(q)
         : active.apiCategory === 'spp'
         ? courtNames.find(c => c.id === item.parentId)?.name?.toLowerCase().includes(q)
+        : active.apiCategory === 'highCourtSpp'
+        ? HC_BENCH_OPTIONS.find(b => b.id === item.parentId)?.name?.toLowerCase().includes(q)
         : false;
       const districtMatch = active.hasDistrict
         ? (item.district?.name?.toLowerCase().includes(q) || item.district?.shortName?.toLowerCase().includes(q) || (!item.district && ('all districts head office state-wide').includes(q)))
@@ -440,7 +470,7 @@ export default function Masters() {
     }
 
     return list;
-  }, [items, searchQuery, statusFilter, districtFilter, courtFilter, active.apiCategory, active.hasDistrict, departments, acts, districts, courtNames]);
+  }, [items, searchQuery, statusFilter, districtFilter, courtFilter, benchFilter, active.apiCategory, active.hasDistrict, departments, acts, districts, courtNames]);
 
   const activeCount = useMemo(() => items.filter(i => i.isActive).length, [items]);
   const inactiveCount = useMemo(() => items.filter(i => !i.isActive).length, [items]);
@@ -608,6 +638,8 @@ export default function Masters() {
                       ? ', district'
                       : active.apiCategory === 'spp'
                       ? ', court'
+                      : active.apiCategory === 'highCourtSpp'
+                      ? ', bench'
                       : ''
                   }...`}
                   value={searchQuery}
@@ -679,6 +711,22 @@ export default function Masters() {
                     ]}
                     label="Filter by Court"
                     placeholder="All Courts"
+                  />
+                </div>
+              )}
+
+              {/* Bench Filter Dropdown for High Court SPPs */}
+              {active.apiCategory === 'highCourtSpp' && (
+                <div className="w-full sm:w-[240px]">
+                  <SearchableSelect
+                    value={benchFilter}
+                    onChange={setBenchFilter}
+                    options={[
+                      { value: '', label: 'All High Court Benches' },
+                      ...HC_BENCH_OPTIONS.map(b => ({ value: b.id, label: b.name }))
+                    ]}
+                    label="Filter by High Court Bench"
+                    placeholder="All High Court Benches"
                   />
                 </div>
               )}
@@ -803,6 +851,11 @@ export default function Masters() {
                       Parent Court
                     </th>
                   )}
+                  {active.apiCategory === 'highCourtSpp' && (
+                    <th className="py-3 px-4 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
+                      Parent High Court Bench
+                    </th>
+                  )}
                   {(active.key === 'pe-status' || active.key === 'proposal-status') && (
                     <th className="py-3 px-4 text-left text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
                       Register Badge Preview
@@ -912,6 +965,16 @@ export default function Masters() {
                         <div className="flex items-center gap-1.5 text-[13px] text-ink-text-soft">
                           <Landmark className="w-3.5 h-3.5 text-[#000E89] flex-shrink-0" />
                           <span className="line-clamp-2 max-w-md">{courtNames.find(c => c.id === item.parentId)?.name || '—'}</span>
+                        </div>
+                      </td>
+                    )}
+
+                    {/* High Court SPP Parent Bench */}
+                    {active.apiCategory === 'highCourtSpp' && (
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-1.5 text-[13px] font-medium text-ink-text">
+                          <Gavel className="w-3.5 h-3.5 text-[#000E89] flex-shrink-0" />
+                          <span>{HC_BENCH_OPTIONS.find(b => b.id === item.parentId)?.name || item.parentId || '—'}</span>
                         </div>
                       </td>
                     )}
@@ -1123,6 +1186,22 @@ export default function Masters() {
                   options={courtNames.map(c => ({ value: c.id, label: c.name }))}
                   label="Select Parent Court"
                   placeholder="Search and select court..."
+                />
+              </div>
+            )}
+
+            {/* High Court SPP Parent Bench Selector */}
+            {active.apiCategory === 'highCourtSpp' && (
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[12.5px] font-semibold text-ink-text">
+                  Parent High Court Bench <span className="text-brick">*</span>
+                </label>
+                <SearchableSelect
+                  value={form.parentId}
+                  onChange={v => setForm({ ...form, parentId: v })}
+                  options={HC_BENCH_OPTIONS.map(b => ({ value: b.id, label: b.name }))}
+                  label="Select High Court Bench"
+                  placeholder="Select High Court Bench..."
                 />
               </div>
             )}

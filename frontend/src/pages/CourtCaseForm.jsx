@@ -17,13 +17,19 @@ import {
   judgementDateLabel,
   AGO_STATUSES,
   AGO_STAY,
+  AGO_QUASHED,
+  QUASH_VALUES,
+  hasPetitionStatus,
+  isPetitionQuashed,
   PETITION_TEXT_FIELDS,
   PETITION_DATE_FIELDS,
   blankPetition,
   petitionLabel,
   onlyCaseNo,
   parseCrimeNo,
-  formatCrimeNo
+  formatCrimeNo,
+  missingPetitionFields,
+  canonicalBench
 } from '../lib/courtCases';
 
 // Client-side keys for AGO and petition rows, so an AGO can point at a petition before either
@@ -112,7 +118,15 @@ const AgoRow = memo(function AgoRow({
       </td>
       <td className="py-2.5 px-3">
         <select
-          className={`app-input ${ago.status === AGO_STAY ? 'font-semibold text-[#9A6700]' : ago.status ? 'font-semibold' : ''}`}
+          className={`app-input ${
+            ago.status === AGO_QUASHED
+              ? 'font-semibold text-[#B3261E]'
+              : ago.status === AGO_STAY
+                ? 'font-semibold text-[#9A6700]'
+                : ago.status
+                  ? 'font-semibold'
+                  : ''
+          }`}
           value={ago.status}
           onChange={e => onStatusChange(ago.key, e.target.value)}
           aria-label={`Status of AGO ${idx + 1}`}
@@ -156,6 +170,7 @@ export default function CourtCaseForm() {
   const [actSections, setActSections] = useState([]);
   const [courtNames, setCourtNames] = useState([]);
   const [sppList, setSppList] = useState([]);
+  const [highCourtSpps, setHighCourtSpps] = useState([]);
   const [stayTypes, setStayTypes] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [subDepartments, setSubDepartments] = useState([]);
@@ -171,6 +186,7 @@ export default function CourtCaseForm() {
       apiFetch('/master-items/actSection').then(r => r.json()).then(d => setActSections(activeOnly(d))),
       apiFetch('/master-items/courtName').then(r => r.json()).then(d => setCourtNames(activeOnly(d))),
       apiFetch('/master-items/spp').then(r => r.json()).then(d => setSppList(activeOnly(d))),
+      apiFetch('/master-items/highCourtSpp').then(r => r.json()).then(d => setHighCourtSpps(activeOnly(d))),
       apiFetch('/master-items/stayType').then(r => r.json()).then(d => setStayTypes(activeOnly(d))),
       apiFetch('/master-items/department').then(r => r.json()).then(d => setDepartments(activeOnly(d))),
       apiFetch('/master-items/subDepartment').then(r => r.json()).then(d => setSubDepartments(activeOnly(d))),
@@ -204,6 +220,7 @@ export default function CourtCaseForm() {
       actSections={actSections}
       courtNames={courtNames}
       sppList={sppList}
+      highCourtSpps={highCourtSpps}
       stayTypes={stayTypes}
       departments={departments}
       subDepartments={subDepartments}
@@ -219,6 +236,7 @@ function CourtCaseFormInner({
   actSections,
   courtNames,
   sppList,
+  highCourtSpps = [],
   stayTypes,
   departments,
   subDepartments,
@@ -228,6 +246,9 @@ function CourtCaseFormInner({
   const { showError, showSuccess } = useToast();
   const isEdit = !!initialData;
   const [submitting, setSubmitting] = useState(false);
+  // Set once a save is tried, so the empty required fields show in red until they are filled
+  const [triedSave, setTriedSave] = useState(false);
+  const [revealNonce, setRevealNonce] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
 
   const role = localStorage.getItem('role');
@@ -304,11 +325,19 @@ function CourtCaseFormInner({
         status: a.status || '',
         petitionKey: null
       };
-      if (row.status === AGO_STAY) {
-        row.petitionKey = petitionRows.some(p => p.key === a.petitionId) ? a.petitionId : null;
-        if (!row.petitionKey) {
-          // On Stay but no stay details saved yet — give them an empty block to fill
+      const linkedPetition = petitionRows.find(p => p.key === a.petitionId);
+      if (hasPetitionStatus(row.status) || linkedPetition) {
+        if (linkedPetition) {
+          row.petitionKey = linkedPetition.key;
+          if (isPetitionQuashed(linkedPetition)) {
+            row.status = AGO_QUASHED;
+          } else if (!row.status) {
+            row.status = AGO_STAY;
+          }
+        } else {
+          // On Stay / Quashed but no petition row saved yet — give them a block to fill
           const fresh = blankPetition(newKey('p'));
+          if (row.status === AGO_QUASHED) fresh.hcCourtOrders = AGO_QUASHED;
           petitionRows.push(fresh);
           row.petitionKey = fresh.key;
         }
@@ -551,8 +580,11 @@ function CourtCaseFormInner({
         let patch = change.patch;
         if (change.newPetition) {
           const fresh = blankPetition(newKey('p'));
+          if (change.newPetitionOrder) fresh.hcCourtOrders = change.newPetitionOrder;
           nextPetitions = [...current, fresh];
           patch = { ...patch, petitionKey: fresh.key };
+        } else if (change.petitionPatch) {
+          nextPetitions = nextPetitions.map(p => (p.key === change.petitionPatch.key ? { ...p, ...change.petitionPatch.fields } : p));
         }
         nextAgos = rows.map(a => (a.key === agoKey ? { ...a, ...patch } : a));
       }
@@ -580,28 +612,80 @@ function CourtCaseFormInner({
 
   const handleRemoveAgo = useCallback((agoKey) => updateAgoRow(agoKey, { remove: true }), [updateAgoRow]);
 
-  // Choosing Stay opens stay details for the AGO; any other status closes them
+  // Choosing Stay or Quashed keeps/opens High Court details for the AGO; other statuses close them
   const handleAgoStatusChange = useCallback((agoKey, status) => {
-    if (status === AGO_STAY) updateAgoRow(agoKey, { patch: { status }, newPetition: true });
-    else updateAgoRow(agoKey, { patch: { status, petitionKey: null } });
+    const { agos: rows, petitions: current } = rowsRef.current;
+    const ago = rows.find(a => a.key === agoKey);
+    const own = ago?.petitionKey ? current.find(p => p.key === ago.petitionKey) : null;
+
+    if (status === AGO_STAY) {
+      if (own) {
+        const sharedWithQuashed = rows.some(a => a.key !== agoKey && a.petitionKey === own.key && a.status === AGO_QUASHED);
+        if (sharedWithQuashed && isPetitionQuashed(own)) {
+          updateAgoRow(agoKey, { patch: { status }, newPetition: true });
+        } else {
+          updateAgoRow(agoKey, {
+            patch: { status, petitionKey: own.key },
+            ...(isPetitionQuashed(own) ? { petitionPatch: { key: own.key, fields: { hcCourtOrders: '' } } } : {})
+          });
+        }
+      } else {
+        updateAgoRow(agoKey, { patch: { status }, newPetition: true });
+      }
+    } else if (status === AGO_QUASHED) {
+      if (own) {
+        const hasStayCoPetitioner = rows.some(a => a.key !== agoKey && a.petitionKey === own.key && a.status === AGO_STAY);
+        updateAgoRow(agoKey, {
+          patch: { status, petitionKey: own.key },
+          ...(!hasStayCoPetitioner ? { petitionPatch: { key: own.key, fields: { hcCourtOrders: AGO_QUASHED } } } : {})
+        });
+      } else {
+        updateAgoRow(agoKey, { patch: { status }, newPetition: true, newPetitionOrder: AGO_QUASHED });
+      }
+    } else {
+      updateAgoRow(agoKey, { patch: { status, petitionKey: null } });
+    }
   }, [updateAgoRow]);
 
   // "Same petition as …" joins another AGO's petition; "Separate petition" starts a new one
   const handleAgoPetitionChange = useCallback((agoKey, value) => {
-    if (value === NEW_PETITION) updateAgoRow(agoKey, { patch: {}, newPetition: true });
-    else updateAgoRow(agoKey, { patch: { petitionKey: value } });
+    if (value === NEW_PETITION) {
+      const ago = rowsRef.current.agos.find(a => a.key === agoKey);
+      updateAgoRow(agoKey, { patch: {}, newPetition: true, ...(ago?.status === AGO_QUASHED ? { newPetitionOrder: AGO_QUASHED } : {}) });
+    } else {
+      const target = rowsRef.current.petitions.find(p => p.key === value);
+      const patch = target && isPetitionQuashed(target)
+        ? { petitionKey: value, status: AGO_QUASHED }
+        : { petitionKey: value };
+      updateAgoRow(agoKey, { patch });
+    }
   }, [updateAgoRow]);
 
   const handlePetitionChange = useCallback((key, field, value) => {
     setPetitions(prev => prev.map(p => {
       if (p.key !== key) return p;
       const next = { ...p, [field]: value };
+      if (field === 'hcBench') {
+        const benchKey = canonicalBench(value);
+        const validForBench = highCourtSpps.some(
+          s => canonicalBench(s.parentId) === benchKey && s.name === next.hcCounselName
+        );
+        if (!validForBench) next.hcCounselName = '';
+      }
       if (field === 'hcCounselInfoStatus' && value !== 'Given') next.hcCounselInformedDate = '';
       if (field === 'hcParawiseStatus' && value !== 'Submitted') next.hcParawiseRemarksDate = '';
       if (field === 'hcHearingStatus' && value !== 'Listed') next.hcNextHearingDate = '';
       return next;
     }));
-  }, []);
+    // Sync High Court Orders === Quashed -> linked AGO status === Quashed
+    if (field === 'hcCourtOrders') {
+      if (QUASH_VALUES.includes(value)) {
+        setAgos(prev => prev.map(a => (a.petitionKey === key ? { ...a, status: AGO_QUASHED } : a)));
+      } else {
+        setAgos(prev => prev.map(a => (a.petitionKey === key && a.status === AGO_QUASHED ? { ...a, status: AGO_STAY } : a)));
+      }
+    }
+  }, [highCourtSpps]);
 
   // Petitions are numbered in the order their first petitioner appears in the AGO table
   const orderedPetitions = useMemo(() => {
@@ -609,23 +693,22 @@ function CourtCaseFormInner({
     return [...petitions].sort((a, b) => firstRow(a) - firstRow(b));
   }, [agos, petitions]);
 
-  /* Petition picker of each AGO on Stay — "Same petition as …" / "Separate petition" — offered
-   * once more than one AGO is on Stay. Rebuilt only when who is on stay with whom changes
-   * (the signature), so other rows are not re-rendered while typing. */
-  const staySignature = agos.map(a => (a.status === AGO_STAY ? `${a.key}\u0001${a.petitionKey}\u0001${a.name.trim()}` : '')).join('\u0002');
+  /* Petition picker of each AGO on Stay / Quashed — "Same petition as …" / "Separate petition" — offered
+   * once more than one AGO has a High Court petition. */
+  const staySignature = agos.map(a => (hasPetitionStatus(a.status) ? `${a.key}\u0001${a.petitionKey}\u0001${a.name.trim()}` : '')).join('\u0002');
   const petitionChoices = useMemo(() => {
-    const onStay = agos.filter(a => a.status === AGO_STAY);
+    const withPetition = agos.filter(a => hasPetitionStatus(a.status));
     const choices = new Map();
-    if (onStay.length < 2) return choices;
-    onStay.forEach(ago => {
+    if (withPetition.length < 2) return choices;
+    withPetition.forEach(ago => {
       const list = orderedPetitions.map((p, i) => {
-        const others = onStay.filter(o => o.key !== ago.key && o.petitionKey === p.key).map(o => o.name.trim() || 'another AGO');
+        const others = withPetition.filter(o => o.key !== ago.key && o.petitionKey === p.key).map(o => o.name.trim() || 'another AGO');
         const label = p.key === ago.petitionKey
           ? (others.length ? `Petition ${i + 1} · with ${others.join(', ')}` : `Petition ${i + 1} · separate petition`)
           : `Same petition as ${others.join(', ')}`;
         return { value: p.key, label };
       });
-      if (onStay.some(o => o.key !== ago.key && o.petitionKey === ago.petitionKey)) list.push({ value: NEW_PETITION, label: 'Separate petition' });
+      if (withPetition.some(o => o.key !== ago.key && o.petitionKey === ago.petitionKey)) list.push({ value: NEW_PETITION, label: 'Separate petition' });
       choices.set(ago.key, list);
     });
     return choices;
@@ -657,6 +740,32 @@ function CourtCaseFormInner({
     }
     if (!crimeYear || crimeYear.trim().length !== 4) {
       setErrorMsg('4-digit Year is required in YYYY format (e.g. 2026).');
+      return;
+    }
+
+    // Required fields, in the order they appear in the form
+    const missing = [
+      [firRegDate, 'Date of FIR Registration'],
+      [caseType, 'Type of Case'],
+      [complainantName.trim(), 'Complainant Name'],
+      [ioName.trim(), 'IO / Holding IO (Officer Name)'],
+      [caseStage, 'Stage of the Case']
+    ].filter(([v]) => !v).map(([, label]) => label);
+    orderedPetitions.forEach((p, i) => {
+      const gaps = missingPetitionFields(p).map(([, label]) => label);
+      if (gaps.length) missing.push(`${orderedPetitions.length > 1 ? `Petition ${i + 1}` : 'Stay Details'} — ${gaps.join(', ')}`);
+    });
+    if (missing.length) {
+      setTriedSave(true);
+      setRevealNonce(n => n + 1);
+      setErrorMsg(`Please fill the required fields: ${missing.join('; ')}.`);
+      // after the banner, bring the first empty field into view
+      setTimeout(() => {
+        const el = document.querySelector('[data-invalid="true"]');
+        if (!el) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.querySelector('input, select, button')?.focus({ preventScroll: true });
+      }, 350);
       return;
     }
 
@@ -696,8 +805,8 @@ function CourtCaseFormInner({
         setErrorMsg(`AGO ${i + 1}${name ? ` (${name})` : ''}: select the status — ${AGO_STATUSES.join(', ')}.`);
         return;
       }
-      if (a.status === AGO_STAY && !name) {
-        setErrorMsg(`AGO ${i + 1}: enter the name of the AGO who is on stay.`);
+      if (hasPetitionStatus(a.status) && !name) {
+        setErrorMsg(`AGO ${i + 1}: enter the name of the AGO whose status is ${a.status}.`);
         return;
       }
       validAgos.push({
@@ -707,7 +816,7 @@ function CourtCaseFormInner({
         department: (a.department || '').trim(),
         subDepartment: (a.subDepartment || '').trim(),
         status: a.status,
-        petitionKey: a.status === AGO_STAY ? a.petitionKey : null
+        petitionKey: hasPetitionStatus(a.status) ? a.petitionKey : null
       });
     }
 
@@ -892,16 +1001,16 @@ function CourtCaseFormInner({
 
         <Group title="FIR Details">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-4">
-            <Field label="Date of FIR Registration">
+            <Field label="Date of FIR Registration" required invalid={triedSave && !firRegDate}>
               <input type="date" max={today} className="app-input" value={firRegDate} onChange={e => setFirRegDate(e.target.value)} />
             </Field>
-            <Field label="Type of Case">
+            <Field label="Type of Case" required invalid={triedSave && !caseType}>
               <select className="app-input" value={caseType} onChange={e => setCaseType(e.target.value)}>
                 <option value="">Select case type</option>
                 {CASE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
               </select>
             </Field>
-            <Field label="Complainant Name" className="sm:col-span-2">
+            <Field label="Complainant Name" className="sm:col-span-2" required invalid={triedSave && !complainantName.trim()}>
               <input type="text" className="app-input" placeholder="Full name of the complainant" value={complainantName} onChange={e => setComplainantName(e.target.value)} />
             </Field>
           </div>
@@ -942,7 +1051,7 @@ function CourtCaseFormInner({
 
         <Group
           title="Accused Government Officials (AGO)"
-          hint="Public servants named in the FIR, each with their status. Selecting Stay opens the stay details for that AGO below."
+          hint="Public servants named in the FIR, each with their status. Selecting Stay or Quashed opens the High Court petition details below."
           action={<span className="text-[11.5px] text-ink-text-faint">{filledAgos} added · max 50</span>}
         >
           <div className="overflow-x-auto rounded-lg border border-rule/80">
@@ -983,6 +1092,8 @@ function CourtCaseFormInner({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-4">
             <Field
               label="IO / Holding IO (Officer Name)"
+              required
+              invalid={triedSave && !ioName.trim()}
               help={!districtId ? 'Select district above to list officers.' : 'Selecting an officer auto-fills their rank.'}
             >
               <SearchableSelect
@@ -1008,7 +1119,12 @@ function CourtCaseFormInner({
                 className="app-input bg-[#F3EFE6] text-ink-text font-semibold cursor-not-allowed select-none border-rule/80"
               />
             </Field>
-            <Field label="Stage of the Case" help="Select PT to enter trial court details.">
+            <Field
+              label="Stage of the Case"
+              required
+              invalid={triedSave && !caseStage}
+              help="Select PT to enter trial court details."
+            >
               <select className="app-input" value={caseStage} onChange={e => setCaseStage(e.target.value)}>
                 <option value="">Select stage</option>
                 {CASE_STAGES.map(s => <option key={s} value={s}>{s}</option>)}
@@ -1095,8 +1211,11 @@ function CourtCaseFormInner({
           agos={agos}
           petitions={orderedPetitions}
           stayTypes={stayTypes}
+          highCourtSpps={highCourtSpps}
           today={today}
           onChange={handlePetitionChange}
+          showMissing={triedSave}
+          revealNonce={revealNonce}
         />
       )}
 

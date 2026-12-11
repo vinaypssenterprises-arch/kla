@@ -99,6 +99,40 @@ const STAFF_DESIGNATIONS = [
   'Civil Police Constable (CPC)'
 ];
 
+// Starter list for the High Court SPP master, linked by parentId to HC_BENCHES (Bengaluru / Dharwad / Kalburgi).
+// Seeded only while the category is empty so admin changes in Masters are preserved.
+const HIGH_COURT_SPPS = [
+  // Bengaluru Bench
+  { bench: 'Bengaluru', name: 'Abdul Lathif' },
+  { bench: 'Bengaluru', name: 'Ashwin S. Haladi' },
+  { bench: 'Bengaluru', name: 'B.B. Patil' },
+  { bench: 'Bengaluru', name: 'Joseph Anthony' },
+  { bench: 'Bengaluru', name: 'K.S. Mallikarjuna Reddy' },
+  { bench: 'Bengaluru', name: 'Nagaraj J.S.' },
+  { bench: 'Bengaluru', name: 'Prasanna Shetty' },
+  { bench: 'Bengaluru', name: 'Venkatesh S. Arabatti' },
+  { bench: 'Bengaluru', name: 'Vikram Hegde' },
+  // Dharwad Bench
+  { bench: 'Dharwad', name: 'Anil Kale' },
+  { bench: 'Dharwad', name: 'Gurudev Gachchinamath' },
+  { bench: 'Dharwad', name: 'Santosh B. Malagoudar' },
+  { bench: 'Dharwad', name: 'Shrinivas B. Naik' },
+  // Kalaburgi Bench (stored as canonical Kalburgi)
+  { bench: 'Kalburgi', name: 'Gourish Kashampur' },
+  { bench: 'Kalburgi', name: 'Subhash Mallapur' }
+];
+
+async function seedHighCourtSpps() {
+  const existing = await prisma.masterItem.count({ where: { category: 'highCourtSpp' } });
+  if (existing > 0) return;
+  for (const row of HIGH_COURT_SPPS) {
+    await prisma.masterItem.create({
+      data: { category: 'highCourtSpp', name: row.name, parentId: row.bench, isActive: true }
+    });
+  }
+  console.log(`Seeded ${HIGH_COURT_SPPS.length} High Court SPPs across Bengaluru, Dharwad & Kalburgi benches`);
+}
+
 async function seedStaffDesignations() {
   const existing = await prisma.masterItem.count({ where: { category: 'staffDesignation' } });
   if (existing > 0) return;
@@ -539,6 +573,7 @@ async function main() {
   await seedAdmin();
   await seedDistricts();
   await seedMasterItems();
+  await seedHighCourtSpps();
   await seedStaffDesignations();
   await seedDepartments();
 
