@@ -44,6 +44,7 @@ const SELECT_SECTION = { value: '', label: 'Select Section' };
 const SELECT_SUB_DEPARTMENT = { value: '', label: 'Select Sub Department' };
 const NO_SECTIONS = [SELECT_SECTION];
 const NO_SUB_DEPARTMENTS = [SELECT_SUB_DEPARTMENT];
+const SUB_PICK_SEP = '\u0001';
 
 const petitionHasData = (p) => [...PETITION_TEXT_FIELDS, ...PETITION_DATE_FIELDS].some(f => p[f]);
 
@@ -83,7 +84,7 @@ const ActSectionRow = memo(function ActSectionRow({ item, idx, actOptions, secti
 
 // `petitionChoices` is the AGO's petition picker (null unless more than one AGO is on Stay)
 const AgoRow = memo(function AgoRow({
-  ago, idx, departmentOptions, subDepartmentOptions, petitionChoices,
+  ago, idx, departmentOptions, subDepartmentOptions, allSubDepartmentOptions, petitionChoices,
   onFieldChange, onStatusChange, onPetitionChange, onRemove
 }) {
   return (
@@ -109,11 +110,10 @@ const AgoRow = memo(function AgoRow({
         <SearchableSelect
           className="w-full"
           value={ago.subDepartment}
-          onChange={val => onFieldChange(ago.key, 'subDepartment', val)}
-          options={subDepartmentOptions}
+          onChange={val => onFieldChange(ago.key, ago.department ? 'subDepartment' : 'pickSubDepartment', val)}
+          options={ago.department ? subDepartmentOptions : allSubDepartmentOptions}
           label="Sub Department"
-          placeholder={ago.department ? 'Select sub department' : 'Select department first'}
-          disabled={!ago.department}
+          placeholder="Select sub department"
         />
       </td>
       <td className="py-2.5 px-3">
@@ -386,6 +386,16 @@ function CourtCaseFormInner({
     () => childOptionsByParent(departments, subDepartments, SELECT_SUB_DEPARTMENT),
     [departments, subDepartments]
   );
+  // With no department chosen yet: every sub department, with its department shown under it.
+  // The value carries both, so picking one fills the department too.
+  const allSubDepartmentOptions = useMemo(() => {
+    const deptName = new Map(departments.map(d => [d.id, d.name]));
+    const list = subDepartments
+      .filter(sd => deptName.has(sd.parentId))
+      .map(sd => ({ value: `${deptName.get(sd.parentId)}${SUB_PICK_SEP}${sd.name}`, label: sd.name, sublabel: deptName.get(sd.parentId) }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    return [SELECT_SUB_DEPARTMENT, ...list];
+  }, [departments, subDepartments]);
 
   // Derived district code
   const selectedDistrict = useMemo(() => districts.find(d => d.id === districtId), [districts, districtId]);
@@ -559,9 +569,15 @@ function CourtCaseFormInner({
 
   const handleAgoFieldChange = useCallback((key, field, value) => {
     // Changing the department clears its sub-department
-    setAgos(prev => prev.map(a => (
-      a.key !== key ? a : { ...a, [field]: value, ...(field === 'department' ? { subDepartment: '' } : {}) }
-    )));
+    setAgos(prev => prev.map(a => {
+      if (a.key !== key) return a;
+      if (field === 'pickSubDepartment') {
+        // A sub department picked before the department: fill both
+        const [department, subDepartment] = value ? value.split(SUB_PICK_SEP) : ['', ''];
+        return { ...a, department: department || '', subDepartment: subDepartment || '' };
+      }
+      return { ...a, [field]: value, ...(field === 'department' ? { subDepartment: '' } : {}) };
+    }));
   }, []);
 
   /* Changes one AGO's status / petition (change.patch always carries petitionKey unless
@@ -1075,6 +1091,7 @@ function CourtCaseFormInner({
                     idx={idx}
                     departmentOptions={departmentOptions}
                     subDepartmentOptions={subDepartmentsByDepartment.get(ago.department) || NO_SUB_DEPARTMENTS}
+                    allSubDepartmentOptions={allSubDepartmentOptions}
                     petitionChoices={petitionChoices.get(ago.key) || null}
                     onFieldChange={handleAgoFieldChange}
                     onStatusChange={handleAgoStatusChange}

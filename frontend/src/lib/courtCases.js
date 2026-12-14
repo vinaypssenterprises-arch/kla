@@ -21,7 +21,7 @@ export const CASE_STAGES = [
   'PT'
 ];
 // Stage of the PT (trial); at Judgement the result and its date are required
-export const PT_STAGES = ['Hearing before charge', 'Framing of charge', 'Examination of witness', 'CrPC 313 / BNSS 351 statement', 'Argument', 'Judgement'];
+export const PT_STAGES = ['Appearance', 'Hearing before charge', 'Framing of charge', 'Examination of witness', 'CrPC 313 / BNSS 351 statement', 'Argument', 'Judgement'];
 export const PT_JUDGEMENT = 'Judgement';
 export const JUDGEMENT_RESULTS = ['Acquittal', 'Conviction'];
 export const judgementDateLabel = (result) => (result === 'Conviction' ? 'Conviction Date' : 'Acquittal Date');
@@ -233,6 +233,7 @@ export const AGO_STATUS_META = [
 
 // Short column headings for the stage of the PT
 export const PT_STAGE_SHORT = {
+  Appearance: 'Appearance',
   'Hearing before charge': 'Hearing Before Charge',
   'Framing of charge': 'Framing of Charge',
   'Examination of witness': 'Exam. of Witness',
