@@ -5,7 +5,7 @@ import {
   Search, Plus, ArchiveX, Eye, Pencil, Trash2, X, Download, FileText, Calendar, Users,
   MessageSquare, MapPin, CheckCircle2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   ChevronDown, ChevronUp, AlertCircle, Clock, Shield, Building2, SlidersHorizontal, FileDown,
-  Settings2, ArrowUpDown, Filter, RotateCcw, Sparkles
+  Settings2, ArrowUpDown, ArrowUp, ArrowDown, Filter, RotateCcw, Sparkles
 } from 'lucide-react';
 import { exportPetitionsToExcel, exportPetitionToPdf } from '../lib/exports';
 import Modal from '../components/ui/Modal';
@@ -15,6 +15,59 @@ import { useToast } from '../components/ui/ToastProvider';
 import { isSingleDistrictUser, canUseDistrictName, visibleDistricts } from '../lib/userDistricts';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
+
+const SORT_LABELS = {
+  createdAt: 'Date Created',
+  district: 'District',
+  petitionNo: 'Petition No.',
+  peNo: 'PE No.',
+  peRegDate: 'PE Registration Date',
+  proposalSentDate: 'Proposal Sent Date'
+};
+
+/** Clickable table header that cycles column sorting: unsorted -> asc (A-Z) -> desc (Z-A) -> reset. */
+function SortableHeader({ column, label, sortBy, sortOrder, onSort, className = '' }) {
+  const active = sortBy === column;
+  const asc = active && sortOrder === 'asc';
+  const desc = active && sortOrder === 'desc';
+  const ariaSort = asc ? 'ascending' : desc ? 'descending' : 'none';
+  const title = !active
+    ? `Sort by ${label} (A–Z ascending)`
+    : asc
+      ? `Sorted ${label} A–Z — click for Z–A descending`
+      : `Sorted ${label} Z–A — click to reset sort`;
+
+  return (
+    <th className={className} aria-sort={ariaSort}>
+      <button
+        type="button"
+        onClick={() => onSort(column)}
+        title={title}
+        className={`group inline-flex items-center gap-1.5 uppercase tracking-[0.08em] font-black text-left transition-colors ${
+          active ? 'text-[#000E89]' : 'text-ink-text hover:text-[#000E89]'
+        }`}
+      >
+        <span className="leading-tight whitespace-nowrap">
+          {label}
+          {active && (
+            <span className="block text-[9px] tracking-[0.03em] font-bold text-[#000E89]/75 normal-case">
+              {asc ? 'A → Z' : 'Z → A'}
+            </span>
+          )}
+        </span>
+        <span
+          className={`w-6 h-6 rounded-md border inline-flex items-center justify-center flex-shrink-0 transition-colors ${
+            active
+              ? 'bg-[#000E89] text-white border-[#000E89] shadow-2xs'
+              : 'bg-white/90 text-ink-text-soft border-[#D8CEB2] group-hover:border-[#000E89] group-hover:text-[#000E89]'
+          }`}
+        >
+          {asc ? <ArrowUp className="w-3.5 h-3.5" /> : desc ? <ArrowDown className="w-3.5 h-3.5" /> : <ArrowUpDown className="w-3.5 h-3.5" />}
+        </span>
+      </button>
+    </th>
+  );
+}
 
 export default function RegisterList() {
   const navigate = useNavigate();
@@ -290,7 +343,7 @@ export default function RegisterList() {
     permissionFilter && { id: 'permission', label: `Permission: ${permissionFilter === 'Obtain' ? 'Obtained' : permissionFilter}`, clear: () => setPermissionFilter('') },
     typeFilter && { id: 'type', label: `Type: ${typeFilter}`, clear: () => setTypeFilter('') },
     (dateFrom || dateTo) && { id: 'date', label: `Date: ${dateFrom || 'Any'} → ${dateTo || 'Any'}`, clear: () => { setDateFrom(''); setDateTo(''); } },
-    (sortBy !== 'createdAt' || sortOrder !== 'desc') && { id: 'sort', label: `Sort: ${sortBy} (${sortOrder === 'asc' ? 'Asc ↑' : 'Desc ↓'})`, clear: () => { setSortBy('createdAt'); setSortOrder('desc'); } }
+    (sortBy !== 'createdAt' || sortOrder !== 'desc') && { id: 'sort', label: `Sort: ${SORT_LABELS[sortBy] || sortBy} (${sortOrder === 'asc' ? 'Asc ↑' : 'Desc ↓'})`, clear: () => { setSortBy('createdAt'); setSortOrder('desc'); } }
   ].filter(Boolean);
 
   const clearAllFilters = () => {
@@ -310,6 +363,18 @@ export default function RegisterList() {
     setSortBy('createdAt');
     setSortOrder('desc');
   };
+
+  const handleColumnSort = useCallback((col) => {
+    if (sortBy !== col) {
+      setSortBy(col);
+      setSortOrder('asc');
+    } else if (sortOrder === 'asc') {
+      setSortOrder('desc');
+    } else {
+      setSortBy('createdAt');
+      setSortOrder('desc');
+    }
+  }, [sortBy, sortOrder]);
 
   const toggleExpandAll = () => {
     setAllExpanded(prev => {
@@ -938,13 +1003,17 @@ export default function RegisterList() {
                 aria-label="Sort petitions by"
                 className="app-input py-1.5 px-2.5 text-[12.5px] bg-white w-full"
                 value={sortBy}
-                onChange={e => setSortBy(e.target.value)}
+                onChange={e => {
+                  const next = e.target.value;
+                  setSortBy(next);
+                  setSortOrder(['district', 'petitionNo', 'peNo'].includes(next) ? 'asc' : 'desc');
+                }}
               >
                 <option value="createdAt">Date Created</option>
-                <option value="petitionNo">Petition No. (A–Z)</option>
+                <option value="petitionNo">Petition No.</option>
                 <option value="peNo">PE No.</option>
                 <option value="peRegDate">PE Registration Date</option>
-                <option value="district">District (A–Z)</option>
+                <option value="district">District</option>
               </select>
             </div>
 
@@ -1300,8 +1369,8 @@ export default function RegisterList() {
                 <tr>
                   <th className="w-[54px] min-w-[54px] text-center">Case #</th>
                   <th className="w-[50px] min-w-[48px] text-center">Action</th>
-                  <th className="w-[130px] min-w-[120px]">District</th>
-                  <th className="w-[160px] min-w-[150px]">Petition No.</th>
+                  <SortableHeader column="district" label="District" sortBy={sortBy} sortOrder={sortOrder} onSort={handleColumnSort} className="w-[140px] min-w-[130px]" />
+                  <SortableHeader column="petitionNo" label="Petition No." sortBy={sortBy} sortOrder={sortOrder} onSort={handleColumnSort} className="w-[170px] min-w-[155px]" />
                   <th className="w-[160px] min-w-[140px]">Petitioner</th>
                   <th className="w-[240px] min-w-[200px] max-w-[280px]">Respondents</th>
                   <th className="w-[95px] min-w-[90px] text-center">Proposal</th>

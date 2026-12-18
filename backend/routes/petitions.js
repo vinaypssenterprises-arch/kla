@@ -150,13 +150,10 @@ router.get('/', async (req, res) => {
       where.AND = andConditions;
     }
 
-    let orderBy = { createdAt: 'desc' };
-    if (sortBy === 'petitionNo') orderBy = { petitionNo: sortOrder };
-    else if (sortBy === 'peNo') orderBy = { peNo: sortOrder };
-    else if (sortBy === 'district') orderBy = { district: sortOrder };
-    else if (sortBy === 'peRegDate') orderBy = { peRegDate: sortOrder };
-    else if (sortBy === 'proposalSentDate') orderBy = { proposalSentDate: sortOrder };
-    else if (sortBy === 'createdAt') orderBy = { createdAt: sortOrder };
+    const SORTABLE_FIELDS = ['petitionNo', 'peNo', 'district', 'peRegDate', 'proposalSentDate', 'createdAt'];
+    const orderBy = SORTABLE_FIELDS.includes(sortBy) && sortBy !== 'createdAt'
+      ? [{ [sortBy]: sortOrder }, { createdAt: 'desc' }, { id: 'asc' }]
+      : [{ createdAt: sortBy === 'createdAt' ? sortOrder : 'desc' }, { id: 'asc' }];
 
     // Try cache only for global user with no filters
     const isUnfiltered = isGlobalUser && !search && !districtFilter && !statusFilter &&
