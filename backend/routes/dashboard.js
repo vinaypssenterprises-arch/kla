@@ -141,6 +141,43 @@ function normalizePeStatus(raw) {
   return raw.trim();
 }
 
+/* The 4-month rule of the dashboard (frontend/src/lib/petitionStats.js), on India calendar
+ * dates: the server runs in UTC, the app's day is Asia/Kolkata. */
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const validTime = (v) => {
+  if (!v) return null;
+  const t = new Date(v).getTime();
+  return isNaN(t) ? null : t;
+};
+const istDay = (ms) => {
+  const d = new Date(ms + IST_OFFSET_MS);
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate() };
+};
+const dayNumber = ({ y, m, d }) => y * 10000 + (m + 1) * 100 + d;
+// The same day n calendar months later (31 Oct + 4 months = 28/29 Feb)
+const addMonthsDay = ({ y, m, d }, n) => {
+  const first = new Date(Date.UTC(y, m + n, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  return { y: first.getUTCFullYear(), m: first.getUTCMonth(), d: Math.min(d, last) };
+};
+const CA_PENDING_LIMIT_MONTHS = 4;
+// Since when the CA decision is awaited: the oldest sent date among the accused still pending
+function caPendingSince(p, isPending) {
+  const resps = p.respondents || [];
+  const sentTimes = resps.map(r => validTime(r.permissionSentDate)).filter(t => t != null);
+  const fallback = validTime(p.proposalSentDate) ?? (sentTimes.length ? Math.min(...sentTimes) : null);
+  const times = resps
+    .filter(isPending)
+    .map(r => validTime(r.permissionSentDate) ?? validTime(p.proposalSentDate) ?? fallback)
+    .filter(t => t != null);
+  return times.length ? Math.min(...times) : fallback;
+}
+// Exactly 4 months is still "less than 4 months"; the day after is "more than 4 months"
+function isCaPendingOverLimit(sinceMs, nowMs) {
+  if (sinceMs == null) return false;
+  return dayNumber(istDay(nowMs)) > dayNumber(addMonthsDay(istDay(sinceMs), CA_PENDING_LIMIT_MONTHS));
+}
+
 // District-wise and PE-status-wise breakdowns for the Reports page
 router.get('/reports', async (req, res) => {
   try {
@@ -468,7 +505,7 @@ router.get('/analytics', async (req, res) => {
     const myIds = isGlobalUser ? null : userDistrictIds(req.user);
 
     // Cache analytics results — expensive query, 60s TTL per district scope
-    const cacheKey = `analytics:v3:${scopeNames ? [...scopeNames].map(n => n.toLowerCase()).sort().join(',') : 'ALL'}`;
+    const cacheKey = `analytics:v4:${scopeNames ? [...scopeNames].map(n => n.toLowerCase()).sort().join(',') : 'ALL'}`;
     const cached = await redisClient.get(cacheKey);
     if (cached) return res.json(JSON.parse(cached));
 
@@ -624,6 +661,22 @@ router.get('/analytics', async (req, res) => {
 
     caAgingList.sort((a, b) => b.daysPending - a.daysPending);
 
+    // Proposals awaiting the CA decision (Pending + Partial Pending) for more than 4 months:
+    // the "More than 4 months" total of the dashboard's District-wise Report.
+    const caAwaitingOver4Months = petitions.filter(p => {
+      const propStatus = (p.proposalStatus || '').trim().toLowerCase();
+      const isReturned = propStatus.includes('returned') || (p.status || '').trim() === '17A_RETURNED';
+      const resps = p.respondents || [];
+      const hasDate = Boolean(
+        (p.proposalSentDate != null && String(p.proposalSentDate).trim() !== '') ||
+        resps.some(r => r.permissionSentDate != null && String(r.permissionSentDate).trim() !== '')
+      );
+      if (isReturned || !hasDate) return false;
+      const isPending = (r) => !['obtain', 'reject'].includes((r.permissionStatus || '').trim().toLowerCase());
+      if (resps.length > 0 && !resps.some(isPending)) return false; // every accused decided
+      return isCaPendingOverLimit(caPendingSince(p, isPending), nowMs);
+    }).length;
+
     // Aging Counts
     const criticalPetitionCount = pendingPetitionsAging.filter(d => d >= 60).length;
     const warningPetitionCount = pendingPetitionsAging.filter(d => d >= 30 && d < 60).length;
@@ -722,6 +775,7 @@ router.get('/analytics', async (req, res) => {
         proposalsSanctionsRejected,
         totalOfficers: activeOfficers.length,
         criticalPendingCount: criticalPetitionCount,
+        caAwaitingOver4Months,
         warningPendingCount: warningPetitionCount,
         totalPendingCa: proposalsPendingWithCA, // Exact 181 proposals!
         

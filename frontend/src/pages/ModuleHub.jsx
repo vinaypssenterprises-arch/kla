@@ -295,8 +295,9 @@ export default function ModuleHub({ onLogout }) {
   const o = officerData || {};
   const c = courtData || {};
 
-  const petitionInsight = p.criticalPendingCount > 0
-    ? { icon: AlertTriangle, tone: 'danger', text: `${p.criticalPendingCount.toLocaleString('en-IN')} proposal${p.criticalPendingCount === 1 ? '' : 's'} pending with CA for over 60 days` }
+  // Same count as "More than 4 months" in the dashboard's District-wise Report
+  const petitionInsight = p.caAwaitingOver4Months > 0
+    ? { icon: AlertTriangle, tone: 'danger', text: `${p.caAwaitingOver4Months.toLocaleString('en-IN')} proposal${p.caAwaitingOver4Months === 1 ? '' : 's'} awaiting CA decision over 4 months` }
     : petitionData
       ? { icon: Sparkles, tone: 'info', text: `${(p.totalRespondents || 0).toLocaleString('en-IN')} accused public servants on record` }
       : null;
@@ -305,7 +306,7 @@ export default function ModuleHub({ onLogout }) {
   const officerInsight = !officerData
     ? null
     : o.longTenureCount > 0
-      ? { icon: Hourglass, tone: 'warning', text: `${o.longTenureCount.toLocaleString('en-IN')} officers serving 3+ yrs at current posting` }
+      ? { icon: Hourglass, tone: 'warning', text: `${o.longTenureCount.toLocaleString('en-IN')} officer${o.longTenureCount === 1 ? '' : 's'} serving 3+ yrs at current posting` }
       : profilesNeedingDetails > 0
         ? { icon: ClipboardList, tone: 'warning', text: `${profilesNeedingDetails.toLocaleString('en-IN')} officer profiles need details` }
         : { icon: Sparkles, tone: 'good', text: 'All officer profiles are complete' };
@@ -315,10 +316,10 @@ export default function ModuleHub({ onLogout }) {
     : !c.total
       ? { icon: Sparkles, tone: 'info', text: 'No court cases registered yet' }
       : c.sppNotInformed > 0
-        ? { icon: Send, tone: 'warning', text: `${c.sppNotInformed.toLocaleString('en-IN')} stay${c.sppNotInformed === 1 ? '' : 's'} — SPP not informed` }
+        ? { icon: Send, tone: 'warning', text: `${c.sppNotInformed.toLocaleString('en-IN')} stay${c.sppNotInformed === 1 ? '' : 's'} — Info to I.O by Counsel pending` }
         : c.longPending > 0
           ? { icon: Hourglass, tone: 'danger', text: `${c.longPending.toLocaleString('en-IN')} stay${c.longPending === 1 ? '' : 's'} for over 1 year` }
-          : { icon: Sparkles, tone: 'good', text: 'SPP informed for every stay' };
+          : { icon: Sparkles, tone: 'good', text: 'Counsel informed the I.O for every stay' };
 
   const tileConfig = {
     petitions: {
