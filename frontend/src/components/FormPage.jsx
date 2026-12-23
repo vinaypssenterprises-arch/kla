@@ -1268,7 +1268,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
                   ) : (
                     <>
                       <option value="PE Pending">PE Pending</option>
-                      <option value="Register FIR">Register FIR</option>
+                      <option value="Registered FIR">Registered FIR</option>
                       <option value="Recommended to DE">Recommended to DE</option>
                       <option value="Close">Close</option>
                     </>

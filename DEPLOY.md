@@ -46,6 +46,10 @@ On start the container runs `prisma db push` (applies additive schema changes an
 Prisma client), the seed, and then the server. Always restart after changing
 `prisma/schema.prisma`; nodemon alone reloads the code but not the Prisma client.
 
+The seed (`prisma/seed.js`) writes starter data only into an empty table or master category (a
+fresh install). It must never re-create rows that are missing: it runs on every restart, and
+districts or master entries an administrator removed in Masters would come back.
+
 Take a database backup before a schema change:
 
 ```bash

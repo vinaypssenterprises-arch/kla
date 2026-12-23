@@ -1068,17 +1068,10 @@ export function buildDepartmentWiseWorkbook(ExcelJSLib, petitions, filters = {},
   return workbook;
 }
 
-/** Department-wise Excel for the petitions dashboard. `district` = name or ''; `timeframe` = all|30d|90d|1y */
-export async function exportPetitionsDepartmentWise({ district = '', timeframe = 'all' } = {}) {
+/** Department-wise Excel for the petitions dashboard. `district` = name or '' (all districts) */
+export async function exportPetitionsDepartmentWise({ district = '' } = {}) {
   const params = new URLSearchParams({ all: 'true' });
   if (district) params.set('district', district);
-  let dateFrom = '';
-  const days = { '30d': 30, '90d': 90, '1y': 365 }[timeframe];
-  if (days) {
-    dateFrom = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    params.set('dateFrom', dateFrom);
-    params.set('dateField', 'createdAt');
-  }
 
   const res = await apiFetch(`/petitions?${params.toString()}`);
   if (!res.ok) throw new Error('Failed to fetch petitions');
@@ -1088,7 +1081,7 @@ export async function exportPetitionsDepartmentWise({ district = '', timeframe =
   const workbook = buildDepartmentWiseWorkbook(
     ExcelJS,
     petitions,
-    { district, dateFrom, dateField: 'createdAt' },
+    { district },
     localStorage.getItem('fullName') || ''
   );
   const buffer = await workbook.xlsx.writeBuffer();
@@ -1366,7 +1359,6 @@ export async function exportDistrictProposalsStatisticsExcel({
 
   const PE_STATUS_COLUMNS = [
     'Registered FIR',
-    'Register FIR',
     'PE Pending',
     'Recommended to DE',
     'Close',
@@ -1379,7 +1371,7 @@ export async function exportDistrictProposalsStatisticsExcel({
   const startFocusCol = endHistCol + 1;
   const endFocusCol = startFocusCol + 4; // 5 columns: Total Rec, Not Sent, Sent, Back to Dist, Pending CA
   const startPeCol = endFocusCol + 1;
-  const endPeCol = startPeCol + PE_STATUS_COLUMNS.length - 1; // 6 columns
+  const endPeCol = startPeCol + PE_STATUS_COLUMNS.length - 1; // 5 columns
   const totalCols = endPeCol;
 
   // Set Column Widths
@@ -1396,10 +1388,9 @@ export async function exportDistrictProposalsStatisticsExcel({
 
   sheet.getColumn(startPeCol).width = 16;
   sheet.getColumn(startPeCol + 1).width = 15;
-  sheet.getColumn(startPeCol + 2).width = 15;
-  sheet.getColumn(startPeCol + 3).width = 18;
-  sheet.getColumn(startPeCol + 4).width = 12;
-  sheet.getColumn(startPeCol + 5).width = 16;
+  sheet.getColumn(startPeCol + 2).width = 18;
+  sheet.getColumn(startPeCol + 3).width = 12;
+  sheet.getColumn(startPeCol + 4).width = 16;
 
   // Row 1: Merged Group Headers
   // Merge Sl. No (A1:A2)
@@ -1503,7 +1494,6 @@ export async function exportDistrictProposalsStatisticsExcel({
       d.proposalsSentBackToDist,
       d.pendingWithCA,
       d.peBreakdown?.['Registered FIR'],
-      d.peBreakdown?.['Register FIR'],
       d.peBreakdown?.['PE Pending'],
       d.peBreakdown?.['Recommended to DE'],
       d.peBreakdown?.['Close'],
@@ -1550,7 +1540,6 @@ export async function exportDistrictProposalsStatisticsExcel({
     totals.proposalsSentBackToDist || 0,
     totals.pendingWithCA || 0,
     totals.peBreakdown?.['Registered FIR'] || 0,
-    totals.peBreakdown?.['Register FIR'] || 0,
     totals.peBreakdown?.['PE Pending'] || 0,
     totals.peBreakdown?.['Recommended to DE'] || 0,
     totals.peBreakdown?.['Close'] || 0,
@@ -1617,7 +1606,6 @@ export async function exportDistrictRespondentsStatisticsExcel({
 
   const PE_STATUS_COLUMNS = [
     'Registered FIR',
-    'Register FIR',
     'PE Pending',
     'Recommended to DE',
     'Close',
@@ -1630,7 +1618,7 @@ export async function exportDistrictRespondentsStatisticsExcel({
   const startFocusCol = endHistCol + 1;
   const endFocusCol = startFocusCol + 6; // 7 columns: Total, Not Sent, Sent, Back to Dist, Pending CA, Obtained, Rejected
   const startPeCol = endFocusCol + 1;
-  const endPeCol = startPeCol + PE_STATUS_COLUMNS.length - 1; // 6 columns
+  const endPeCol = startPeCol + PE_STATUS_COLUMNS.length - 1; // 5 columns
   const totalCols = endPeCol;
 
   // Set Column Widths
@@ -1649,10 +1637,9 @@ export async function exportDistrictRespondentsStatisticsExcel({
 
   sheet.getColumn(startPeCol).width = 16;
   sheet.getColumn(startPeCol + 1).width = 15;
-  sheet.getColumn(startPeCol + 2).width = 15;
-  sheet.getColumn(startPeCol + 3).width = 18;
-  sheet.getColumn(startPeCol + 4).width = 12;
-  sheet.getColumn(startPeCol + 5).width = 16;
+  sheet.getColumn(startPeCol + 2).width = 18;
+  sheet.getColumn(startPeCol + 3).width = 12;
+  sheet.getColumn(startPeCol + 4).width = 16;
 
   // Row 1: Merged Group Headers
   sheet.mergeCells(1, 1, 2, 1);
@@ -1754,7 +1741,6 @@ export async function exportDistrictRespondentsStatisticsExcel({
       d.obtained,
       d.rejected,
       d.peBreakdown?.['Registered FIR'],
-      d.peBreakdown?.['Register FIR'],
       d.peBreakdown?.['PE Pending'],
       d.peBreakdown?.['Recommended to DE'],
       d.peBreakdown?.['Close'],
@@ -1803,7 +1789,6 @@ export async function exportDistrictRespondentsStatisticsExcel({
     totals.obtained || 0,
     totals.rejected || 0,
     totals.peBreakdown?.['Registered FIR'] || 0,
-    totals.peBreakdown?.['Register FIR'] || 0,
     totals.peBreakdown?.['PE Pending'] || 0,
     totals.peBreakdown?.['Recommended to DE'] || 0,
     totals.peBreakdown?.['Close'] || 0,

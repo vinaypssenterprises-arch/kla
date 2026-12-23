@@ -703,7 +703,7 @@ export default function RegisterList() {
         >
           <option value="">All PE Status</option>
           <option value="PE Pending">PE Pending</option>
-          <option value="Register FIR">Register FIR</option>
+          <option value="Registered FIR">Registered FIR</option>
           <option value="Recommended to DE">Recommended to DE</option>
           <option value="Close">Close</option>
         </select>
@@ -805,18 +805,18 @@ export default function RegisterList() {
           )}
         </button>
 
-        {/* Register FIR */}
+        {/* Registered FIR */}
         <button
           type="button"
-          onClick={() => setStatusFilter(statusFilter === 'Register FIR' ? '' : 'Register FIR')}
+          onClick={() => setStatusFilter(statusFilter === 'Registered FIR' ? '' : 'Registered FIR')}
           className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-medium transition-all flex-shrink-0 cursor-pointer ${
-            statusFilter === 'Register FIR'
+            statusFilter === 'Registered FIR'
               ? 'bg-rose-700 text-white shadow-xs font-semibold'
               : 'bg-white/80 hover:bg-rose-50 text-rose-900 border border-rose-200'
           }`}
         >
           <AlertCircle className="w-3 h-3" />
-          Register FIR
+          Registered FIR
           {statusCounts.fir > 0 && (
             <span className="text-[10.5px] px-1.5 py-0.2 rounded-full font-bold bg-rose-100 text-rose-900">
               {statusCounts.fir}

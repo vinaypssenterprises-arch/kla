@@ -2,12 +2,29 @@ const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 const prisma = new PrismaClient();
 
+/* Starter data is written only into an EMPTY table or master category (a fresh install).
+ * This seed runs on every start of the backend container, so anything an administrator removes
+ * or renames in Masters must not be put back here. (It used to re-create missing rows on every
+ * start — that is how deleted districts and the "Register FIR" PE status kept coming back.) */
+
+// The 32 Lokayukta units (SP units) of the project, with their short codes
 const DISTRICTS = [
-  "Bagalkote", "Ballari", "Belagavi", "Bengaluru Rural", "Bengaluru Urban", "Bidar",
-  "Chamarajanagar", "Chikkaballapura", "Chikkamagaluru", "Chitradurga", "Dakshina Kannada", "Davanagere",
-  "Dharwad", "Gadag", "Hassan", "Haveri", "Kalaburagi", "Kodagu", "Kolar", "Koppal", "Mandya", "Mysuru",
-  "Raichur", "Ramanagara", "Shivamogga", "Tumakuru", "Udupi", "Uttara Kannada", "Vijayapura", "Vijayanagara",
-  "Yadgir"
+  { name: 'Bengaluru City 1', shortName: 'BLC1' }, { name: 'Bengaluru City 2', shortName: 'BLC2' },
+  { name: 'Bengaluru Rural', shortName: 'BNR' }, { name: 'Bengaluru South', shortName: 'BLS' },
+  { name: 'Bagalkote', shortName: 'BGK' }, { name: 'Ballari', shortName: 'BAL' },
+  { name: 'Belagavi', shortName: 'BGV' }, { name: 'Bidar', shortName: 'BDR' },
+  { name: 'Chamarajanagar', shortName: 'CHN' }, { name: 'Chikkaballapura', shortName: 'CKB' },
+  { name: 'Chikkamagaluru', shortName: 'CKM' }, { name: 'Chitradurga', shortName: 'CHD' },
+  { name: 'Davanagere', shortName: 'DVG' }, { name: 'Dharwad', shortName: 'DRW' },
+  { name: 'Gadag', shortName: 'GDG' }, { name: 'Hassan', shortName: 'HSN' },
+  { name: 'Haveri', shortName: 'HVR' }, { name: 'Kalaburagi', shortName: 'KLB' },
+  { name: 'Karwar', shortName: 'KWR' }, { name: 'Kodagu', shortName: 'KDG' },
+  { name: 'Kolar', shortName: 'KLR' }, { name: 'Koppal', shortName: 'KPL' },
+  { name: 'Mandya', shortName: 'MDY' }, { name: 'Mangalore', shortName: 'MLR' },
+  { name: 'Mysuru', shortName: 'MYS' }, { name: 'Raichur', shortName: 'RCR' },
+  { name: 'Shivamogga', shortName: 'SMG' }, { name: 'Tumakuru', shortName: 'TMK' },
+  { name: 'Udupi', shortName: 'UDP' }, { name: 'Vijayanagara', shortName: 'VJN' },
+  { name: 'Vijayapura', shortName: 'VJP' }, { name: 'Yadgir', shortName: 'YDG' }
 ];
 
 async function seedAdmin() {
@@ -43,12 +60,10 @@ async function seedAdmin() {
 }
 
 async function seedDistricts() {
-  for (const name of DISTRICTS) {
-    await prisma.district.upsert({
-      where: { name },
-      update: {},
-      create: { name }
-    });
+  const existing = await prisma.district.count();
+  if (existing > 0) return;
+  for (const d of DISTRICTS) {
+    await prisma.district.create({ data: d });
   }
   console.log(`Seeded ${DISTRICTS.length} districts`);
 }
@@ -59,7 +74,7 @@ async function seedDistricts() {
 // Masters — no invented data. Department / Sub Department are seeded from
 // the standard Karnataka government department directory below.
 const MASTER_ITEMS = {
-  peStatus: ["PE Pending", "Register FIR", "Recommended to DE", "Close"],
+  peStatus: ["PE Pending", "Registered FIR", "Recommended to DE", "Close", "High Court Stay"],
   proposalStatus: ["Returned with remarks", "Accept"],
   // Special Public Prosecutors handling Lokayukta matters before the High Court
   spp: [
@@ -72,21 +87,16 @@ const MASTER_ITEMS = {
 };
 
 async function seedMasterItems() {
-  let count = 0;
+  const seeded = [];
   for (const [category, names] of Object.entries(MASTER_ITEMS)) {
+    const existing = await prisma.masterItem.count({ where: { category } });
+    if (existing > 0) continue;
     for (const name of names) {
-      const existing = await prisma.masterItem.findFirst({
-        where: { category, name }
-      });
-      if (!existing) {
-        await prisma.masterItem.create({
-          data: { category, name, isActive: true }
-        });
-        count++;
-      }
+      await prisma.masterItem.create({ data: { category, name, isActive: true } });
     }
+    seeded.push(`${category} (${names.length})`);
   }
-  console.log(`Seeded ${count} master items (${Object.keys(MASTER_ITEMS).join(', ')})`);
+  if (seeded.length) console.log(`Seeded master items: ${seeded.join(', ')}`);
 }
 
 // Starter staff designations, in rank order. Staff Strength lists designations by creation time,
@@ -539,6 +549,8 @@ const DEPARTMENTS = {
 };
 
 async function seedDepartments() {
+  const existing = await prisma.masterItem.count({ where: { category: 'department' } });
+  if (existing > 0) return;
   let deptCount = 0;
   let subDeptCount = 0;
 

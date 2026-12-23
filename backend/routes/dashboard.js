@@ -29,7 +29,7 @@ router.get('/stats', async (req, res) => {
       prisma.petition.count({ where: petitionFilter }),
       prisma.petition.count({ where: { ...petitionFilter, proposalStatus: 'Accept' } }),
       prisma.respondent.count({ where: { ...(petitionFilter.district ? { petition: petitionFilter } : {}), permissionStatus: 'Obtain' } }),
-      prisma.petition.count({ where: { ...petitionFilter, peStatus: 'Register FIR' } }),
+      prisma.petition.count({ where: { ...petitionFilter, peStatus: { equals: 'Registered FIR', mode: 'insensitive' } } }),
       prisma.officer.count({ where: officerFilter })
     ]);
 
@@ -88,7 +88,7 @@ function normalizeDistrictName(rawName) {
   if (clean === 'MANGALORE' || clean === 'DAKSHINA KANNADA') return 'Mangalore';
   if (clean === 'MYSURU' || clean === 'MYSORE') return 'Mysuru';
   if (clean === 'RAICHUR') return 'Raichur';
-  if (clean === 'RAMANAGARA') return 'Ramanagara';
+  if (clean === 'RAMANAGARA') return 'Bengaluru South'; // Ramanagara district was renamed Bengaluru South
   if (clean === 'SHIVAMOGGA') return 'Shivamogga';
   if (clean === 'TUMAKURU' || clean === 'TUMKUR') return 'Tumakuru';
   if (clean === 'UDUPI') return 'Udupi';
@@ -132,8 +132,8 @@ function getPetitionDate(p) {
 function normalizePeStatus(raw) {
   if (!raw) return '';
   const s = raw.trim().toLowerCase();
-  if (s === 'registered fir' || s === 'registeredfir') return 'Registered FIR';
-  if (s === 'register fir' || s === 'registerfir' || s === 'fir') return 'Register FIR';
+  // "Register FIR" was the same status as "Registered FIR"
+  if (s === 'registered fir' || s === 'registeredfir' || s === 'register fir' || s === 'registerfir' || s === 'fir') return 'Registered FIR';
   if (s === 'pe pending' || s === 'pepending' || s === 'pending') return 'PE Pending';
   if (s === 'recommended to de' || s.includes('de') || s.includes('departmental')) return 'Recommended to DE';
   if (s === 'close' || s === 'closed' || s === 'drop' || s === 'disposed') return 'Close';
@@ -240,7 +240,6 @@ router.get('/reports', async (req, res) => {
 
     const PE_KEYS = [
       'Registered FIR',
-      'Register FIR',
       'PE Pending',
       'Recommended to DE',
       'Close',
@@ -259,7 +258,6 @@ router.get('/reports', async (req, res) => {
         pendingWithCA: 0,
         peBreakdown: {
           'Registered FIR': 0,
-          'Register FIR': 0,
           'PE Pending': 0,
           'Recommended to DE': 0,
           'Close': 0,
@@ -284,7 +282,6 @@ router.get('/reports', async (req, res) => {
           pendingWithCA: 0,
           peBreakdown: {
             'Registered FIR': 0,
-            'Register FIR': 0,
             'PE Pending': 0,
             'Recommended to DE': 0,
             'Close': 0,
@@ -411,7 +408,6 @@ router.get('/reports', async (req, res) => {
       pendingWithCA: 0,
       peBreakdown: {
         'Registered FIR': 0,
-        'Register FIR': 0,
         'PE Pending': 0,
         'Recommended to DE': 0,
         'Close': 0,
@@ -471,10 +467,8 @@ router.get('/analytics', async (req, res) => {
     const targetDistrict = scopeNames && scopeNames.length === 1 ? scopeNames[0] : (isGlobalUser ? requested : '');
     const myIds = isGlobalUser ? null : userDistrictIds(req.user);
 
-    const { timeframe } = req.query;
-
-    // Cache analytics results — expensive query, 60s TTL per filter combo
-    const cacheKey = `analytics:${scopeNames ? [...scopeNames].map(n => n.toLowerCase()).sort().join(',') : 'ALL'}:${timeframe || 'all'}`;
+    // Cache analytics results — expensive query, 60s TTL per district scope
+    const cacheKey = `analytics:v3:${scopeNames ? [...scopeNames].map(n => n.toLowerCase()).sort().join(',') : 'ALL'}`;
     const cached = await redisClient.get(cacheKey);
     if (cached) return res.json(JSON.parse(cached));
 
@@ -484,15 +478,6 @@ router.get('/analytics', async (req, res) => {
     if (scopeNames) {
       Object.assign(petitionWhere, districtNameWhere(scopeNames));
       officerWhere.district = districtNameWhere(scopeNames, 'name');
-    }
-
-    if (timeframe && timeframe !== 'all') {
-      const now = new Date();
-      let days = 30;
-      if (timeframe === '90d') days = 90;
-      if (timeframe === '1y') days = 365;
-      const cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-      petitionWhere.createdAt = { gte: cutoff };
     }
 
     // Fetch all petitions matching criteria with respondents
@@ -532,20 +517,8 @@ router.get('/analytics', async (req, res) => {
     let proposalsSanctionsObtained = 0;
     let proposalsSanctionsRejected = 0;
     let proposalsFirRegistered = 0;
-    let proposalsRegisterFir = 0;
 
     let respondentsTotal = 0;
-    let respondentsSentToCA = 0;
-    let respondentsNotSentToCA = 0;
-    let respondentsBackToDist = 0;
-    let respondentsPendingWithCA = 0;
-    let respondentsObtained = 0;
-    let respondentsRejected = 0;
-    let respondentsFirRegistered = 0;
-    let respondentsRegisterFir = 0;
-    let respondentsPePending = 0;
-    let respondentsClosed = 0;
-    let respondentsHCStay = 0;
 
     const departmentCounts = {};
     const permissionStatusCounts = {
@@ -553,7 +526,6 @@ router.get('/analytics', async (req, res) => {
       'Awaiting Sanction (Pending)': 0,
       'Permission Rejected': 0
     };
-    const peStatusCounts = {};
     const proposalStatusCounts = {};
     const nowMs = Date.now();
     const caAgingList = []; // Only cases/respondents awaiting decision from CA
@@ -588,12 +560,8 @@ router.get('/analytics', async (req, res) => {
       if (isPeAction) proposalsPeActionTaken++;
 
       if (isSentToCA) {
+        // "FIR Registered" = the Registered FIR column of the Reports page
         if (peNorm === 'Registered FIR') proposalsFirRegistered++;
-        else if (peNorm === 'Register FIR') proposalsRegisterFir++;
-      }
-
-      if (peNorm) {
-        peStatusCounts[peNorm] = (peStatusCounts[peNorm] || 0) + 1;
       }
 
       const pKey = isReturned ? 'Returned to District' : (isSentToCA ? 'Sent to CA' : 'Pending at HQ');
@@ -618,28 +586,11 @@ router.get('/analytics', async (req, res) => {
         const rHasDate = Boolean(rSentDate && String(rSentDate).trim() !== '');
         const rStat = (r.permissionStatus || 'Pending').toLowerCase();
 
-        if (isReturned) {
-          respondentsBackToDist++;
-        } else if (!rHasDate) {
-          respondentsNotSentToCA++;
-        } else {
-          respondentsSentToCA++;
-          if (rStat === 'obtain') {
-            respondentsObtained++;
-            permissionStatusCounts['Permission Obtained']++;
-          } else if (rStat === 'reject') {
-            respondentsRejected++;
-            permissionStatusCounts['Permission Rejected']++;
-          } else {
-            respondentsPendingWithCA++;
-            permissionStatusCounts['Awaiting Sanction (Pending)']++;
-          }
-
-          if (peNorm === 'Registered FIR') respondentsFirRegistered++;
-          else if (peNorm === 'Register FIR') respondentsRegisterFir++;
-          else if (peNorm === 'PE Pending') respondentsPePending++;
-          else if (peNorm === 'Close') respondentsClosed++;
-          else if (peNorm === 'High Court Stay') respondentsHCStay++;
+        // Permission chart: accused whose proposal has gone to the CA
+        if (!isReturned && rHasDate) {
+          if (rStat === 'obtain') permissionStatusCounts['Permission Obtained']++;
+          else if (rStat === 'reject') permissionStatusCounts['Permission Rejected']++;
+          else permissionStatusCounts['Awaiting Sanction (Pending)']++;
         }
 
         // Add to CA Watchlist if sent to CA and pending decision
@@ -676,8 +627,6 @@ router.get('/analytics', async (req, res) => {
     // Aging Counts
     const criticalPetitionCount = pendingPetitionsAging.filter(d => d >= 60).length;
     const warningPetitionCount = pendingPetitionsAging.filter(d => d >= 30 && d < 60).length;
-    const criticalRespondentCount = caAgingList.filter(c => c.daysPending >= 60).length;
-    const warningRespondentCount = caAgingList.filter(c => c.daysPending >= 30 && c.daysPending < 60).length;
 
     // District-wise comparative breakdown
     const districtPetitionsMap = {};
@@ -720,12 +669,6 @@ router.get('/analytics', async (req, res) => {
       value
     }));
 
-    // PE Status Breakdown Array for Charts
-    const peChartData = Object.entries(peStatusCounts).map(([name, value]) => ({
-      name,
-      value
-    }));
-
     // Monthly Timeline Trend (Last 6 calendar months)
     const monthsMap = {};
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -760,38 +703,6 @@ router.get('/analytics', async (req, res) => {
 
     const monthlyTrends = Object.values(monthsMap);
 
-    // Pipeline Funnel data for Proposals
-    const pipelineFunnel = [
-      { step: '1. Petitions Registered', count: totalPetitions, color: '#3B82F6', percentage: 100 },
-      { step: '2. Proposals Sent to CA', count: proposalsSentToCA, color: '#8B5CF6', percentage: totalPetitions ? Math.round((proposalsSentToCA / totalPetitions) * 100) : 0 },
-      { step: '3. Sanctions Obtained', count: proposalsSanctionsObtained, color: '#10B981', percentage: totalPetitions ? Math.round((proposalsSanctionsObtained / totalPetitions) * 100) : 0 },
-      { step: '4. PE Action Taken', count: proposalsPeActionTaken, color: '#F59E0B', percentage: totalPetitions ? Math.round((proposalsPeActionTaken / totalPetitions) * 100) : 0 },
-      { step: '5. FIRs Registered', count: (proposalsFirRegistered + proposalsRegisterFir), color: '#EF4444', percentage: totalPetitions ? Math.round(((proposalsFirRegistered + proposalsRegisterFir) / totalPetitions) * 100) : 0 }
-    ];
-
-    // Pipeline Funnel data for Respondents
-    const respondentsPipelineFunnel = [
-      { step: '1. Accused Registered', count: respondentsTotal, color: '#3B82F6', percentage: 100 },
-      { step: '2. Accused Sent to CA', count: respondentsSentToCA, color: '#8B5CF6', percentage: respondentsTotal ? Math.round((respondentsSentToCA / respondentsTotal) * 100) : 0 },
-      { step: '3. CA Sanctions Obtained', count: respondentsObtained, color: '#10B981', percentage: respondentsTotal ? Math.round((respondentsObtained / respondentsTotal) * 100) : 0 },
-      { step: '4. PE Outcome Decided', count: (respondentsFirRegistered + respondentsRegisterFir + respondentsPePending + respondentsClosed + respondentsHCStay), color: '#F59E0B', percentage: respondentsTotal ? Math.round(((respondentsFirRegistered + respondentsRegisterFir + respondentsPePending + respondentsClosed + respondentsHCStay) / respondentsTotal) * 100) : 0 },
-      { step: '5. FIRs Registered', count: (respondentsFirRegistered + respondentsRegisterFir), color: '#EF4444', percentage: respondentsTotal ? Math.round(((respondentsFirRegistered + respondentsRegisterFir) / respondentsTotal) * 100) : 0 }
-    ];
-
-    // Recent Petitions list
-    const recentPetitions = petitions.slice(0, 7).map(p => ({
-      id: p.id,
-      petitionNo: p.petitionNo,
-      petitionerName: p.petitionerName,
-      district: p.district,
-      proposalStatus: p.proposalStatus || 'Pending',
-      peStatus: p.peStatus || 'Pending',
-      status: p.status,
-      respondentCount: p.respondents?.length || 0,
-      createdAt: p.createdAt
-    }));
-
-    const totalFir = proposalsFirRegistered + proposalsRegisterFir;
 
     const analyticsResult = {
       districts: allDistricts.map(d => d.name),
@@ -806,7 +717,7 @@ router.get('/analytics', async (req, res) => {
         pendingProposals: proposalsPendingWithCA,
         proposalsPendingWithCA,
         peActionTaken: proposalsPeActionTaken,
-        firRegistered: totalFir,
+        firRegistered: proposalsFirRegistered,
         proposalsSanctionsObtained,
         proposalsSanctionsRejected,
         totalOfficers: activeOfficers.length,
@@ -814,35 +725,14 @@ router.get('/analytics', async (req, res) => {
         warningPendingCount: warningPetitionCount,
         totalPendingCa: proposalsPendingWithCA, // Exact 181 proposals!
         
-        // Respondents / Accused
-        totalRespondents: respondentsTotal, // 1,005
-        respondentsSentToCA, // 906
-        respondentsNotSentToCA, // 21
-        respondentsBackToDist, // 78
-        respondentsPendingWithCA, // 610
-        permissionsObtained: respondentsObtained, // 259
-        permissionsPending: respondentsPendingWithCA, // 610
-        permissionsRejected: respondentsRejected, // 37
-        respondentsFirRegistered: (respondentsFirRegistered + respondentsRegisterFir),
-        respondentsCriticalPendingCount: criticalRespondentCount, // 565
-        respondentsWarningPendingCount: warningRespondentCount, // 35
-        totalPendingRespondents: respondentsPendingWithCA, // 610
-        
-        // Rates
-        acceptanceRate: totalPetitions ? Math.round((proposalsSentToCA / totalPetitions) * 100) : 0,
-        sanctionRate: proposalsSentToCA ? Math.round((proposalsSanctionsObtained / proposalsSentToCA) * 100) : 0,
-        firRate: totalPetitions ? Math.round((totalFir / totalPetitions) * 100) : 0,
-        permissionRate: respondentsSentToCA ? Math.round((respondentsObtained / respondentsSentToCA) * 100) : 0
+        // Accused public servants on record (shown on the module hub)
+        totalRespondents: respondentsTotal
       },
-      pipelineFunnel,
-      respondentsPipelineFunnel,
       districtBreakdown: districtBreakdown.filter(d => d.totalActivity > 0 || districtBreakdown.indexOf(d) < 10),
       topDepartments,
       permissionChartData,
-      peChartData,
       monthlyTrends,
-      statutoryAgingWatchlist: caAgingList.slice(0, 30),
-      recentPetitions
+      statutoryAgingWatchlist: caAgingList.slice(0, 30)
     };
 
     // Cache for 60 seconds

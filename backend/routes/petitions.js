@@ -881,7 +881,7 @@ router.get('/stats', async (req, res) => {
     });
     
     const firRegistered = await prisma.petition.count({
-      where: { ...where, peStatus: 'Register FIR' }
+      where: { ...where, peStatus: { equals: 'Registered FIR', mode: 'insensitive' } }
     });
 
     const stats = { totalPetitions, acceptedProposals, permissionsObtained, firRegistered };

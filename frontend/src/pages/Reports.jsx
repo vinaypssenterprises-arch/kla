@@ -15,177 +15,24 @@ import {
 } from 'lucide-react';
 import { exportDistrictProposalsStatisticsExcel, exportDistrictRespondentsStatisticsExcel, exportPetitionToPdf } from '../lib/exports';
 import { useToast } from '../components/ui/ToastProvider';
+import {
+  PREFERRED_DISTRICT_ORDER,
+  normalizeDistrictName,
+  getLocalDateString,
+  getPetitionDateStr,
+  getPetitionYear,
+  PE_STATUS_COLUMNS,
+  normalizePeStatus,
+  isPetitionSentBackToDist,
+  isPetitionSentToCA,
+  isPetitionNotSentToCA,
+  isPetitionObtained,
+  isPetitionRejected,
+  isPetitionPendingWithCA
+} from '../lib/petitionStats';
 
 const PALETTE = ['#7E2A34', '#A97B33', '#3C6E4F', '#1F2C48', '#A85A20', '#4B5878', '#6E6248', '#AA3A2E'];
 
-// Standard Karnataka Lokayukta Police Divisions / SP Units Order
-// Standard Karnataka Lokayukta Police Divisions / SP Units Order
-const PREFERRED_DISTRICT_ORDER = [
-  'Bengaluru City 1', 'Bengaluru City 2', 'Bengaluru Rural', 'Bengaluru South',
-  'Bagalkote', 'Ballari', 'Belagavi', 'Bidar', 'Chamarajanagar',
-  'Chikkaballapura', 'Chikkamagaluru', 'Chitradurga', 'Davanagere', 'Dharwad',
-  'Gadag', 'Hassan', 'Haveri', 'Kalaburagi', 'Karwar', 'Kodagu', 'Kolar',
-  'Koppal', 'Mandya', 'Mangalore', 'Mysuru', 'Raichur', 'Shivamogga',
-  'Tumakuru', 'Udupi', 'Vijayanagara', 'Vijayapura', 'Yadgir'
-];
-
-function normalizeDistrictName(rawName) {
-  if (!rawName) return 'OTHER';
-  const clean = rawName.trim().toUpperCase();
-  if (clean.includes('SP-1') || clean.includes('SP 1') || clean === 'SP1 BNG CITY' || clean === 'BENGALURU CITY 1' || clean === 'BANGALORE CITY 1') return 'Bengaluru City 1';
-  if (clean.includes('SP-2') || clean.includes('SP 2') || clean === 'SP2 BNG CITY' || clean === 'BENGALURU CITY 2' || clean === 'BANGALORE CITY 2') return 'Bengaluru City 2';
-  if (clean === 'BENGALURU URBAN' || clean === 'BANGALORE URBAN') return 'Bengaluru City 1';
-  if (clean === 'BENGALURU RURAL' || clean === 'BANGALORE RURAL') return 'Bengaluru Rural';
-  if (clean === 'BENGALURU SOUTH' || clean === 'BANGALORE SOUTH') return 'Bengaluru South';
-  if (clean === 'BAGALKOTE' || clean === 'BAGALKOT') return 'Bagalkote';
-  if (clean === 'BELAGAVI' || clean === 'BELGAVI') return 'Belagavi';
-  if (clean === 'BALLARI' || clean === 'BELLARY') return 'Ballari';
-  if (clean === 'BIDAR') return 'Bidar';
-  if (clean === 'CHAMARAJANAGAR' || clean === 'CHAMRAJNAGAR') return 'Chamarajanagar';
-  if (clean === 'CHIKKABALLAPURA' || clean === 'CHIKKABALLAPUR') return 'Chikkaballapura';
-  if (clean === 'CHIKKAMAGALURU' || clean === 'CHIKKAMAGALUR') return 'Chikkamagaluru';
-  if (clean === 'CHITRADURGA') return 'Chitradurga';
-  if (clean === 'DAVANAGERE' || clean === 'DAVANGERE') return 'Davanagere';
-  if (clean === 'DHARWAD') return 'Dharwad';
-  if (clean === 'GADAG') return 'Gadag';
-  if (clean === 'HASSAN') return 'Hassan';
-  if (clean === 'HAVERI') return 'Haveri';
-  if (clean === 'HOSPET' || clean === 'VIJAYANAGARA') return 'Vijayanagara';
-  if (clean === 'KALABURAGI' || clean === 'KALBURGI') return 'Kalaburagi';
-  if (clean === 'KARWAR' || clean === 'UTTARA KANNADA') return 'Karwar';
-  if (clean === 'KODAGU') return 'Kodagu';
-  if (clean === 'KOLAR') return 'Kolar';
-  if (clean === 'KOPPAL') return 'Koppal';
-  if (clean === 'MANDYA') return 'Mandya';
-  if (clean === 'MANGALORE' || clean === 'DAKSHINA KANNADA') return 'Mangalore';
-  if (clean === 'MYSURU' || clean === 'MYSORE') return 'Mysuru';
-  if (clean === 'RAICHUR') return 'Raichur';
-  if (clean === 'RAMANAGARA') return 'Ramanagara';
-  if (clean === 'SHIVAMOGGA') return 'Shivamogga';
-  if (clean === 'TUMAKURU' || clean === 'TUMKUR') return 'Tumakuru';
-  if (clean === 'UDUPI') return 'Udupi';
-  if (clean === 'VIJAYAPURA' || clean === 'BIJAPUR') return 'Vijayapura';
-  if (clean === 'YADGIR') return 'Yadgir';
-  if (clean === 'HEAD OFFICE') return 'Head Office';
-  return rawName.trim();
-}
-
-function getLocalDateString(d) {
-  if (!d) return '';
-  const dateObj = typeof d === 'string' ? new Date(d) : d;
-  if (isNaN(dateObj.getTime())) return '';
-  const year = dateObj.getFullYear();
-  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const day = String(dateObj.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function getPetitionDateStr(p) {
-  if (p.proposalSentDate) {
-    const s = getLocalDateString(p.proposalSentDate);
-    if (s) return s;
-  }
-  if (p.createdAt) {
-    const s = getLocalDateString(p.createdAt);
-    if (s) return s;
-  }
-  return getLocalDateString(new Date());
-}
-
-function getPetitionYear(p) {
-  if (p.petitionNo && typeof p.petitionNo === 'string') {
-    const m = p.petitionNo.match(/\/(\d{4})$/);
-    if (m) {
-      const y = parseInt(m[1], 10);
-      if (y >= 2000 && y <= 2099) return y;
-    }
-  }
-  if (p.proposalSentDate) {
-    const d = new Date(p.proposalSentDate);
-    if (!isNaN(d.getTime())) return d.getFullYear();
-  }
-  if (p.createdAt) {
-    const d = new Date(p.createdAt);
-    if (!isNaN(d.getTime())) return d.getFullYear();
-  }
-  return new Date().getFullYear();
-}
-
-export const PE_STATUS_COLUMNS = [
-  'Registered FIR',
-  'Register FIR',
-  'PE Pending',
-  'Recommended to DE',
-  'Close',
-  'High Court Stay'
-];
-
-export function normalizePeStatus(status) {
-  if (!status) return '';
-  const s = String(status).trim().toLowerCase();
-  if (s === 'registered fir' || s === 'fir registered') return 'Registered FIR';
-  if (s === 'register fir') return 'Register FIR';
-  if (s === 'pe pending' || s === 'pending pe' || s === 'pe') return 'PE Pending';
-  if (s === 'recommended to de' || s.includes('recommend') || s.includes('de')) return 'Recommended to DE';
-  if (s === 'close' || s === 'closed') return 'Close';
-  if (s === 'high court stay' || s.includes('stay')) return 'High Court Stay';
-  return status.trim();
-}
-
-export function hasDateSentToCA(p) {
-  if (!p) return false;
-  if (p.proposalSentDate != null && String(p.proposalSentDate).trim() !== '') return true;
-  if (p.respondents && p.respondents.some(r => r.permissionSentDate != null && String(r.permissionSentDate).trim() !== '')) return true;
-  return false;
-}
-
-export function isPetitionSentBackToDist(p) {
-  if (!p) return false;
-  const propStatus = (p.proposalStatus || '').trim().toLowerCase();
-  const pStatus = (p.status || '').trim();
-  return (
-    propStatus.includes('returned') ||
-    pStatus === '17A_RETURNED'
-  );
-}
-
-export function isPetitionSentToCA(p) {
-  if (!p) return false;
-  // If returned to district, it is not sent to CA
-  if (isPetitionSentBackToDist(p)) return false;
-  // Only if Date Sent to CA is updated/present:
-  return hasDateSentToCA(p);
-}
-
-export function isPetitionNotSentToCA(p) {
-  if (!p) return false;
-  // If returned to district with remarks, do not count under Not Sent to CA
-  if (isPetitionSentBackToDist(p)) return false;
-  return !isPetitionSentToCA(p);
-}
-
-export function isPetitionObtained(p) {
-  if (!p || !p.respondents) return false;
-  return p.respondents.some(r => 
-    (r.permissionStatus || '').trim().toLowerCase() === 'obtain'
-  );
-}
-
-export function isPetitionRejected(p) {
-  if (!p || !p.respondents) return false;
-  return p.respondents.some(r => 
-    (r.permissionStatus || '').trim().toLowerCase() === 'reject'
-  );
-}
-
-export function isPetitionPendingWithCA(p) {
-  if (!p) return false;
-  // Must be sent to CA
-  if (!isPetitionSentToCA(p)) return false;
-  // Pending until PE Status is updated:
-  const peStat = (p.peStatus || '').trim();
-  return peStat === '';
-}
 
 function SectionHeader({ icon: Icon, title, subtitle }) {
   return (
@@ -395,7 +242,6 @@ export default function Reports() {
       pendingWithCA: 0,
       peBreakdown: {
         'Registered FIR': 0,
-        'Register FIR': 0,
         'PE Pending': 0,
         'Recommended to DE': 0,
         'Close': 0,
@@ -508,7 +354,6 @@ export default function Reports() {
       pendingWithCA: 0,
       peBreakdown: {
         'Registered FIR': 0,
-        'Register FIR': 0,
         'PE Pending': 0,
         'Recommended to DE': 0,
         'Close': 0,
@@ -556,7 +401,6 @@ export default function Reports() {
       rejected: 0,
       peBreakdown: {
         'Registered FIR': 0,
-        'Register FIR': 0,
         'PE Pending': 0,
         'Recommended to DE': 0,
         'Close': 0,
@@ -678,7 +522,6 @@ export default function Reports() {
       rejected: 0,
       peBreakdown: {
         'Registered FIR': 0,
-        'Register FIR': 0,
         'PE Pending': 0,
         'Recommended to DE': 0,
         'Close': 0,
@@ -1579,7 +1422,7 @@ export default function Reports() {
                     }
                   </th>
                   <th
-                    colSpan={6}
+                    colSpan={5}
                     style={{ position: 'sticky', top: 0, zIndex: 15 }}
                     className="py-1.5 px-3 text-center tracking-wider uppercase bg-[#1A2E4C] border border-[#2A446C] text-amber-100 text-[11px]"
                   >
@@ -1645,13 +1488,6 @@ export default function Reports() {
                   </th>
                   <th
                     style={{ position: 'sticky', top: '30px', zIndex: 15, minWidth: '85px' }}
-                    className="py-1.5 px-2 text-center bg-orange-100/90 border border-orange-200 text-orange-950 font-semibold cursor-help"
-                    title="Preliminary Enquiry: Register FIR"
-                  >
-                    Register FIR
-                  </th>
-                  <th
-                    style={{ position: 'sticky', top: '30px', zIndex: 15, minWidth: '85px' }}
                     className="py-1.5 px-2 text-center bg-yellow-100/90 border border-yellow-200 text-yellow-950 font-semibold cursor-help"
                     title="Preliminary Enquiry: PE Pending"
                   >
@@ -1684,7 +1520,7 @@ export default function Reports() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={2 + historicalYears.length + 11} className="py-20 text-center text-ink-text-faint">
+                    <td colSpan={2 + historicalYears.length + 10} className="py-20 text-center text-ink-text-faint">
                       <div className="inline-flex items-center gap-2">
                         <RefreshCw className="w-4 h-4 animate-spin text-[#A97B33]" />
                         <span>Compiling district proposal matrix...</span>
@@ -1693,7 +1529,7 @@ export default function Reports() {
                   </tr>
                 ) : displayedRows.length === 0 ? (
                   <tr>
-                    <td colSpan={2 + historicalYears.length + 11} className="py-12 text-center text-ink-text-faint italic">
+                    <td colSpan={2 + historicalYears.length + 10} className="py-12 text-center text-ink-text-faint italic">
                       No district matched your criteria.
                     </td>
                   </tr>
@@ -1867,22 +1703,6 @@ export default function Reports() {
                               title={`Click to view ${row.peBreakdown['Registered FIR']} Registered FIR case${row.peBreakdown['Registered FIR'] > 1 ? 's' : ''} for ${row.district}`}
                             >
                               {row.peBreakdown['Registered FIR']}
-                            </button>
-                          )}
-                        </td>
-
-                        {/* Preliminary Enquiry: Register FIR */}
-                        <td className="py-1.5 px-2 border border-stone-300 text-center font-mono bg-orange-50/20">
-                          {(!row.peBreakdown || row.peBreakdown['Register FIR'] === 0) ? (
-                            <span className="text-stone-400 font-normal">0</span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenDrilldown(row.district, 'peStatus:Register FIR')}
-                              className="inline-block font-bold text-orange-950 bg-orange-100 hover:bg-orange-200 border border-orange-300 hover:border-orange-400 px-2 py-0.5 rounded shadow-2xs hover:scale-105 active:scale-95 transition cursor-pointer underline-offset-2 hover:underline"
-                              title={`Click to view ${row.peBreakdown['Register FIR']} Register FIR case${row.peBreakdown['Register FIR'] > 1 ? 's' : ''} for ${row.district}`}
-                            >
-                              {row.peBreakdown['Register FIR']}
                             </button>
                           )}
                         </td>
@@ -2081,19 +1901,6 @@ export default function Reports() {
                     </button>
                   </td>
                   <td
-                    style={{ position: 'sticky', bottom: 0, zIndex: 15, backgroundColor: '#FDEBD0' }}
-                    className="py-2.5 px-2 border border-stone-400 text-center font-mono text-orange-950 font-bold"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleOpenDrilldown('ALL', 'peStatus:Register FIR')}
-                      className="inline-block font-bold text-orange-950 bg-orange-200/80 hover:bg-orange-300/90 border border-orange-400 px-2.5 py-0.5 rounded shadow-2xs hover:scale-105 active:scale-95 transition cursor-pointer underline-offset-2 hover:underline"
-                      title={`Click to view all ${statsData.totals.peBreakdown?.['Register FIR'] || 0} Register FIR cases`}
-                    >
-                      {statsData.totals.peBreakdown?.['Register FIR'] || 0}
-                    </button>
-                  </td>
-                  <td
                     style={{ position: 'sticky', bottom: 0, zIndex: 15, backgroundColor: '#FCF3CF' }}
                     className="py-2.5 px-2 border border-stone-400 text-center font-mono text-yellow-950 font-bold"
                   >
@@ -2218,7 +2025,7 @@ export default function Reports() {
                     }
                   </th>
                   <th
-                    colSpan={6}
+                    colSpan={5}
                     style={{ position: 'sticky', top: 0, zIndex: 15 }}
                     className="py-1.5 px-3 text-center tracking-wider uppercase bg-[#1A2E4C] border border-[#2A446C] text-amber-100 text-[11px]"
                   >
@@ -2294,13 +2101,6 @@ export default function Reports() {
                     title="Respondents in cases where FIR was registered"
                   >
                     Registered FIR
-                  </th>
-                  <th
-                    style={{ position: 'sticky', top: '30px', zIndex: 15, minWidth: '85px' }}
-                    className="py-1.5 px-2 text-center bg-orange-100/80 border border-stone-300 text-orange-950 cursor-help"
-                    title="Respondents in cases where order to register FIR was issued"
-                  >
-                    Register FIR
                   </th>
                   <th
                     style={{ position: 'sticky', top: '30px', zIndex: 15, minWidth: '85px' }}
@@ -2498,22 +2298,6 @@ export default function Reports() {
                           title={`Click to view ${row.peBreakdown['Registered FIR']} respondents in Registered FIR cases for ${row.district}`}
                         >
                           {row.peBreakdown['Registered FIR']}
-                        </button>
-                      )}
-                    </td>
-
-                    {/* Preliminary Enquiry: Register FIR */}
-                    <td className="py-1 px-2 border border-stone-300 text-center font-mono bg-orange-50/20">
-                      {(!row.peBreakdown || row.peBreakdown['Register FIR'] === 0) ? (
-                        <span className="text-stone-300 font-normal">0</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenRespondentDrilldown(row.district, 'peStatus:Register FIR')}
-                          className="inline-block font-bold text-orange-950 bg-orange-100 hover:bg-orange-200 border border-orange-300 px-1.5 py-0.5 rounded shadow-2xs hover:scale-105 active:scale-95 transition cursor-pointer"
-                          title={`Click to view ${row.peBreakdown['Register FIR']} respondents in Register FIR cases for ${row.district}`}
-                        >
-                          {row.peBreakdown['Register FIR']}
                         </button>
                       )}
                     </td>
@@ -2735,19 +2519,6 @@ export default function Reports() {
                       title={`Click to view all ${respondentStatsData.totals.peBreakdown?.['Registered FIR'] || 0} respondents in Registered FIR cases`}
                     >
                       {respondentStatsData.totals.peBreakdown?.['Registered FIR'] || 0}
-                    </button>
-                  </td>
-                  <td
-                    style={{ position: 'sticky', bottom: 0, zIndex: 15, backgroundColor: '#FDEBD0' }}
-                    className="py-2.5 px-2 border border-stone-400 text-center font-mono text-orange-950 font-bold"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleOpenRespondentDrilldown('ALL', 'peStatus:Register FIR')}
-                      className="inline-block font-bold text-orange-950 bg-orange-200/80 hover:bg-orange-300 border border-orange-400 px-2.5 py-0.5 rounded shadow-2xs hover:scale-105 active:scale-95 transition cursor-pointer"
-                      title={`Click to view all ${respondentStatsData.totals.peBreakdown?.['Register FIR'] || 0} respondents in Register FIR cases`}
-                    >
-                      {respondentStatsData.totals.peBreakdown?.['Register FIR'] || 0}
                     </button>
                   </td>
                   <td

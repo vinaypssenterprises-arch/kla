@@ -66,7 +66,7 @@ const CATEGORIES = [
     singular: 'PE Status',
     apiCategory: 'peStatus',
     icon: Activity,
-    description: 'Preliminary Enquiry outcome statuses (PE Pending, Register FIR, Recommended to DE, Close) used in Stage 6.'
+    description: 'Preliminary Enquiry outcome statuses (PE Pending, Registered FIR, Recommended to DE, Close, High Court Stay) used in Stage 6.'
   },
   {
     key: 'proposal-status',

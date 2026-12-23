@@ -1,24 +1,22 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { apiFetch } from '../lib/api';
 import { isSingleDistrictUser, myDistrictNames } from '../lib/userDistricts';
-import {
-  Shield, RotateCw, Filter, Printer, AlertCircle, MapPin, FileText, Users, Clock, Send,
-  AlertTriangle, RotateCcw, FileSpreadsheet, Loader2
-} from 'lucide-react';
+import { Shield, RotateCw, Filter, AlertCircle, MapPin, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { exportPetitionsDepartmentWise } from '../lib/exports';
 import { useToast } from '../components/ui/ToastProvider';
 import StatCards from '../components/dashboard/StatCards';
-import PipelineFunnel from '../components/dashboard/PipelineFunnel';
+import DistrictWiseReport from '../components/dashboard/DistrictWiseReport';
 import AnalyticsCharts from '../components/dashboard/AnalyticsCharts';
 import StatutoryAgingWatchlist from '../components/dashboard/StatutoryAgingWatchlist';
-import RecentActivityFeed from '../components/dashboard/RecentActivityFeed';
+import {
+  normalizeDistrictName, orderDistrictNames, classifyPetition, summarizeProposals, PE_STATUS_COLUMNS
+} from '../lib/petitionStats';
 
 export default function DashboardHome() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
-  const [viewMode, setViewMode] = useState('proposals'); // 'proposals' | 'respondents'
 
   const role = localStorage.getItem('role');
   const isHeadOffice = localStorage.getItem('isHeadOffice') === '1';
@@ -29,10 +27,60 @@ export default function DashboardHome() {
   // One district → fixed to it; several → all of them by default, or pick one
   const pinned = isSingleDistrictUser() && !!userDistrict;
   const [selectedDistrict, setSelectedDistrict] = useState(pinned ? userDistrict : 'ALL');
-  const [timeframe, setTimeframe] = useState('all');
   const [currentTime, setCurrentTime] = useState(new Date());
   const [exportingDept, setExportingDept] = useState(false);
   const { showError, showSuccess } = useToast();
+
+  // Petitions for the cards and the district-wise report: the same data and rules as Reports
+  const [petitions, setPetitions] = useState([]);
+  const [dbDistricts, setDbDistricts] = useState([]);
+  const [petLoading, setPetLoading] = useState(true);
+  const [petError, setPetError] = useState(null);
+
+  const fetchPetitions = useCallback(async () => {
+    setPetError(null);
+    try {
+      const [petRes, distRes] = await Promise.all([apiFetch('/petitions?all=true'), apiFetch('/districts')]);
+      if (!petRes.ok) throw new Error(`Failed to load petitions: ${petRes.status}`);
+      const petJson = await petRes.json();
+      const distJson = distRes.ok ? await distRes.json() : [];
+      setPetitions(Array.isArray(petJson) ? petJson : (petJson.data || []));
+      setDbDistricts(Array.isArray(distJson) ? distJson : []);
+    } catch (err) {
+      console.error('Petitions load failure:', err);
+      setPetError('Could not load the petitions for the counts. Please refresh.');
+    } finally {
+      setPetLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPetitions();
+  }, [fetchPetitions]);
+
+  const allRecords = useMemo(() => {
+    const today = new Date();
+    return petitions.map(p => classifyPetition(p, today));
+  }, [petitions]);
+
+  const scopedRecords = useMemo(() => {
+    if (!selectedDistrict || selectedDistrict === 'ALL') return allRecords;
+    const target = normalizeDistrictName(selectedDistrict);
+    return allRecords.filter(r => r.district === target);
+  }, [allRecords, selectedDistrict]);
+
+  // Rows of the district-wise report, in the Reports page order
+  const districtOrder = useMemo(() => {
+    if (selectedDistrict && selectedDistrict !== 'ALL') return [normalizeDistrictName(selectedDistrict)];
+    return isGlobalUser ? orderDistrictNames(dbDistricts) : orderDistrictNames(null, myDistrictNames());
+  }, [selectedDistrict, isGlobalUser, dbDistricts]);
+
+  const summary = useMemo(() => summarizeProposals(scopedRecords), [scopedRecords]);
+  const peChartData = useMemo(() => PE_STATUS_COLUMNS.map(name => ({ name, value: summary.pe[name] })), [summary]);
+
+  const scopeLabel = selectedDistrict && selectedDistrict !== 'ALL'
+    ? `${selectedDistrict} District`
+    : (isGlobalUser ? 'All Districts (State-wide)' : 'All My Districts');
 
   // Clock update
   useEffect(() => {
@@ -48,9 +96,6 @@ export default function DashboardHome() {
       const params = new URLSearchParams();
       if (selectedDistrict && selectedDistrict !== 'ALL') {
         params.append('district', selectedDistrict);
-      }
-      if (timeframe && timeframe !== 'all') {
-        params.append('timeframe', timeframe);
       }
 
       const queryStr = params.toString() ? `?${params.toString()}` : '';
@@ -71,7 +116,7 @@ export default function DashboardHome() {
         setTimeout(() => setRefreshing(false), 400);
       }
     }
-  }, [selectedDistrict, timeframe]);
+  }, [selectedDistrict]);
 
   useEffect(() => {
     fetchAnalytics();
@@ -81,8 +126,7 @@ export default function DashboardHome() {
     setExportingDept(true);
     try {
       const { petitions } = await exportPetitionsDepartmentWise({
-        district: selectedDistrict && selectedDistrict !== 'ALL' ? selectedDistrict : '',
-        timeframe
+        district: selectedDistrict && selectedDistrict !== 'ALL' ? selectedDistrict : ''
       });
       showSuccess(`Department-wise Excel downloaded (${petitions} petitions).`);
     } catch (err) {
@@ -92,19 +136,6 @@ export default function DashboardHome() {
       setExportingDept(false);
     }
   };
-
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const scrollToWatchlist = () => {
-    const el = document.getElementById('statutory-watchlist');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    }
-  };
-
-  const overview = data?.overview || {};
 
   return (
     <div className="space-y-6 pb-12">
@@ -136,49 +167,8 @@ export default function DashboardHome() {
             </div>
           </div>
 
-          {/* Perspective Toggle & Action Buttons */}
+          {/* Clock & action buttons */}
           <div className="flex flex-wrap items-center gap-2.5 pt-2 lg:pt-0 border-t lg:border-t-0 border-rule/30">
-            {/* Proposals vs Respondents Toggle */}
-            <div className="inline-flex p-1 bg-parchment-2/90 rounded-xl border border-rule/60 shadow-2xs">
-              <button
-                type="button"
-                onClick={() => setViewMode('proposals')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  viewMode === 'proposals'
-                    ? 'bg-[#0000FE] text-white shadow-xs'
-                    : 'text-ink-text-soft hover:text-ink-text hover:bg-white/60'
-                }`}
-                title="View by 17-A Proposals & Petitions"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>Proposals</span>
-                <span className={`text-[10.5px] px-1.5 py-0.2 rounded font-mono font-bold ${
-                  viewMode === 'proposals' ? 'bg-white/20 text-white' : 'bg-parchment-3 text-ink-text'
-                }`}>
-                  {(overview.totalPetitions || 0).toLocaleString('en-IN')}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setViewMode('respondents')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  viewMode === 'respondents'
-                    ? 'bg-[#0000FE] text-white shadow-xs'
-                    : 'text-ink-text-soft hover:text-ink-text hover:bg-white/60'
-                }`}
-                title="View by Named Accused Public Servants"
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>Accused</span>
-                <span className={`text-[10.5px] px-1.5 py-0.2 rounded font-mono font-bold ${
-                  viewMode === 'respondents' ? 'bg-white/20 text-white' : 'bg-parchment-3 text-ink-text'
-                }`}>
-                  {(overview.totalRespondents || 0).toLocaleString('en-IN')}
-                </span>
-              </button>
-            </div>
-
             <div className="hidden sm:flex flex-col text-right px-2 border-l border-rule/40">
               <span className="text-[10px] text-ink-text-faint font-mono uppercase tracking-wider">Live Time</span>
               <span className="text-xs font-mono font-semibold text-ink-text">
@@ -187,7 +177,7 @@ export default function DashboardHome() {
             </div>
 
             <button
-              onClick={() => fetchAnalytics(true)}
+              onClick={() => { fetchAnalytics(true); fetchPetitions(); }}
               disabled={refreshing}
               title="Refresh intelligence feed"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-rule/80 text-ink-text hover:bg-parchment-2 hover:border-rule transition-all shadow-xs disabled:opacity-50"
@@ -199,7 +189,7 @@ export default function DashboardHome() {
             <button
               onClick={handleDepartmentExport}
               disabled={exportingDept}
-              title="Download all petitions grouped department-wise (follows the district & timeframe filters)"
+              title="Download all petitions grouped department-wise (follows the district filter)"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1F7A45] border border-[#1F7A45] text-white hover:bg-[#186438] transition-all shadow-xs disabled:opacity-60"
             >
               {exportingDept
@@ -208,18 +198,10 @@ export default function DashboardHome() {
               <span>{exportingDept ? 'Preparing...' : 'Department-wise Excel'}</span>
             </button>
 
-            <button
-              onClick={handlePrint}
-              title="Print executive summary"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-rule/80 text-ink-text hover:bg-parchment-2 hover:border-rule transition-all shadow-xs"
-            >
-              <Printer className="w-3.5 h-3.5 text-ink-text-soft" />
-              <span className="hidden sm:inline">Print Brief</span>
-            </button>
           </div>
         </div>
 
-        {/* Filter Toolbar (District Selector & Timeframe) */}
+        {/* District filter */}
         <div className="mt-4 pt-3.5 border-t border-rule/40 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-parchment-2/30 -mx-5 -mb-5 p-4 rounded-b-xl">
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-text mr-1">
@@ -257,75 +239,8 @@ export default function DashboardHome() {
               </button>
             )}
           </div>
-
-          {/* Timeframe pill tabs */}
-          <div className="flex items-center gap-1 bg-white p-1 rounded-lg border border-rule/60 self-start md:self-auto shadow-xs text-xs">
-            {[
-              { id: 'all', label: 'All Time' },
-              { id: '30d', label: 'Last 30 Days' },
-              { id: '90d', label: 'Last 90 Days' },
-              { id: '1y', label: 'Past Year' }
-            ].map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTimeframe(t.id)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${
-                  timeframe === t.id
-                    ? 'bg-[#0000FE] text-white font-bold shadow-xs'
-                    : 'text-ink-text-soft hover:text-ink-text hover:bg-parchment-2/50'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
-
-      {/* Executive Statutory Reconciliation Bar */}
-      {!loading && !error && data && (
-        <div className="bg-[#FFFDF7] border border-rule/60 rounded-xl px-4 py-3 shadow-soft flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="font-semibold text-ink-text">Statutory Reconciliation:</span>
-            <span className="text-ink-text-soft font-mono">
-              {viewMode === 'proposals'
-                ? `${overview.proposalsSentToCA || 0} Dispatched + ${overview.proposalsNotSentToCA || 0} Awaiting + ${overview.proposalsBackToDist || 0} Returned = ${(overview.totalPetitions || 0).toLocaleString('en-IN')} Total Proposals`
-                : `${overview.respondentsSentToCA || 0} Dispatched + ${overview.respondentsNotSentToCA || 0} Awaiting + ${overview.respondentsBackToDist || 0} Returned = ${(overview.totalRespondents || 0).toLocaleString('en-IN')} Total Accused`
-              }
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3 flex-wrap font-mono text-[11px]">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <Send className="w-3 h-3 text-emerald-600" />
-              <span>Dispatched:</span>
-              <strong>{viewMode === 'proposals' ? overview.proposalsSentToCA : overview.respondentsSentToCA}</strong>
-            </span>
-
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
-              <Clock className="w-3 h-3 text-blue-600" />
-              <span>Awaiting:</span>
-              <strong>{viewMode === 'proposals' ? overview.proposalsNotSentToCA : overview.respondentsNotSentToCA}</strong>
-            </span>
-
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-              <RotateCcw className="w-3 h-3 text-amber-600" />
-              <span>Returned:</span>
-              <strong>{viewMode === 'proposals' ? overview.proposalsBackToDist : overview.respondentsBackToDist}</strong>
-            </span>
-
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200">
-              <AlertTriangle className="w-3 h-3 text-rose-600" />
-              <span>Pending with CA:</span>
-              <strong>{viewMode === 'proposals' ? overview.proposalsPendingWithCA : overview.respondentsPendingWithCA}</strong>
-              <span className="text-[10px] text-rose-600 font-bold">
-                ({viewMode === 'proposals' ? overview.criticalPendingCount : overview.respondentsCriticalPendingCount} &gt;60d)
-              </span>
-            </span>
-          </div>
-        </div>
-      )}
 
       {/* Loading Skeleton */}
       {loading ? (
@@ -353,42 +268,43 @@ export default function DashboardHome() {
         </div>
       ) : (
         <>
-          {/* Section 1: Hero KPI Cards */}
+          {petError && (
+            <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-800 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600" />
+              <span>{petError}</span>
+            </div>
+          )}
+
+          {/* Section 1: Counts — same as the Reports page (Unit Proposals) */}
           <section>
-            <StatCards 
-              overview={data?.overview} 
-              viewMode={viewMode}
-              onFilterPendingCa={scrollToWatchlist} 
+            <StatCards summary={summary} loading={petLoading} />
+          </section>
+
+          {/* Section 2: District-wise report (From / To, report dropdown, petition-wise Excel) */}
+          <section>
+            <DistrictWiseReport
+              records={scopedRecords}
+              districtOrder={districtOrder}
+              scopeLabel={scopeLabel}
+              loading={petLoading}
             />
           </section>
 
-          {/* Section 2: Case Progression & Lifecycle Funnel */}
-          <section>
-            <PipelineFunnel 
-              pipeline={viewMode === 'respondents' ? data?.respondentsPipelineFunnel : data?.pipelineFunnel} 
-              viewMode={viewMode}
-            />
-          </section>
-
-          {/* Section 3: Interactive Recharts Visualizations */}
+          {/* Section 3: Charts */}
           <section>
             <AnalyticsCharts
               districtBreakdown={data?.districtBreakdown || []}
               monthlyTrends={data?.monthlyTrends || []}
               permissionChartData={data?.permissionChartData || []}
-              peChartData={data?.peChartData || []}
+              peChartData={peChartData}
               topDepartments={data?.topDepartments || []}
               onSelectDistrict={setSelectedDistrict}
             />
           </section>
 
-          {/* Section 4: Operational Intelligence & Audit Feed */}
-          <section className="space-y-6">
-            {/* Statutory CA Sanction Watchlist */}
+          {/* Section 4: Statutory CA Sanction Watchlist */}
+          <section>
             <StatutoryAgingWatchlist watchlist={data?.statutoryAgingWatchlist || []} />
-
-            {/* Recent Petitions Activity Feed */}
-            <RecentActivityFeed recentPetitions={data?.recentPetitions || []} />
           </section>
         </>
       )}
