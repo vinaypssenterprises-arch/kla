@@ -5,6 +5,7 @@
  * Pages import the export functions from here; each call resolves once the file is saved. */
 const excel = () => import('./exportExcel');
 const pdf = () => import('./exportPdf');
+const districtWise = () => import('./exportDistrictWise');
 const lazy = (load, name) => async (...args) => (await load())[name](...args);
 
 export const exportPetitionsToExcel = lazy(excel, 'exportPetitionsToExcel');
@@ -14,6 +15,7 @@ export const exportDistrictProposalsStatisticsExcel = lazy(excel, 'exportDistric
 export const exportDistrictRespondentsStatisticsExcel = lazy(excel, 'exportDistrictRespondentsStatisticsExcel');
 export const exportTabularReportExcel = lazy(excel, 'exportTabularReportExcel');
 export const exportCourtCasesToExcel = lazy(excel, 'exportCourtCasesToExcel');
+export const exportDistrictWiseWorkbook = lazy(districtWise, 'exportDistrictWiseWorkbook');
 
 export const exportPetitionToPdf = lazy(pdf, 'exportPetitionToPdf');
 export const exportOfficerProfileToPdf = lazy(pdf, 'exportOfficerProfileToPdf');

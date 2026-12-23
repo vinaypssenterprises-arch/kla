@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TableProperties, FileSpreadsheet, Loader2, X, Info, CalendarRange } from 'lucide-react';
-import { exportTabularReportExcel } from '../../lib/exports';
+import { exportDistrictWiseWorkbook } from '../../lib/exports';
 import { useToast } from '../ui/ToastProvider';
 import {
   REPORT_TYPES, CA_STATUS_LABELS, buildDistrictWiseReport, inDateRange
@@ -46,8 +46,6 @@ export default function DistrictWiseReport({ records = [], districtOrder = [], s
   const periodLabel = from || to
     ? `${from ? fmtIso(from) : 'Beginning'} to ${to ? fmtIso(to) : 'Today'}`
     : 'All years';
-  // A 4-month column in the table: the petition list then shows Pending Since / Days
-  const aged = report.columns.some(c => c.aged);
   const grouped = report.columns.some(c => c.group);
 
   useEffect(() => {
@@ -98,63 +96,20 @@ export default function DistrictWiseReport({ records = [], districtOrder = [], s
     };
   };
 
+  // The full workbook: summary, this table, its petitions, every count, CA pending age,
+  // department-wise, all petitions and the accused — counted petition-wise
   const handleExcel = async () => {
     setExporting(true);
     try {
-      const countCols = report.columns.map(c => ({ key: c.key, header: c.header, width: 14, group: c.group }));
-      const rows = report.rows.map((r, i) => ({
-        sl: i + 1,
-        label: r.label,
-        ...Object.fromEntries(report.columns.map(c => [c.key, r.cells[c.key].length]))
-      }));
-      const totalsRow = {
-        sl: '',
-        label: byDept ? 'Total (each petition once)' : 'Total',
-        ...Object.fromEntries(report.columns.map(c => [c.key, report.total.cells[c.key].length]))
-      };
-      const listed = inTableOrder(report.total.cells[report.mainColumn]);
-      const petitionCols = [
-        { key: 'sl', header: 'Sl. No.', width: 7 },
-        { key: 'district', header: 'District', width: 18, align: 'left' },
-        { key: 'petitionNo', header: 'Petition No.', width: 20, align: 'left', bold: true },
-        { key: 'petitioner', header: 'Petitioner', width: 26, align: 'left', wrap: true },
-        ...(byDept ? [{ key: 'departments', header: 'Department(s) of the Accused', width: 32, align: 'left', wrap: true }] : []),
-        { key: 'sentDate', header: 'Date Sent to CA', width: 14 },
-        { key: 'accused', header: 'No. of Accused', width: 10 },
-        { key: 'obtained', header: 'Obtained', width: 10 },
-        { key: 'rejected', header: 'Rejected', width: 10 },
-        { key: 'pending', header: 'Pending', width: 10 },
-        { key: 'decision', header: 'CA Decision', width: 16 },
-        { key: 'pe', header: 'PE Status', width: 16 },
-        ...(aged ? [
-          { key: 'since', header: 'Pending Since', width: 14 },
-          { key: 'days', header: 'Days Pending', width: 10 },
-          { key: 'over', header: 'Pending Period', width: 18 }
-        ] : [])
-      ];
-      await exportTabularReportExcel({
-        bannerTitle: 'KARNATAKA LOKAYUKTA · SECTION 17-A PROPOSALS',
-        reportTitle: `${byDept ? 'Department' : 'District'}-wise Report — ${report.type.label} (count petition-wise)`,
-        sheetName: byDept ? 'Department-wise' : 'District-wise',
-        scopeLabel: `${scopeLabel}   ·   Period: ${periodLabel}`,
-        columns: [
-          { key: 'sl', header: 'Sl. No.', width: 7 },
-          { key: 'label', header: rowHeader, width: byDept ? 40 : 22, align: 'left', bold: true, wrap: byDept },
-          ...countCols
-        ],
-        rows,
-        totalsRow,
-        extraSheets: [{
-          sheetName: 'Petitions',
-          reportTitle: `Petitions counted — ${report.type.label} (${listed.length})`,
-          columns: petitionCols,
-          rows: listed.map((s, i) => petitionLine({ ...s, department: null }, i)),
-          freezeColumns: 3
-        }],
-        fileSlug: byDept ? 'Department_wise_Report' : `District_wise_${report.type.label.replace(/[^A-Za-z0-9]+/g, '_')}`,
-        freezeColumns: 2
+      const scoped = records.filter(r => inDateRange(r, from, to));
+      const result = await exportDistrictWiseWorkbook({
+        records: scoped,
+        typeKey,
+        districtOrder,
+        scopeLabel,
+        periodLabel
       });
-      showSuccess(`Excel downloaded — ${report.type.label}, ${listed.length} petitions.`);
+      showSuccess(`Excel downloaded — ${report.type.label}: ${result.sheets} sheets, ${result.petitions.toLocaleString('en-IN')} petitions.`);
     } catch (err) {
       console.error('District-wise export failed:', err);
       showError('Failed to export the report.');

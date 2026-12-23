@@ -77,7 +77,7 @@ const pxHumanize = (code) =>
   pxTxt(code).replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
 const pxStage = (code) => PX_STAGES.find((s) => s.code === code);
-const pxStageLabel = (code) => (pxStage(code) ? pxStage(code).label : pxHumanize(code));
+export const pxStageLabel = (code) => (pxStage(code) ? pxStage(code).label : pxHumanize(code));
 const pxStageTone = (code) => (pxStage(code) ? pxStage(code).tone : 'neutral');
 const pxActionLabel = (code) => PX_ACTIONS[code] || pxHumanize(code);
 

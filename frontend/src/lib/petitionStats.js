@@ -267,6 +267,22 @@ export function isPendingOverLimit(since, today = new Date()) {
   return getLocalDateString(today) > getLocalDateString(addMonths(since, PENDING_LIMIT_MONTHS));
 }
 
+/* How long the CA decision has been awaited, in bands, with the same rule as above:
+ *   lt4   – up to 4 months (the "Less than 4 months" column)
+ *   4to6  – more than 4, up to 6 months
+ *   6to12 – more than 6, up to 12 months
+ *   gt12  – more than 1 year
+ * 4to6 + 6to12 + gt12 = the "More than 4 months" column. */
+export function pendingAgeBand(since, today = new Date()) {
+  if (!since) return null;
+  const t = getLocalDateString(today);
+  const past = (months) => t > getLocalDateString(addMonths(since, months));
+  if (!past(PENDING_LIMIT_MONTHS)) return 'lt4';
+  if (!past(6)) return '4to6';
+  if (!past(12)) return '6to12';
+  return 'gt12';
+}
+
 export function daysBetween(from, to = new Date()) {
   if (!from) return null;
   const a = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
@@ -298,7 +314,7 @@ export function classifyPetition(p, today = new Date()) {
   const departments = [...groups.entries()].map(([key, { name, list }]) => {
     const dca = caDecisionOf(list);
     const dSince = awaiting(dca) ? pendingSinceDate(p, list) : null;
-    return { key, name, ca: dca, since: dSince, over: isPendingOverLimit(dSince, today) };
+    return { key, name, ca: dca, since: dSince, over: isPendingOverLimit(dSince, today), band: pendingAgeBand(dSince, today) };
   });
 
   const pe = sent ? normalizePeStatus(p.peStatus) : '';
@@ -317,6 +333,7 @@ export function classifyPetition(p, today = new Date()) {
     ca,
     since,
     over: isPendingOverLimit(since, today),
+    band: pendingAgeBand(since, today),
     departments
   };
 }
@@ -342,23 +359,42 @@ export function summarizeProposals(records) {
   return s;
 }
 
-// A count column: which petitions (or a department's accused, in Department Wise) it counts
+/* A count column: which petitions (or a department's accused, in Department Wise) it counts.
+ * `s` is one counted subject: { rec, ca, since, over, band, pe, department }.
+ * Every CA / PE column counts only proposals Sent to CA. */
+const awaitingCA = (s) => s.ca.status === 'pending' || s.ca.status === 'partial';
+const sentAnd = (test) => (s) => s.rec.sent && test(s);
 const COLUMN_RULES = {
-  sentToCa: { header: 'Sent to CA', test: () => true },
-  obtained: { header: 'Obtained', test: s => s.ca.status === 'obtained' },
-  rejected: { header: 'Rejected', test: s => s.ca.status === 'rejected' },
-  pending: { header: 'Pending', test: s => s.ca.status === 'pending' },
-  partial: { header: 'Partial Pending', test: s => s.ca.status === 'partial' },
-  pendingLt: { header: 'Less than 4 months', aged: true, test: s => s.ca.status === 'pending' && !s.over },
-  pendingGt: { header: 'More than 4 months', aged: true, test: s => s.ca.status === 'pending' && s.over },
-  partialLt: { header: 'Less than 4 months', aged: true, test: s => s.ca.status === 'partial' && !s.over },
-  partialGt: { header: 'More than 4 months', aged: true, test: s => s.ca.status === 'partial' && s.over },
+  // Proposals (all petitions received at HQ, as in the Reports page)
+  received: { header: 'Received at HQ', test: () => true },
+  notSent: { header: 'Not Sent to CA', test: s => s.rec.notSent },
+  back: { header: 'Back to District', test: s => s.rec.back },
+  sentToCa: { header: 'Sent to CA', test: sentAnd(() => true) },
+  // CA decision
+  obtained: { header: 'Obtained', test: sentAnd(s => s.ca.status === 'obtained') },
+  rejected: { header: 'Rejected', test: sentAnd(s => s.ca.status === 'rejected') },
+  pending: { header: 'Pending', test: sentAnd(s => s.ca.status === 'pending') },
+  partial: { header: 'Partial Pending', test: sentAnd(s => s.ca.status === 'partial') },
+  pendingLt: { header: 'Less than 4 months', aged: true, test: sentAnd(s => s.ca.status === 'pending' && !s.over) },
+  pendingGt: { header: 'More than 4 months', aged: true, test: sentAnd(s => s.ca.status === 'pending' && s.over) },
+  partialLt: { header: 'Less than 4 months', aged: true, test: sentAnd(s => s.ca.status === 'partial' && !s.over) },
+  partialGt: { header: 'More than 4 months', aged: true, test: sentAnd(s => s.ca.status === 'partial' && s.over) },
   // CA decision still awaited (Pending + Partial Pending), by how long
-  awaitingGt: { header: 'More than 4 months', aged: true, test: s => (s.ca.status === 'pending' || s.ca.status === 'partial') && s.over },
-  awaitingLt: { header: 'Less than 4 months', aged: true, test: s => (s.ca.status === 'pending' || s.ca.status === 'partial') && !s.over },
-  pePending: { header: 'PE Pending', test: s => s.pe === 'PE Pending' },
-  fir: { header: 'FIR Registered', test: s => s.pe === 'Registered FIR' },
-  stay: { header: 'Stay', test: s => s.pe === 'High Court Stay' }
+  awaitingGt: { header: 'More than 4 months', aged: true, test: sentAnd(s => awaitingCA(s) && s.over) },
+  awaitingLt: { header: 'Less than 4 months', aged: true, test: sentAnd(s => awaitingCA(s) && !s.over) },
+  awaiting: { header: 'Total', aged: true, test: sentAnd(awaitingCA) },
+  age4to6: { header: '4 to 6 months', aged: true, test: sentAnd(s => awaitingCA(s) && s.band === '4to6') },
+  age6to12: { header: '6 to 12 months', aged: true, test: sentAnd(s => awaitingCA(s) && s.band === '6to12') },
+  ageOver12: { header: 'More than 1 year', aged: true, test: sentAnd(s => awaitingCA(s) && s.band === 'gt12') },
+  // PE status (Pending CA = PE status not entered yet, as in Reports)
+  peNotEntered: { header: 'Pending CA (PE not entered)', test: s => s.rec.pendingCA },
+  pePending: { header: 'PE Pending', test: sentAnd(s => s.pe === 'PE Pending') },
+  fir: { header: 'FIR Registered', test: sentAnd(s => s.pe === 'Registered FIR') },
+  recommended: { header: 'Recommended to DE', test: sentAnd(s => s.pe === 'Recommended to DE') },
+  close: { header: 'Close', test: sentAnd(s => s.pe === 'Close') },
+  stay: { header: 'Stay', test: sentAnd(s => s.pe === 'High Court Stay') },
+  peOther: { header: 'Other PE status', test: sentAnd(s => !s.rec.pendingCA && !PE_STATUS_COLUMNS.includes(s.pe)) },
+  peAction: { header: 'PE Action Taken', test: sentAnd(s => PE_STATUS_COLUMNS.includes(s.pe)) }
 };
 
 // Pending + Partial Pending split at 4 months, next to them in the table (client's note)
@@ -390,30 +426,76 @@ export const REPORT_TYPES = [
     note: 'The CA has decided for some accused, the others are still pending. Counted from the oldest date sent to CA of the accused still pending.' }
 ];
 
+/* The full tables of the Excel workbook (not in the dropdown): every count of the
+ * dashboard side by side, the CA pending age, and the department view. */
+export const CA_DECISION_GROUP = 'CA Decision (of Sent to CA)';
+export const PE_GROUP = 'PE Status (of Sent to CA)';
+const PE_GROUP_COLUMNS = [
+  { key: 'peNotEntered', group: PE_GROUP }, { key: 'fir', header: 'Registered FIR', group: PE_GROUP },
+  { key: 'pePending', group: PE_GROUP }, { key: 'recommended', group: PE_GROUP },
+  { key: 'close', group: PE_GROUP }, { key: 'stay', header: 'High Court Stay', group: PE_GROUP },
+  { key: 'peOther', group: PE_GROUP, hideIfZero: true }
+];
+const CA_GROUP_COLUMNS = ['obtained', 'rejected', 'pending', 'partial'].map(key => ({ key, group: CA_DECISION_GROUP }));
+export const WORKBOOK_TYPES = {
+  overview: {
+    key: 'overview', label: 'All counts', allProposals: true, main: 'sentToCa',
+    columns: [
+      ...['received', 'notSent', 'back', 'sentToCa'].map(key => ({ key, group: 'Proposals' })),
+      ...CA_GROUP_COLUMNS,
+      { key: 'awaitingGt', group: AWAITING_GROUP }, { key: 'awaitingLt', group: AWAITING_GROUP },
+      ...PE_GROUP_COLUMNS
+    ],
+    note: 'Received at HQ = Not Sent to CA + Back to District + Sent to CA. The CA Decision and PE Status groups each add up to Sent to CA.'
+  },
+  ageing: {
+    key: 'ageing', label: 'CA Pending Age', main: 'awaitingGt',
+    columns: [
+      'sentToCa',
+      { key: 'pendingGt', group: 'Pending' }, { key: 'pendingLt', group: 'Pending' }, { key: 'pending', header: 'Total', group: 'Pending' },
+      { key: 'partialGt', group: 'Partial Pending' }, { key: 'partialLt', group: 'Partial Pending' }, { key: 'partial', header: 'Total', group: 'Partial Pending' },
+      { key: 'awaitingGt', group: AWAITING_GROUP }, { key: 'awaitingLt', group: AWAITING_GROUP }, { key: 'awaiting', group: AWAITING_GROUP },
+      ...['age4to6', 'age6to12', 'ageOver12'].map(key => ({ key, group: 'More than 4 months, by how long' }))
+    ],
+    note: 'Pending: no accused has a CA decision. Partial Pending: some accused decided, others pending. Age is counted from the oldest date sent to CA of the accused still pending; the CA has 3 months + 1 month extension (4 months).'
+  },
+  departments: {
+    key: 'departments', label: 'Department-wise', byDepartment: true, main: 'sentToCa',
+    columns: [
+      'sentToCa', ...CA_GROUP_COLUMNS,
+      { key: 'awaitingGt', group: AWAITING_GROUP }, { key: 'awaitingLt', group: AWAITING_GROUP },
+      ...PE_GROUP_COLUMNS
+    ],
+    note: 'By the department of the accused. The CA decision is that of the department\'s accused in the proposal. A proposal with accused from two departments is shown under both; the Total counts each proposal once.'
+  }
+};
+
 /* Builds the report table from classified petitions that are already filtered to the
  * jurisdiction and the date range. Each cell keeps the petitions it counts, for the drill-down.
  * Rows: districts in Reports order (any other district found is added, so nothing is lost),
- * or departments for Department Wise. Total: every proposal once. */
+ * or departments for Department Wise. Total: every proposal once.
+ * `typeKey` is a key of REPORT_TYPES, or a type object such as WORKBOOK_TYPES.overview. */
 export function buildDistrictWiseReport(records, typeKey, districtOrder = []) {
-  const type = REPORT_TYPES.find(t => t.key === typeKey) || REPORT_TYPES[0];
+  const type = (typeKey && typeof typeKey === 'object') ? typeKey : (REPORT_TYPES.find(t => t.key === typeKey) || REPORT_TYPES[0]);
   const columns = type.columns.map(c => {
     const key = typeof c === 'string' ? c : c.key;
     const rule = COLUMN_RULES[key];
-    return { key, header: (typeof c === 'object' && c.header) || rule.header, group: typeof c === 'object' ? c.group : undefined, aged: !!rule.aged, test: rule.test };
+    const opts = typeof c === 'object' ? c : {};
+    return { key, header: opts.header || rule.header, group: opts.group, hideIfZero: !!opts.hideIfZero, aged: !!rule.aged, test: rule.test };
   });
   const newRow = (label) => ({ label, cells: Object.fromEntries(columns.map(c => [c.key, []])) });
   const add = (row, subject) => columns.forEach(c => { if (c.test(subject)) row.cells[c.key].push(subject); });
-  const petitionSubject = (rec) => ({ rec, ca: rec.ca, since: rec.since, over: rec.over, pe: rec.pe, department: null });
+  const petitionSubject = (rec) => ({ rec, ca: rec.ca, since: rec.since, over: rec.over, band: rec.band, pe: rec.pe, department: null });
 
-  const sent = records.filter(r => r.sent);
+  const counted = type.allProposals ? records : records.filter(r => r.sent);
   let rows;
   if (type.byDepartment) {
     const map = new Map();
-    sent.forEach(rec => rec.departments.forEach(d => {
+    counted.forEach(rec => rec.departments.forEach(d => {
       if (!map.has(d.key)) map.set(d.key, { spellings: new Map(), row: newRow(d.name) });
       const g = map.get(d.key);
       g.spellings.set(d.name, (g.spellings.get(d.name) || 0) + 1);
-      add(g.row, { rec, ca: d.ca, since: d.since, over: d.over, pe: rec.pe, department: d.name });
+      add(g.row, { rec, ca: d.ca, since: d.since, over: d.over, band: d.band, pe: rec.pe, department: d.name });
     }));
     rows = [...map.values()].map(g => {
       // Most used spelling of the department name
@@ -422,11 +504,12 @@ export function buildDistrictWiseReport(records, typeKey, districtOrder = []) {
     }).sort((a, b) => {
       if (a.label === DEPT_NOT_RECORDED) return 1;
       if (b.label === DEPT_NOT_RECORDED) return -1;
-      return b.cells.sentToCa.length - a.cells.sentToCa.length || a.label.localeCompare(b.label);
+      const main = type.main || columns[0].key;
+      return b.cells[main].length - a.cells[main].length || a.label.localeCompare(b.label);
     });
   } else {
     const map = new Map(districtOrder.map(d => [d, newRow(d)]));
-    sent.forEach(rec => {
+    counted.forEach(rec => {
       if (!map.has(rec.district)) map.set(rec.district, newRow(rec.district));
       add(map.get(rec.district), petitionSubject(rec));
     });
@@ -434,6 +517,8 @@ export function buildDistrictWiseReport(records, typeKey, districtOrder = []) {
   }
 
   const total = newRow('Total');
-  sent.forEach(rec => add(total, petitionSubject(rec)));
-  return { type, columns, rows, total, mainColumn: type.main };
+  counted.forEach(rec => add(total, petitionSubject(rec)));
+  // A column kept only when it has something (e.g. a PE status outside the five)
+  const shown = columns.filter(c => !c.hideIfZero || total.cells[c.key].length > 0);
+  return { type, columns: shown, rows, total, mainColumn: type.main };
 }
