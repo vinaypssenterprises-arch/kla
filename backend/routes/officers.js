@@ -1172,6 +1172,112 @@ router.get('/lifecycle/pending-count', async (req, res) => {
   }
 });
 
+/* ---------------------------------------------------------------------------
+ * Movement history: every Internal Transfer, Mutual Swap, Retirement and Relieving from
+ * Lokayukta, as recorded with its request (EditRequest). The request keeps the officer's
+ * details as they were at the time, so the history stays complete after the post is
+ * vacated or the profile has moved to another post.
+ * ------------------------------------------------------------------------- */
+const LIFECYCLE_REQUEST_TYPES = ['OFFICER_TRANSFER', 'OFFICER_RETIREMENT', 'OFFICER_OUT'];
+const KIND_OF_TYPE = { OFFICER_TRANSFER: 'TRANSFER', OFFICER_RETIREMENT: 'RETIREMENT', OFFICER_OUT: 'OUT_FROM_LOKAYUKTA' };
+const normName = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+const historyEvent = (r) => {
+  let d = {};
+  try { d = JSON.parse(r.reason) || {}; } catch (e) { d = {}; }
+  const kind = d.lifecycleType || KIND_OF_TYPE[r.type];
+  const isTransfer = kind === 'TRANSFER';
+  const isSwap = isTransfer && Boolean(d.isSwap);
+  return {
+    id: r.id,
+    status: r.status,
+    kind,
+    isSwap,
+    isStaff: Boolean(d.isStaff),
+    officerName: d.sourceOfficerName || '',
+    kgidNumber: d.sourceKgid || '',
+    mobile: d.sourceMobile || '',
+    designation: d.sourceDesignation || '',
+    fromDistrictId: d.sourceDistrictId || r.districtId || null,
+    fromDistrict: d.sourceDistrictName || r.districtName || '',
+    servedFrom: d.sourceReportingDate || null,
+    toDistrictId: isTransfer ? (d.targetDistrictId || null) : null,
+    toDistrict: isTransfer ? (d.targetDistrictName || '') : '',
+    toPost: isTransfer ? (d.targetDesignation || '') : '',
+    swapWith: isSwap ? (d.targetOfficerName || '') : '',
+    retirementType: kind === 'RETIREMENT' ? (d.retirementType || 'Superannuation') : '',
+    relievedTo: kind === 'OUT_FROM_LOKAYUKTA' ? (d.transferredToDepartment || 'Parent Department') : '',
+    orderNumber: d.orderNumber || '',
+    orderDate: d.orderDate || null,
+    effectiveDate: d.effectiveDate || null,
+    reportingDate: d.reportingDate || null,
+    remarks: d.remarks || '',
+    sourceOfficerId: d.sourceOfficerId || r.recordId,
+    targetOfficerId: d.targetOfficerId || null,
+    requestedByName: r.requestedByName || '',
+    requestedAt: r.createdAt,
+    reviewedByName: r.reviewedByName || '',
+    reviewedAt: r.reviewedAt,
+    adminRemarks: r.adminRemarks || ''
+  };
+};
+
+// Newest first: by effective date, then by when it was recorded
+const byEffectiveDateDesc = (a, b) =>
+  String(b.effectiveDate || '').localeCompare(String(a.effectiveDate || '')) ||
+  new Date(b.requestedAt) - new Date(a.requestedAt);
+
+// The record the person is on now, for "Open profile": a transferred officer holds the target
+// post, staff keep their own record; a retired / relieved staff record is closed (none)
+async function withPersonRecords(events) {
+  const guess = (e) => (e.status === 'APPROVED' && e.kind === 'TRANSFER' && !e.isStaff ? e.targetOfficerId : e.sourceOfficerId);
+  const ids = [...new Set(events.flatMap(e => [guess(e), e.sourceOfficerId]).filter(Boolean))];
+  const kgids = [...new Set(events.map(e => e.kgidNumber).filter(Boolean))];
+  const live = await prisma.officer.findMany({
+    where: { isActive: true, OR: [{ id: { in: ids } }, ...(kgids.length ? [{ kgidNumber: { in: kgids } }] : [])] },
+    select: { id: true, name: true, kgidNumber: true }
+  });
+  const byId = new Map(live.map(o => [o.id, o]));
+  const byKgid = new Map(live.filter(o => o.kgidNumber && o.name).map(o => [o.kgidNumber, o]));
+  return events.map(e => {
+    const rec = byId.get(guess(e));
+    // The post may since have passed to someone else: only link it while it is still theirs
+    const same = rec && normName(rec.name) === normName(e.officerName);
+    const found = same ? rec : (e.kgidNumber ? byKgid.get(e.kgidNumber) : null);
+    // An officer's former post stays on the roster (filled again or vacant); staff have no posts
+    const fromPostId = !e.isStaff && byId.has(e.sourceOfficerId) ? e.sourceOfficerId : null;
+    return { ...e, personRecordId: found ? found.id : null, fromPostId };
+  });
+}
+
+async function loadHistoryEvents(statusFilter) {
+  const rows = await prisma.editRequest.findMany({
+    where: {
+      type: { in: LIFECYCLE_REQUEST_TYPES },
+      ...(statusFilter && statusFilter !== 'ALL' ? { status: statusFilter } : {})
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+  return rows.map(historyEvent);
+}
+
+// All movements; a district user sees those out of or into their district(s)
+router.get('/lifecycle/history', async (req, res) => {
+  try {
+    const status = ['APPROVED', 'PENDING', 'REJECTED', 'ALL'].includes(req.query.status) ? req.query.status : 'APPROVED';
+    let events = await loadHistoryEvents(status);
+    if (!isGlobal(req.user)) {
+      const mine = new Set(userDistrictIds(req.user));
+      events = events.filter(e => mine.has(e.fromDistrictId) || mine.has(e.toDistrictId));
+    }
+    events.sort(byEffectiveDateDesc);
+    res.json(await withPersonRecords(events));
+  } catch (error) {
+    console.error('Movement history error:', error);
+    res.status(500).json({ error: 'Failed to load movement history' });
+  }
+});
+
 // Approve lifecycle request (Admin only)
 router.post('/lifecycle/requests/:requestId/approve', adminMiddleware, async (req, res) => {
   try {
@@ -1476,6 +1582,56 @@ router.post('/:id/lifecycle-request', canWrite, async (req, res) => {
   } catch (error) {
     console.error('Lifecycle request submission error:', error);
     res.status(500).json({ error: error.message || 'Failed to submit lifecycle request' });
+  }
+});
+
+/* Movement history of one record: the person on it (matched by KGID, else by name) and the
+ * post itself (who moved out of it or into it). A mutual swap seen from the other officer's
+ * side is turned round, so "from" and "to" read from that officer's point of view. */
+router.get('/:id/history', async (req, res) => {
+  try {
+    const officer = await prisma.officer.findFirst({
+      where: { id: req.params.id, isActive: true, ...myDistrictsWhere(req.user) },
+      select: { id: true, name: true, kgidNumber: true, workingStatus: true }
+    });
+    if (!officer) return res.status(404).json({ error: 'Officer not found' });
+
+    const name = officer.workingStatus === 'Vacant' ? '' : normName(officer.name);
+    const kgid = (officer.kgidNumber || '').trim();
+    const samePerson = (eventName, eventKgid) => {
+      if (kgid && eventKgid) return eventKgid.trim() === kgid;
+      return Boolean(name) && normName(eventName) === name;
+    };
+
+    const events = (await loadHistoryEvents('ALL')).flatMap(e => {
+      if (samePerson(e.officerName, e.kgidNumber)) return [{ ...e, relation: 'officer' }];
+      if (e.isSwap && samePerson(e.swapWith, '')) {
+        return [{
+          ...e,
+          relation: 'officer',
+          officerName: e.swapWith,
+          swapWith: e.officerName,
+          kgidNumber: kgid,
+          mobile: '',
+          designation: e.toPost,
+          toPost: e.designation,
+          fromDistrictId: e.toDistrictId,
+          fromDistrict: e.toDistrict,
+          toDistrictId: e.fromDistrictId,
+          toDistrict: e.fromDistrict,
+          servedFrom: null,
+          sourceOfficerId: e.targetOfficerId,
+          targetOfficerId: e.sourceOfficerId
+        }];
+      }
+      if (e.sourceOfficerId === officer.id || e.targetOfficerId === officer.id) return [{ ...e, relation: 'post' }];
+      return [];
+    });
+    events.sort(byEffectiveDateDesc);
+    res.json(await withPersonRecords(events));
+  } catch (error) {
+    console.error('Officer history error:', error);
+    res.status(500).json({ error: 'Failed to load movement history' });
   }
 });
 

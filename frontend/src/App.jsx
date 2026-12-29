@@ -18,6 +18,7 @@ const ModuleHub = lazy(() => import('./pages/ModuleHub'));
 const OfficersDashboard = lazy(() => import('./pages/OfficersDashboard'));
 const OfficerReports = lazy(() => import('./pages/OfficerReports'));
 const StaffStrength = lazy(() => import('./pages/StaffStrength'));
+const OfficerMovementHistory = lazy(() => import('./pages/OfficerMovementHistory'));
 const CourtCasesDashboard = lazy(() => import('./pages/CourtCasesDashboard'));
 const CourtCasesList = lazy(() => import('./pages/CourtCasesList'));
 const CourtCaseForm = lazy(() => import('./pages/CourtCaseForm'));
@@ -91,6 +92,10 @@ function AppRoutes() {
         } />
         <Route path="/officers/reports" element={
           <Suspense fallback={<PageSkeleton />}><OfficerReports /></Suspense>
+        } />
+        {/* Internal transfers, retirements and relieving from Lokayukta, as executed */}
+        <Route path="/officers/history" element={
+          <Suspense fallback={<PageSkeleton />}><OfficerMovementHistory /></Suspense>
         } />
         <Route path="/officers" element={
           <Suspense fallback={<PageSkeleton />}><OfficersList /></Suspense>

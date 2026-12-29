@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, FolderOpen, UserCog, Gavel,
-  Users, Settings, BarChart3, ArrowRightLeft, LayoutGrid, ClipboardList
+  Users, Settings, BarChart3, ArrowRightLeft, LayoutGrid, ClipboardList, History
 } from 'lucide-react';
 import SidebarMenuItem from './SidebarMenuItem';
 import SidebarSubMenu from './SidebarSubMenu';
@@ -14,7 +14,8 @@ import { MODULES, getAllowedModules } from '../../lib/modules';
 const isOfficerRosterPath = (pathname) =>
   (pathname === '/officers' || pathname.startsWith('/officers/')) &&
   !pathname.startsWith('/officers/dashboard') &&
-  !pathname.startsWith('/officers/reports');
+  !pathname.startsWith('/officers/reports') &&
+  !pathname.startsWith('/officers/history');
 
 const isCourtCaseRegisterPath = (pathname) =>
   (pathname === '/court-cases' || pathname.startsWith('/court-cases/')) &&
@@ -39,6 +40,7 @@ const MODULE_MENUS = {
     { type: 'link', key: 'officers-roster', label: 'All Officers', icon: UserCog, path: '/officers', match: isOfficerRosterPath },
     { type: 'link', key: 'officers-dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/officers/dashboard', end: true },
     { type: 'link', key: 'staff-strength', label: 'Staff Strength', icon: ClipboardList, path: '/staff/strength', end: true },
+    { type: 'link', key: 'officers-history', label: 'Movement History', icon: History, path: '/officers/history', end: true },
     { type: 'link', key: 'officers-reports', label: 'Reports', icon: BarChart3, path: '/officers/reports' }
   ],
   courtCases: [

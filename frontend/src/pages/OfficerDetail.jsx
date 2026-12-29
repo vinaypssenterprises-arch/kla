@@ -4,9 +4,13 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Pencil, ArrowRightLeft, AlertTriangle, Download, Printer, Shield, MapPin, Phone,
-  Calendar, FileText, Briefcase, GraduationCap, Clock, UserCheck, Copy, Check, Award
+  Calendar, FileText, Briefcase, GraduationCap, Clock, UserCheck, Copy, Check, Award, History, ChevronRight
 } from 'lucide-react';
 import OfficerLifecycleModal from '../components/officers/OfficerLifecycleModal';
+import MovementDetailsModal from '../components/officers/MovementDetailsModal';
+import {
+  MOVEMENT_STATUS, actionLabel, actionTone, fmtDay, destinationOf, detailOf
+} from '../lib/movementHistory';
 import { exportOfficerProfileToPdf } from '../lib/exports';
 import { useToast } from '../components/ui/ToastProvider';
 import { canWriteStaff } from '../lib/staff';
@@ -92,6 +96,18 @@ export default function OfficerDetail() {
   const [notFound, setNotFound] = useState(false);
   const [lifecycleModalOpen, setLifecycleModalOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // Transfers, retirements and relieving of this officer and of this post
+  const [movements, setMovements] = useState(null);
+  const [movementsError, setMovementsError] = useState(false);
+  const [selectedMovement, setSelectedMovement] = useState(null);
+
+  const loadMovements = useCallback(() => {
+    setMovementsError(false);
+    apiFetch(`/officers/${id}/history`)
+      .then(res => (res.ok ? res.json() : Promise.reject(new Error('history'))))
+      .then(data => setMovements(Array.isArray(data) ? data : []))
+      .catch(() => { setMovements([]); setMovementsError(true); });
+  }, [id]);
 
   const loadOfficer = useCallback(() => {
     setLoading(true);
@@ -100,7 +116,8 @@ export default function OfficerDetail() {
       .then(setOfficer)
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));
-  }, [id]);
+    loadMovements();
+  }, [id, loadMovements]);
 
   useEffect(() => {
     loadOfficer();
@@ -603,9 +620,93 @@ export default function OfficerDetail() {
         )}
       </Section>
 
-      {/* SECTION E: Remarks */}
+      {/* SECTION E: Movement History (transfers, retirement, relieving) */}
       <Section
         numeral="E"
+        title="Movement History"
+        subtitle={isFilledPost
+          ? 'Internal transfers, retirement and relieving of this officer, and of this post (who left it or joined it).'
+          : 'Who left this post or joined it — internal transfers, retirements and relieving.'}
+        icon={History}
+      >
+        {movements === null ? (
+          <div className="h-20 skeleton-card rounded-lg" />
+        ) : movementsError ? (
+          <div className="py-6 text-center text-[13px] text-brick bg-white rounded-lg border border-dashed border-rule">
+            Movement history could not be loaded.{' '}
+            <button type="button" className="underline font-semibold" onClick={loadMovements}>Retry</button>
+          </div>
+        ) : movements.length === 0 ? (
+          <div className="py-8 text-center text-[13px] text-ink-text-faint italic bg-white rounded-lg border border-dashed border-rule">
+            No transfer, retirement or relieving recorded for this {isStaff ? 'staff member' : isFilledPost ? 'officer or post' : 'post'}.
+          </div>
+        ) : (
+          <div className="border border-rule rounded-xl overflow-hidden bg-white shadow-2xs">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-[12.5px] min-w-[900px]">
+                <thead>
+                  <tr className="bg-[#F8F5EE] border-b border-[#E3DAC4] text-ink-text-soft text-[11px] uppercase tracking-wider font-bold">
+                    <th className="py-3 px-3 text-left">Effective Date</th>
+                    <th className="py-3 px-3 text-left">Action</th>
+                    <th className="py-3 px-3 text-left">Name</th>
+                    <th className="py-3 px-3 text-left">From District</th>
+                    <th className="py-3 px-3 text-left">To</th>
+                    <th className="py-3 px-3 text-left">New Post / Details</th>
+                    <th className="py-3 px-3 text-left">Order No.</th>
+                    <th className="py-3 px-3 text-left">Status</th>
+                    <th className="w-8" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFEAD9]">
+                  {movements.map(m => (
+                    <tr
+                      key={`${m.id}-${m.relation}`}
+                      onClick={() => setSelectedMovement(m)}
+                      onKeyDown={ev => { if (ev.key === 'Enter') setSelectedMovement(m); }}
+                      tabIndex={0}
+                      className="cursor-pointer hover:bg-[#F9F6EE]/80 focus:bg-[#F4F7FD] focus:outline-none transition-colors"
+                    >
+                      <td className="py-3 px-3 font-mono font-semibold whitespace-nowrap">{fmtDay(m.effectiveDate) || '—'}</td>
+                      <td className="py-3 px-3">
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap ${actionTone(m)}`}>{actionLabel(m)}</span>
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-ink-text">
+                        {m.officerName || '—'}
+                        {m.relation === 'post' && (
+                          <span className="block text-[11px] font-normal text-ink-text-soft">earlier on this post</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">{m.fromDistrict || '—'}</td>
+                      <td className="py-3 px-3 font-semibold">{destinationOf(m) || '—'}</td>
+                      <td className="py-3 px-3 text-ink-text-soft max-w-[240px]">{detailOf(m) || '—'}</td>
+                      <td className="py-3 px-3 font-mono max-w-[200px]"><span className="line-clamp-2 break-words" title={m.orderNumber}>{m.orderNumber || '—'}</span></td>
+                      <td className="py-3 px-3">
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${MOVEMENT_STATUS[m.status]?.tone || ''}`}>
+                          {MOVEMENT_STATUS[m.status]?.label || m.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-2 text-ink-text-faint"><ChevronRight className="w-4 h-4" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        <div className="mt-3 flex justify-end">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#000E89] hover:underline"
+            onClick={() => navigate(`/officers/history${isFilledPost ? `?q=${encodeURIComponent(officer.kgidNumber || officer.name)}` : ''}`)}
+          >
+            <History className="w-3.5 h-3.5" /> Open full Movement History
+          </button>
+        </div>
+      </Section>
+
+      {/* SECTION F: Remarks */}
+      <Section
+        numeral="F"
         title="Remarks & Special Notes"
         subtitle="Official remarks, special commendations, or administration observations."
         icon={FileText}
@@ -619,9 +720,9 @@ export default function OfficerDetail() {
         </div>
       </Section>
 
-      {/* SECTION F: Audit Information */}
+      {/* SECTION G: Audit Information */}
       <Section
-        numeral="F"
+        numeral="G"
         title="System Audit & Modification Record"
         subtitle="Tracking log of profile creation, updates, and timestamps."
         icon={Clock}
@@ -653,6 +754,7 @@ export default function OfficerDetail() {
         districts={districts}
         onSuccess={handleLifecycleDone}
       />
+      <MovementDetailsModal event={selectedMovement} onClose={() => setSelectedMovement(null)} />
     </div>
   );
 }

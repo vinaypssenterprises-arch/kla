@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Modal from '../ui/Modal';
 import { apiFetch } from '../../lib/api';
 import { useToast } from '../ui/ToastProvider';
 import SearchableSelect from '../ui/SearchableSelect';
 import {
   ArrowRightLeft, FileText, RefreshCw, LogOut, Award, X, CheckCircle2, Info, ChevronLeft,
-  ChevronRight
+  ChevronRight, History
 } from 'lucide-react';
 
 export default function OfficerLifecycleModal({
@@ -16,6 +17,7 @@ export default function OfficerLifecycleModal({
   onSuccess
 }) {
   const { showSuccess, showError } = useToast();
+  const navigate = useNavigate();
   const role = localStorage.getItem('role');
   const isAdmin = role === 'admin';
   // Staff are not posted to a numbered post: a staff transfer only names the new district
@@ -318,7 +320,19 @@ export default function OfficerLifecycleModal({
               </button>
             </div>
 
-            <div className="flex justify-end pt-3 border-t border-rule/60">
+            <div className="flex items-center justify-between gap-3 pt-3 border-t border-rule/60">
+              {/* Earlier transfers, retirements and relieving — this officer's and everyone's */}
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#000E89] hover:underline"
+                onClick={() => {
+                  onClose();
+                  const who = officer?.kgidNumber || officer?.name;
+                  navigate(`/officers/history${who && officer?.workingStatus !== 'Vacant' ? `?q=${encodeURIComponent(who)}` : ''}`);
+                }}
+              >
+                <History className="w-4 h-4" /> View Movement History (ಚಲನವಲನ ಇತಿಹಾಸ)
+              </button>
               <button type="button" className="btn btn-secondary" onClick={onClose}>
                 Cancel
               </button>
