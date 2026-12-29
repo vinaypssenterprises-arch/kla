@@ -14,6 +14,7 @@ const masterItemsRouter = require('./routes/masterItems');
 const dashboardRouter = require('./routes/dashboard');
 const designationsRouter = require('./routes/designations');
 const courtCasesRouter = require('./routes/courtCases');
+const generalPetitionsRouter = require('./routes/generalPetitions');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -87,6 +88,7 @@ app.use('/api/master-items', masterItemsRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/designations', designationsRouter);
 app.use('/api/court-cases', courtCasesRouter);
+app.use('/api/general-petitions', generalPetitionsRouter);
 
 // Health check
 app.get('/health', (req, res) => {

@@ -140,11 +140,11 @@ const myDistrictsWhere = (user, field = 'districtId') => (isGlobal(user) ? {} : 
 // All officer routes require authentication
 router.use(authMiddleware);
 
-// Officers module access. The petition and court case forms also list officers for their
-// officer pickers, so Petitions and Court Cases users may read that list in select mode (minimal fields only).
+// Officers module access. The 17A SIR, court case and general petition forms also list officers for their
+// officer pickers, so users of those modules may read that list in select mode (minimal fields only).
 const isSelectList = (req) => req.method === 'GET' && req.path === '/' && req.query.forSelect === 'true';
 router.use((req, res, next) =>
-  requireModule(...(isSelectList(req) ? ['officers', 'petitions', 'courtCases'] : ['officers']))(req, res, next)
+  requireModule(...(isSelectList(req) ? ['officers', 'petitions', 'courtCases', 'generalPetitions'] : ['officers']))(req, res, next)
 );
 const officerSelectFields = {
   id: true,

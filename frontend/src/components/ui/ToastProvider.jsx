@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
 
 const ToastContext = createContext(null);
@@ -71,14 +71,16 @@ export function ToastProvider({ children }) {
     return id;
   }, [dismiss]);
 
-  const value = {
+  // Stable functions: pages list showError in their effect dependencies, so a
+  // new function on every toast would re-run the load and repeat the error.
+  const value = useMemo(() => ({
     showToast,
     showError: (message, opts) => showToast(message, { ...opts, type: 'error' }),
     showSuccess: (message, opts) => showToast(message, { ...opts, type: 'success' }),
     showInfo: (message, opts) => showToast(message, { ...opts, type: 'info' }),
     dismiss,
     dismissAll,
-  };
+  }), [showToast, dismiss, dismissAll]);
 
   return (
     <ToastContext.Provider value={value}>

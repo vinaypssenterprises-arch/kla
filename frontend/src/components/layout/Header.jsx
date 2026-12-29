@@ -22,7 +22,10 @@ export default function Header({ moduleKey = 'petitions', onToggleMobile, isForm
   const dateStr = time.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
   const handleCancelForm = () => {
-    const returnPath = moduleKey === 'courtCases' ? '/court-cases' : moduleKey === 'officers' ? '/officers' : '/register';
+    const returnPath = moduleKey === 'courtCases' ? '/court-cases'
+      : moduleKey === 'officers' ? '/officers'
+        : moduleKey === 'generalPetitions' ? '/general-petitions'
+          : '/register';
     navigate(returnPath);
   };
 

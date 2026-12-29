@@ -430,8 +430,8 @@ router.post('/', async (req, res) => {
             actionById: req.user.userId,
             remarks: (data.returnRemarks || data.remarks)?.trim() || (
               isAdminFullCreate
-                ? (isReturned ? 'Proposal created and returned with remarks by admin' : 'Petition created by admin with full details')
-                : 'Petition initially submitted to supervisor'
+                ? (isReturned ? 'Proposal created and returned with remarks by admin' : '17A SIR created by admin with full details')
+                : '17A SIR initially submitted to supervisor'
             )
           }
         }
@@ -444,7 +444,7 @@ router.post('/', async (req, res) => {
     res.status(201).json(newPetition);
   } catch (error) {
     console.error('Create petition error:', error);
-    res.status(500).json({ error: 'Failed to create petition' });
+    res.status(500).json({ error: 'Failed to create 17A SIR' });
   }
 });
 
@@ -456,10 +456,10 @@ router.get('/:id', async (req, res) => {
       include: getDetailIncludeOpts()
     });
 
-    if (!petition) return res.status(404).json({ error: 'Petition not found' });
+    if (!petition) return res.status(404).json({ error: '17A SIR not found' });
 
     if (!canAccessDistrictName(req.user, petition.district)) {
-      return res.status(403).json({ error: 'Access denied: This petition belongs to another district' });
+      return res.status(403).json({ error: 'Access denied: This 17A SIR belongs to another district' });
     }
 
     res.json(petition);
@@ -480,10 +480,10 @@ router.post('/:id/action', async (req, res) => {
       include: getDetailIncludeOpts()
     });
     
-    if (!petition) return res.status(404).json({ error: 'Petition not found' });
+    if (!petition) return res.status(404).json({ error: '17A SIR not found' });
 
     if (!canAccessDistrictName(req.user, petition.district)) {
-      return res.status(403).json({ error: 'Access denied: You cannot take action on petitions from another district' });
+      return res.status(403).json({ error: 'Access denied: You cannot take action on 17A SIRs from another district' });
     }
 
     const isCreator = petition.createdById === req.user.userId;
@@ -689,14 +689,14 @@ router.put('/:id', async (req, res) => {
       include: { respondents: true }
     });
     if (!petition) {
-      return res.status(404).json({ error: 'Petition not found' });
+      return res.status(404).json({ error: '17A SIR not found' });
     }
 
     const data = req.body;
     const respondentsData = data.respondents || [];
 
     if (!data.district || !data.petitionNo || !data.petitionerName) {
-      return res.status(400).json({ error: 'District, Petition No, and Petitioner Name are required' });
+      return res.status(400).json({ error: 'District, 17A SIR No, and Petitioner Name are required' });
     }
     if (respondentsData.length === 0) {
       return res.status(400).json({ error: 'At least one respondent is required' });
@@ -708,7 +708,7 @@ router.put('/:id', async (req, res) => {
         where: { petitionNo: data.petitionNo }
       });
       if (duplicate && duplicate.id !== id) {
-        return res.status(400).json({ error: `Petition No "${data.petitionNo}" already exists` });
+        return res.status(400).json({ error: `17A SIR No "${data.petitionNo}" already exists` });
       }
     }
 
@@ -808,7 +808,7 @@ router.put('/:id', async (req, res) => {
           toStatus: nextStatus,
           action: isReturned ? 'RETURN_17A' : 'ADMIN_UPDATE',
           actionById: req.user.userId,
-          remarks: remarkText || (isReturned ? 'Proposal returned with remarks by administrator' : 'Petition updated by administrator')
+          remarks: remarkText || (isReturned ? 'Proposal returned with remarks by administrator' : '17A SIR updated by administrator')
         }
       });
     });
@@ -823,7 +823,7 @@ router.put('/:id', async (req, res) => {
     res.json(updated);
   } catch (error) {
     console.error('Admin edit petition error:', error);
-    res.status(500).json({ error: error.message || 'Failed to update petition' });
+    res.status(500).json({ error: error.message || 'Failed to update 17A SIR' });
   }
 });
 
@@ -832,10 +832,10 @@ router.delete('/:id', async (req, res) => {
   try {
     const existingPetition = await prisma.petition.findUnique({ where: { id: req.params.id } });
     if (!existingPetition) {
-      return res.status(404).json({ error: 'Petition not found' });
+      return res.status(404).json({ error: '17A SIR not found' });
     }
     if (req.user.role !== 'admin' && existingPetition.createdById !== req.user.userId) {
-      return res.status(403).json({ error: 'You can only delete petitions you created' });
+      return res.status(403).json({ error: 'You can only delete 17A SIRs you created' });
     }
 
     await prisma.petition.delete({ where: { id: req.params.id } });
@@ -845,7 +845,7 @@ router.delete('/:id', async (req, res) => {
     res.status(204).send();
   } catch (error) {
     console.error('Delete petition error:', error);
-    res.status(500).json({ error: 'Failed to delete petition' });
+    res.status(500).json({ error: 'Failed to delete 17A SIR' });
   }
 });
 

@@ -1,10 +1,10 @@
 const prisma = require('./prismaClient');
 const redisClient = require('./redisClient');
 
-// The three workspaces of the portal. Admins always get all of them; every other user
+// The workspaces of the portal. Admins always get all of them; every other user
 // gets the modules an admin enabled on their account (User.modules).
-const MODULE_KEYS = ['petitions', 'officers', 'courtCases'];
-const MODULE_LABELS = { petitions: 'Petitions', officers: 'Officers', courtCases: 'Court Cases' };
+const MODULE_KEYS = ['generalPetitions', 'petitions', 'officers', 'courtCases'];
+const MODULE_LABELS = { generalPetitions: 'General Petition', petitions: '17A SIR', officers: 'Officers', courtCases: 'Case Details' };
 // Keep in sync with the User.modules default in prisma/schema.prisma
 const DEFAULT_USER_MODULES = ['petitions', 'officers'];
 

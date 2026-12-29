@@ -5,6 +5,9 @@ import Login from './components/Login';
 import Layout from './components/layout/Layout';
 
 // Code splitting — lazy-load heavy pages to reduce initial bundle ~40%
+const GeneralPetitionsList = lazy(() => import('./pages/GeneralPetitionsList'));
+const GeneralPetitionForm = lazy(() => import('./pages/GeneralPetitionForm'));
+const GeneralPetitionsComingSoon = lazy(() => import('./pages/GeneralPetitionsComingSoon'));
 const DashboardHome = lazy(() => import('./pages/DashboardHome'));
 const RegisterList = lazy(() => import('./pages/RegisterList'));
 const FormPage = lazy(() => import('./components/FormPage'));
@@ -65,7 +68,7 @@ function AppRoutes() {
     <Routes>
       <Route path="/login" element={<Login onLogin={handleLogin} />} />
 
-      {/* Post-login module hub: pick Petitions or Officers */}
+      {/* Post-login module hub: pick a workspace */}
       <Route path="/home" element={
         <RequireAuth>
           <Suspense fallback={<div className="min-h-screen bg-[#FFFDF7]" />}><ModuleHub onLogout={handleLogout} /></Suspense>
@@ -73,6 +76,23 @@ function AppRoutes() {
       } />
 
       <Route element={<RequireAuth><Layout onLogout={handleLogout} /></RequireAuth>}>
+        {/* General Petition module: register and form; dashboard and reports come later */}
+        <Route path="/general-petitions" element={
+          <Suspense fallback={<PageSkeleton />}><GeneralPetitionsList /></Suspense>
+        } />
+        <Route path="/general-petitions/new" element={
+          <Suspense fallback={<PageSkeleton />}><GeneralPetitionForm /></Suspense>
+        } />
+        <Route path="/general-petitions/:id/edit" element={
+          <Suspense fallback={<PageSkeleton />}><GeneralPetitionForm /></Suspense>
+        } />
+        <Route path="/general-petitions/dashboard" element={
+          <Suspense fallback={<PageSkeleton />}><GeneralPetitionsComingSoon page="Dashboard" /></Suspense>
+        } />
+        <Route path="/general-petitions/reports" element={
+          <Suspense fallback={<PageSkeleton />}><GeneralPetitionsComingSoon page="Reports" /></Suspense>
+        } />
+
         <Route path="/dashboard" element={
           <Suspense fallback={<PageSkeleton />}><DashboardHome /></Suspense>
         } />

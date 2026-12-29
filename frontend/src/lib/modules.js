@@ -1,14 +1,27 @@
-import { FileText, Shield, Landmark } from 'lucide-react';
+import { FileText, Shield, Landmark, Inbox } from 'lucide-react';
 import { saveUserDistricts } from './userDistricts';
 import { apiFetch } from './api';
 
 // The workspaces a user picks from on the post-login hub (/home).
 // Each module owns its own dashboard, register and reports; Users & Masters are shared admin pages.
 export const MODULES = {
+  // General petitions register; its dashboard and reports are still to be built
+  generalPetitions: {
+    key: 'generalPetitions',
+    label: 'General Petition',
+    kannada: 'ಸಾಮಾನ್ಯ ಅರ್ಜಿಗಳು',
+    title: 'General Petitions Register',
+    home: '/general-petitions',
+    icon: Inbox,
+    color: '#7A5412',
+    tint: '#FBF4E6',
+    border: '#EAD7B0'
+  },
+  // The 17-A register. Its key, routes and API stay "petitions"; the name shown is 17A SIR.
   petitions: {
     key: 'petitions',
-    label: 'Petitions',
-    kannada: 'ಅರ್ಜಿಗಳು',
+    label: '17A SIR',
+    kannada: '17ಎ ಎಸ್‌ಐಆರ್',
     title: '17-A Proposals & Status Register',
     home: '/dashboard',
     icon: FileText,
@@ -40,7 +53,7 @@ export const MODULES = {
   }
 };
 
-export const MODULE_ORDER = ['petitions', 'officers', 'courtCases'];
+export const MODULE_ORDER = ['generalPetitions', 'petitions', 'officers', 'courtCases'];
 
 export const ACTIVE_MODULE_STORAGE_KEY = 'activeModule';
 export const ALLOWED_MODULES_STORAGE_KEY = 'modules';
@@ -85,6 +98,7 @@ export async function refreshAccess() {
 
 // Module that owns a route, or null for shared pages (Users, Masters).
 export function getModuleForPath(pathname) {
+  if (pathname === '/general-petitions' || pathname.startsWith('/general-petitions/')) return 'generalPetitions';
   if (pathname === '/officers' || pathname.startsWith('/officers/')) return 'officers';
   if (pathname.startsWith('/staff/')) return 'officers'; // Staff Strength
   if (pathname === '/court-cases' || pathname.startsWith('/court-cases/')) return 'courtCases';

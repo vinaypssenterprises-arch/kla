@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   MapPin, Shield, Building2, Network, Award, Activity, FileCheck, Plus, Pencil, Trash2, X, Search,
-  AlertCircle, Sparkles, Check, UserCheck, PauseCircle, Scale, BookOpen, Landmark, Gavel
+  AlertCircle, Sparkles, Check, UserCheck, PauseCircle, Scale, BookOpen, Landmark, Gavel, Inbox
 } from 'lucide-react';
 import Modal from './ui/Modal';
 import ConfirmDialog from './ui/ConfirmDialog';
@@ -24,7 +24,7 @@ const CATEGORIES = [
     singular: 'District',
     isDistrict: true,
     icon: MapPin,
-    description: 'Administrative districts across Karnataka. Used in petition jurisdiction, SP unit assignment, and officer postings.'
+    description: 'Administrative districts across Karnataka. Used in 17A SIR jurisdiction, SP unit assignment, and officer postings.'
   },
   {
     key: 'police-stations',
@@ -147,6 +147,14 @@ const CATEGORIES = [
     apiCategory: 'courtName',
     icon: Landmark,
     description: 'Special Lokayukta and Sessions Courts mapped to parent districts across Karnataka hearing Lokayukta cases.'
+  },
+  {
+    key: 'allegations',
+    label: 'Allegations',
+    singular: 'Allegation',
+    apiCategory: 'allegation',
+    icon: Inbox,
+    description: 'Allegations of a General Petition (e.g. Corruption, Misuse of Power, Demand), picked in the General Petition form.'
   }
 ];
 
@@ -527,7 +535,7 @@ export default function Masters() {
             Master Data Records
           </h2>
           <p className="text-[13.5px] text-ink-text-soft mt-1">
-            Manage standard drop-down entries used across 17-A petition registration, officer profiles, and status workflows.
+            Manage standard drop-down entries used across 17A SIR registration, officer profiles, and status workflows.
           </p>
         </div>
 
@@ -1041,7 +1049,7 @@ export default function Masters() {
             <strong className="text-ink-text font-bold">{items.length}</strong> total {active.label.toLowerCase()}
           </div>
           <div className="text-ink-text-faint text-[11.5px]">
-            Changes take effect immediately across all petition and officer forms.
+            Changes take effect immediately across all 17A SIR and officer forms.
           </div>
         </div>
       </div>
@@ -1321,7 +1329,7 @@ export default function Masters() {
         title={`Delete ${active.singular}?`}
         message={
           deleteTarget
-            ? `Are you sure you want to delete "${deleteTarget.name}"? This removes it from future dropdown selections. Existing registered petitions will preserve their stored values.`
+            ? `Are you sure you want to delete "${deleteTarget.name}"? This removes it from future dropdown selections. Existing records keep their stored values.`
             : ''
         }
         confirmLabel="Delete"

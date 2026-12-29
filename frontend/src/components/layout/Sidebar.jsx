@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, FolderOpen, UserCog, Gavel,
-  Users, Settings, BarChart3, ArrowRightLeft, LayoutGrid, ClipboardList, History
+  Users, Settings, BarChart3, ArrowRightLeft, LayoutGrid, ClipboardList, History, Inbox
 } from 'lucide-react';
 import SidebarMenuItem from './SidebarMenuItem';
 import SidebarSubMenu from './SidebarSubMenu';
@@ -23,14 +23,26 @@ const isCourtCaseRegisterPath = (pathname) =>
   !pathname.startsWith('/court-cases/reports');
 
 const MODULE_MENUS = {
+  generalPetitions: [
+    { type: 'link', key: 'gp-dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/general-petitions/dashboard', end: true },
+    {
+      type: 'group', key: 'gp-register', label: 'Register', icon: Inbox,
+      match: (pathname) => pathname === '/general-petitions' || pathname === '/general-petitions/new' || /^\/general-petitions\/[^/]+\/edit$/.test(pathname),
+      children: [
+        { label: 'All Petitions', path: '/general-petitions', end: true },
+        { label: 'Add Petition', path: '/general-petitions/new' }
+      ]
+    },
+    { type: 'link', key: 'gp-reports', label: 'Reports', icon: BarChart3, path: '/general-petitions/reports' }
+  ],
   petitions: [
     { type: 'link', key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard', end: true },
     {
       type: 'group', key: 'register', label: 'Register', icon: FolderOpen,
       match: (pathname) => pathname.startsWith('/register'),
       children: [
-        { label: 'All Petitions', path: '/register', end: true },
-        { label: 'Add Petition', path: '/register/new' }
+        { label: 'All 17A SIRs', path: '/register', end: true },
+        { label: 'Add 17A SIR', path: '/register/new' }
       ]
     },
     { type: 'link', key: 'reports', label: 'Reports', icon: BarChart3, path: '/reports' }
@@ -75,7 +87,7 @@ export default function Sidebar({ moduleKey = 'petitions', collapsed, onExpandSi
       await exportPetitionsToExcel();
     } catch (err) {
       console.error('Export failed', err);
-      showError('Failed to export petitions to Excel.');
+      showError('Failed to export 17A SIRs to Excel.');
     }
   };
 

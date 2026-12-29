@@ -48,7 +48,7 @@ export default function DashboardHome() {
       setDbDistricts(Array.isArray(distJson) ? distJson : []);
     } catch (err) {
       console.error('Petitions load failure:', err);
-      setPetError('Could not load the petitions for the counts. Please refresh.');
+      setPetError('Could not load the 17A SIRs for the counts. Please refresh.');
     } finally {
       setPetLoading(false);
     }
@@ -128,7 +128,7 @@ export default function DashboardHome() {
       const { petitions } = await exportPetitionsDepartmentWise({
         district: selectedDistrict && selectedDistrict !== 'ALL' ? selectedDistrict : ''
       });
-      showSuccess(`Department-wise Excel downloaded (${petitions} petitions).`);
+      showSuccess(`Department-wise Excel downloaded (${petitions} 17A SIRs).`);
     } catch (err) {
       console.error('Department-wise export failed:', err);
       showError('Failed to export department-wise Excel.');
@@ -189,7 +189,7 @@ export default function DashboardHome() {
             <button
               onClick={handleDepartmentExport}
               disabled={exportingDept}
-              title="Download all petitions grouped department-wise (follows the district filter)"
+              title="Download all 17A SIRs grouped department-wise (follows the district filter)"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1F7A45] border border-[#1F7A45] text-white hover:bg-[#186438] transition-all shadow-xs disabled:opacity-60"
             >
               {exportingDept

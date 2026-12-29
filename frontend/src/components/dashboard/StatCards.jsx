@@ -17,7 +17,7 @@ export default function StatCards({ summary, loading = false }) {
       icon: FileText,
       accent: '#60A5FA',
       badge: 'All Years',
-      footerNote: 'Petitions registered'
+      footerNote: '17A SIRs registered'
     },
     {
       id: 'not-sent',

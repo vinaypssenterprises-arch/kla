@@ -19,7 +19,9 @@ const CATEGORIES = [
   'act',
   'actSection',
   'courtName',
-  'staffDesignation'
+  'staffDesignation',
+  // General Petition form
+  'allegation'
 ];
 
 // Staff records store their designation by name, and Staff Strength counts them by it

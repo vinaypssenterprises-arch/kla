@@ -86,7 +86,7 @@ export default function FormPage() {
       <div className="h-[400px] skeleton-card rounded-xl mt-6" />
     </div>
   );
-  if (isEdit && notFound) return <div className="min-h-[300px] flex items-center justify-center text-ink-text-soft">Petition not found.</div>;
+  if (isEdit && notFound) return <div className="min-h-[300px] flex items-center justify-center text-ink-text-soft">17A SIR not found.</div>;
 
   return (
     <PetitionWorkflow
@@ -429,7 +429,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
     // Validation before specific actions
     if (actionType === 'CREATE_SUBMIT' || actionType === 'RESUBMIT' || actionType === 'ADMIN_CREATE_FULL' || actionType === 'ADMIN_UPDATE') {
       if (!data.district) return setErrorMsg('District is required.');
-      if (!data.type) return setErrorMsg('Petition Type (Complaint or Suo-motu) is required.');
+      if (!data.type) return setErrorMsg('17A SIR Type (Complaint or Suo-motu) is required.');
       if (!caseNumber || caseNumber.trim() === '') return setErrorMsg('4-digit Case Number is required (e.g. 0001).');
       if (!selectedYear || selectedYear.trim().length !== 4) return setErrorMsg('4-digit Year is required in YYYY format (e.g. 2026).');
       if (districtCode && typeCode && formattedCaseNo && selectedYear && selectedYear.length === 4) {
@@ -437,7 +437,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
         setValue('petitionNo', data.petitionNo);
       }
       if (!data.petitionNo || data.petitionNo.includes('___') || data.petitionNo.includes('/____/') || data.petitionNo.includes('/__/') || data.petitionNo.includes('____')) {
-        return setErrorMsg(`Complete Petition Number is required (e.g. ${prefix}/BGK/COM/0001/2026).`);
+        return setErrorMsg(`Complete 17A SIR Number is required (e.g. ${prefix}/BGK/COM/0001/2026).`);
       }
       if (!data.petitionerName) return setErrorMsg('Name of the Petitioner is required.');
       if (data.respondents.length === 0) return setErrorMsg('At least one respondent is required.');
@@ -472,10 +472,10 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
           body: JSON.stringify(data)
         });
         if (res.ok) {
-          showSuccess('Petition updated successfully.');
+          showSuccess('17A SIR updated successfully.');
           navigate('/register');
         } else {
-          const err = await parseError(res, 'Failed to update petition');
+          const err = await parseError(res, 'Failed to update 17A SIR');
           setErrorMsg(err);
         }
       } else if (actionType === 'ADMIN_CREATE_FULL') {
@@ -484,7 +484,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
           body: JSON.stringify({ ...data, adminFullCreate: true })
         });
         if (res.ok) {
-          showSuccess('Petition created successfully.');
+          showSuccess('17A SIR created successfully.');
           navigate('/register');
         } else {
           const err = await parseError(res, 'Failed to create');
@@ -500,7 +500,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
           })
         });
         if (res.ok) {
-          showSuccess('Petition submitted successfully.');
+          showSuccess('17A SIR submitted successfully.');
           navigate('/register');
         } else {
           const err = await parseError(res, 'Failed to create');
@@ -534,10 +534,10 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
             onClick={() => navigate('/register')}
             className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink-text-soft hover:text-ink-text mb-2 transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" /> Back to Petitions
+            <ArrowLeft className="w-4 h-4" /> Back to 17A SIRs
           </button>
           <h2 className="text-[22px] font-serif font-bold text-ink-text">
-            {isEdit ? `Edit Petition — ${initialData?.petitionNo || ''}` : 'Register New Petition'}
+            {isEdit ? `Edit 17A SIR — ${initialData?.petitionNo || ''}` : 'Register New 17A SIR'}
           </h2>
           <div className="flex items-center gap-2 mt-1">
             <span className="stamp stamp-neutral">{status.replace(/_/g, ' ')}</span>
@@ -562,7 +562,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
               disabled={isSubmitting}
             >
               <Save className="w-4 h-4" />
-              {isAdminEdit ? 'Save Changes' : isAdminNewPetition ? 'Create Petition' : status === 'DRAFT' ? 'Submit to Supervisor' : 'Resubmit Petition'}
+              {isAdminEdit ? 'Save Changes' : isAdminNewPetition ? 'Create 17A SIR' : status === 'DRAFT' ? 'Submit to Supervisor' : 'Resubmit 17A SIR'}
             </button>
           )}
         </div>
@@ -580,7 +580,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
           <div className="flex items-center justify-between mb-[18px] flex-wrap gap-3">
             <div className="flex items-center gap-3.5 flex-wrap">
               <h4 className="text-[15px] text-ink-text font-serif font-semibold flex items-baseline gap-2">
-                <span className="font-mono text-[13px] text-brass font-semibold">I.</span> Petition Details
+                <span className="font-mono text-[13px] text-brass font-semibold">I.</span> 17A SIR Details
               </h4>
 
               {/* ACB Case Checkbox */}
@@ -723,7 +723,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-ink-text-soft">
-                      Generated Petition Number
+                      Generated 17A SIR Number
                     </span>
                     <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.2 rounded border ${
                       isAcbCase ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' : 'bg-[#E8EEF9] text-[#000E89] border-[#CBD8EF]'
@@ -1062,7 +1062,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
               </div>
             ) : canEditIII ? (
               <div className="p-4 bg-parchment border border-dashed border-rule rounded-s">
-                <p className="text-[13px] text-ink-text-soft mb-4">Review the petition details above and choose an action.</p>
+                <p className="text-[13px] text-ink-text-soft mb-4">Review the 17A SIR details above and choose an action.</p>
                 <div className="flex flex-col gap-1.5 mb-4">
                   <label className="text-[12.5px] font-bold text-ink-text">Remarks (Required for Return)</label>
                   <textarea className="app-input" rows={2} value={actionRemarks} onChange={e => setActionRemarks(e.target.value)} />
@@ -1335,7 +1335,7 @@ function PetitionWorkflow({ initialData, districts, departments, subDepartments,
             disabled={isSubmitting}
           >
             <Save className="w-4 h-4" />
-            {isAdminEdit ? 'Save Changes' : isAdminNewPetition ? 'Create Petition' : status === 'DRAFT' ? 'Submit to Supervisor' : 'Resubmit Petition'}
+            {isAdminEdit ? 'Save Changes' : isAdminNewPetition ? 'Create 17A SIR' : status === 'DRAFT' ? 'Submit to Supervisor' : 'Resubmit 17A SIR'}
           </button>
         </div>
       )}

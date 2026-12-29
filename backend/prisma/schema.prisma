@@ -21,7 +21,7 @@ model User {
   isActive                Boolean      @default(true)
   isHeadOffice            Boolean      @default(false)
   role                    String       @default("user")
-  // Workspaces this user can open (petitions | officers | courtCases); admins always get all.
+  // Workspaces this user can open (generalPetitions | petitions | officers | courtCases); admins always get all.
   // Keep the default in sync with DEFAULT_USER_MODULES in modulePermissions.js
   modules                 String[]     @default(["petitions", "officers"])
   createdAt               DateTime     @default(now())
@@ -48,6 +48,9 @@ model User {
 
   courtCasesCreated       CourtCase[]  @relation("CourtCaseCreatedBy")
   courtCasesUpdated       CourtCase[]  @relation("CourtCaseUpdatedBy")
+
+  generalPetitionsCreated GeneralPetition[] @relation("GeneralPetitionCreatedBy")
+  generalPetitionsUpdated GeneralPetition[] @relation("GeneralPetitionUpdatedBy")
 
   @@index([districtId])
   @@index([designationId])
@@ -83,6 +86,7 @@ model District {
   designations Designation[]
   courtCases   CourtCase[]
   staffSanctions StaffSanction[]
+  generalPetitions GeneralPetition[]
 }
 
 model MasterItem {
@@ -478,4 +482,64 @@ model UserDistrict {
 
   @@id([userId, districtId])
   @@index([districtId])
+}
+
+// General Petition module. One row per petition; the dates, allegation and status are of the
+// petition as a whole, the accused are listed in GeneralPetitionRespondent.
+model GeneralPetition {
+  id                             String    @id @default(uuid())
+  petitionNo                     String    // KLA/[DIST]/[NUM]/[YEAR], built from district, number and year
+  number                         Int       // 1–999
+  year                           Int
+  districtId                     String
+  petitionDate                   DateTime
+  receivedFrom                   String    // LOKAYUKTA, ADGP, IGP, DIGP, SP ADMIN, Post, Received from UNIT
+  petitionerName                 String
+  petitionerAddress              String
+  petitionerMobile               String
+  receiptDate                    DateTime  // Date of Receipt in C&T
+  allegation                     String    // Masters → Allegations
+  putUpDate                      DateTime  // Put up to IGP/DIGP
+  adgpApprovalDate               DateTime  // Approval by ADGP
+  memoToUnitDate                 DateTime  // Memo to UNIT
+  reportReceivedDate             DateTime  // Report Received from UNIT
+  status                         String    // Pending, DE Recommended, Closed, 17A, DA, Registrar
+  statusDate                     DateTime? // date of the status; not asked while Pending
+  verificationOfficerName        String
+  verificationOfficerDesignation String
+  remarks                        String?
+  isActive                       Boolean   @default(true)
+  createdById                    String?
+  updatedById                    String?
+  createdAt                      DateTime  @default(now())
+  updatedAt                      DateTime  @updatedAt
+
+  district    District                    @relation(fields: [districtId], references: [id])
+  createdBy   User?                       @relation("GeneralPetitionCreatedBy", fields: [createdById], references: [id])
+  updatedBy   User?                       @relation("GeneralPetitionUpdatedBy", fields: [updatedById], references: [id])
+  respondents GeneralPetitionRespondent[]
+
+  @@index([districtId])
+  @@index([year, number])
+  @@index([status])
+  @@index([receivedFrom])
+  @@index([petitionDate])
+  @@index([isActive])
+}
+
+model GeneralPetitionRespondent {
+  id            String          @id @default(uuid())
+  petitionId    String
+  sortOrder     Int             @default(0)
+  name          String
+  designation   String
+  office        String
+  department    String
+  subDepartment String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  petition      GeneralPetition @relation(fields: [petitionId], references: [id], onDelete: Cascade)
+
+  @@index([petitionId])
+  @@index([department])
 }

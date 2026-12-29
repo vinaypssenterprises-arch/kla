@@ -109,7 +109,7 @@ export default function DistrictWiseReport({ records = [], districtOrder = [], s
         scopeLabel,
         periodLabel
       });
-      showSuccess(`Excel downloaded — ${report.type.label}: ${result.sheets} sheets, ${result.petitions.toLocaleString('en-IN')} petitions.`);
+      showSuccess(`Excel downloaded — ${report.type.label}: ${result.sheets} sheets, ${result.petitions.toLocaleString('en-IN')} 17A SIRs.`);
     } catch (err) {
       console.error('District-wise export failed:', err);
       showError('Failed to export the report.');
@@ -125,7 +125,7 @@ export default function DistrictWiseReport({ records = [], districtOrder = [], s
       type="button"
       onClick={onClick}
       className={`px-2 py-0.5 rounded hover:bg-[#E8EEF9] hover:underline underline-offset-2 text-[#000E89] ${strong ? 'font-bold' : 'font-semibold'}`}
-      title="Click to see the petitions"
+      title="Click to see the 17A SIRs"
     >
       {count.toLocaleString('en-IN')}
     </button>
@@ -142,7 +142,7 @@ export default function DistrictWiseReport({ records = [], districtOrder = [], s
               {rowHeader}-wise Report
             </h3>
             <p className="text-[11.5px] text-ink-text-soft mt-0.5">
-              Count petition-wise (a petition is counted once, however many accused) · {scopeLabel} · {periodLabel}
+              Count 17A SIR-wise (a 17A SIR is counted once, however many accused) · {scopeLabel} · {periodLabel}
             </p>
           </div>
         </div>
@@ -220,7 +220,7 @@ export default function DistrictWiseReport({ records = [], districtOrder = [], s
         <div className="px-5 py-8 text-center text-sm text-rose-700">“Date From” is after “To”. Please correct the dates.</div>
       ) : loading ? (
         <div className="px-5 py-10 flex items-center justify-center gap-2 text-sm text-ink-text-soft">
-          <Loader2 className="w-4 h-4 animate-spin text-brass" /> Loading petitions…
+          <Loader2 className="w-4 h-4 animate-spin text-brass" /> Loading 17A SIRs…
         </div>
       ) : (
         <div className="max-h-[560px] overflow-auto">
@@ -279,7 +279,7 @@ export default function DistrictWiseReport({ records = [], districtOrder = [], s
               <tr className="bg-[#FFF2CC] font-bold">
                 <td className="py-1.5 px-2 border border-stone-300" />
                 <td className="py-1.5 px-3 border border-stone-300 text-ink-text">
-                  {byDept ? 'Total (each petition once)' : 'Total'}
+                  {byDept ? 'Total (each 17A SIR once)' : 'Total'}
                 </td>
                 {report.columns.map(c => (
                   <td key={c.key} className="py-1.5 px-2 border border-stone-300 text-center font-mono">
@@ -315,7 +315,7 @@ function DrillDown({ drill, petitionLine, onClose }) {
         <div className="px-5 py-3 border-b border-rule/50 flex items-center justify-between gap-3">
           <div>
             <h4 className="font-serif font-bold text-ink-text text-[15px]">{drill.title}</h4>
-            <p className="text-[11.5px] text-ink-text-soft">{lines.length} petition{lines.length === 1 ? '' : 's'}</p>
+            <p className="text-[11.5px] text-ink-text-soft">{lines.length} 17A SIR{lines.length === 1 ? '' : 's'}</p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-parchment-2" title="Close (Esc)">
             <X className="w-4 h-4" />
@@ -326,7 +326,7 @@ function DrillDown({ drill, petitionLine, onClose }) {
             <thead className="sticky top-0 bg-[#E8EEF9] text-[#000E89]">
               <tr>
                 <th className="py-1.5 px-2 border border-stone-200 font-semibold">Sl.</th>
-                <th className="py-1.5 px-2 border border-stone-200 font-semibold text-left">Petition No.</th>
+                <th className="py-1.5 px-2 border border-stone-200 font-semibold text-left">17A SIR No.</th>
                 <th className="py-1.5 px-2 border border-stone-200 font-semibold text-left">District</th>
                 <th className="py-1.5 px-2 border border-stone-200 font-semibold text-left">Petitioner</th>
                 {drill.department && <th className="py-1.5 px-2 border border-stone-200 font-semibold text-left">Department</th>}

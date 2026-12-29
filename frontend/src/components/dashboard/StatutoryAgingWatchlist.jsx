@@ -125,7 +125,7 @@ export default function StatutoryAgingWatchlist({ watchlist = [] }) {
             </span>
           )}
           <span className="px-2.5 py-1 rounded-full text-xs font-mono text-ink-text-soft bg-parchment-2 border border-rule/40">
-            {petitionGroups.length} Petitions ({watchlist.length} Accused)
+            {petitionGroups.length} 17A SIRs ({watchlist.length} Accused)
           </span>
 
           {petitionGroups.some(g => g.respondents.length > 1) && (
@@ -145,7 +145,7 @@ export default function StatutoryAgingWatchlist({ watchlist = [] }) {
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-rule/40 text-[11px] font-semibold text-[#6E6248] uppercase tracking-wider bg-parchment-2/40">
-              <th className="py-2.5 px-3 min-w-[130px]">Petition No.</th>
+              <th className="py-2.5 px-3 min-w-[130px]">17A SIR No.</th>
               <th className="py-2.5 px-3 min-w-[200px]">Accused Summary</th>
               <th className="py-2.5 px-3 min-w-[180px]">Department & Office</th>
               <th className="py-2.5 px-3 min-w-[170px]">Competent Authority (CA)</th>
@@ -336,7 +336,7 @@ export default function StatutoryAgingWatchlist({ watchlist = [] }) {
                                 §
                               </span>
                               <h5 className="font-serif font-bold text-ink-text text-xs sm:text-sm">
-                                Accused Public Servants in Petition #{group.petitionNo} ({group.respondents.length} Total)
+                                Accused Public Servants in 17A SIR #{group.petitionNo} ({group.respondents.length} Total)
                               </h5>
                             </div>
                             <div className="flex items-center gap-3 text-[11px] text-ink-text-soft">

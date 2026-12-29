@@ -102,7 +102,7 @@ export function exportPetitionToPdf(petition) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(...NAVY);
-  doc.text(`PETITION NO: ${petition.petitionNo || '—'}`, margin + 12, y + 18);
+  doc.text(`17A SIR NO: ${petition.petitionNo || '—'}`, margin + 12, y + 18);
 
   const typeLabel = petition.type ? `TYPE: ${petition.type.toUpperCase()}` : 'TYPE: COMPLAINT';
   doc.setFont('helvetica', 'bold');
@@ -119,11 +119,11 @@ export function exportPetitionToPdf(petition) {
     [
       { content: 'District:', styles: { fontStyle: 'bold', textColor: NAVY } },
       petition.district || '—',
-      { content: 'Petition No:', styles: { fontStyle: 'bold', textColor: NAVY } },
+      { content: '17A SIR No:', styles: { fontStyle: 'bold', textColor: NAVY } },
       petition.petitionNo || '—'
     ],
     [
-      { content: 'Petition Type:', styles: { fontStyle: 'bold', textColor: NAVY } },
+      { content: '17A SIR Type:', styles: { fontStyle: 'bold', textColor: NAVY } },
       petition.type || 'Complaint',
       { content: 'Name of Petitioner:', styles: { fontStyle: 'bold', textColor: NAVY } },
       petition.petitionerName || '—'
@@ -142,7 +142,7 @@ export function exportPetitionToPdf(petition) {
 
   autoTable(doc, {
     startY: y,
-    head: [[{ content: 'I. PETITION DETAILS', colSpan: 4, styles: sectionHeaderStyles }]],
+    head: [[{ content: 'I. 17A SIR DETAILS', colSpan: 4, styles: sectionHeaderStyles }]],
     body: section1Rows,
     theme: 'grid',
     styles: defaultTableStyles,
@@ -421,7 +421,7 @@ export function exportPetitionToPdf(petition) {
     doc.setFontSize(7.5);
     doc.setTextColor(140, 140, 140);
     doc.text(
-      `Karnataka Lokayukta · Section 17-A Case Dossier · Petition ${petition.petitionNo || 'Record'} · Page ${i} of ${totalPages}`,
+      `Karnataka Lokayukta · Section 17-A Case Dossier · 17A SIR ${petition.petitionNo || 'Record'} · Page ${i} of ${totalPages}`,
       pageWidth / 2,
       pageHeight - 12,
       { align: 'center' }

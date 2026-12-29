@@ -30,7 +30,7 @@ const PX = {
 
 // One colour family per stage of the petition workflow (I–VI), matching the order of the form.
 const PX_SECTIONS = {
-  petition:   { label: 'I.  PETITION DETAILS',     solid: 'FF1F4E78', tint: 'FFD9E5F3' },
+  petition:   { label: 'I.  17A SIR DETAILS',     solid: 'FF1F4E78', tint: 'FFD9E5F3' },
   respondent: { label: 'II.  RESPONDENT',          solid: 'FF2E6F8E', tint: 'FFD8EAF2' },
   proposal:   { label: 'III.  17-A PROPOSAL',      solid: 'FF3B7D4F', tint: 'FFDDEDE2' },
   authority:  { label: 'IV.  COMPETENT AUTHORITY', solid: 'FF8A6D1D', tint: 'FFF3EAD0' },
@@ -58,7 +58,7 @@ const PX_STAGES = [
 ];
 
 const PX_ACTIONS = {
-  CREATE_SUBMIT: 'Petition Created & Submitted',
+  CREATE_SUBMIT: '17A SIR Created & Submitted',
   RETURN_17A: 'Returned with Remarks',
   RESUBMIT: 'Resubmitted',
   ACCEPT_17A: '17-A Proposal Accepted',
@@ -153,7 +153,7 @@ const PX_COLUMNS = [
   // I. Petition details (petition level)
   { header: 'Sl No', width: 6, section: 'petition', level: 'petition', align: 'center', get: (p, r, c) => c.index },
   { header: 'District', width: 16, section: 'petition', level: 'petition', get: (p) => pxTxt(p.district) },
-  { header: 'Petition No', width: 22, section: 'petition', level: 'petition', align: 'center', bold: true, get: (p) => pxTxt(p.petitionNo) },
+  { header: '17A SIR No', width: 22, section: 'petition', level: 'petition', align: 'center', bold: true, get: (p) => pxTxt(p.petitionNo) },
   { header: 'Type', width: 12, section: 'petition', level: 'petition', align: 'center', get: (p) => pxTxt(p.type) || 'Complaint' },
   { header: 'Petitioner', width: 24, section: 'petition', level: 'petition', get: (p) => pxTxt(p.petitionerName) },
   { header: 'Petitioner Address', width: 30, section: 'petition', level: 'petition', get: (p) => pxTxt(p.petitionerAddress) },
@@ -219,7 +219,7 @@ const pxFilterText = (f) => {
   if (f.officer) parts.push(`Officer (${f.officerRole || 'all'}): ${f.officer}`);
   if (f.department) parts.push(`Department: ${f.department}`);
   if (f.subDepartment) parts.push(`Sub Department: ${f.subDepartment}`);
-  return parts.length ? `Filters: ${parts.join('  |  ')}` : 'All petitions (no filters applied)';
+  return parts.length ? `Filters: ${parts.join('  |  ')}` : 'All 17A SIRs (no filters applied)';
 };
 
 /* ----- shared sheet pieces ----- */
@@ -383,7 +383,7 @@ const PX_FOOTER = {
 /* ----- Sheet 1: Petition Register ----- */
 function pxBuildRegisterSheet(workbook, petitions, info) {
   const lastCol = PX_COLUMNS.length;
-  const ws = workbook.addWorksheet('Petition Register', {
+  const ws = workbook.addWorksheet('17A SIR Register', {
     properties: { tabColor: { argb: PX.navy } },
     views: [{ state: 'frozen', xSplit: 3, ySplit: 4, topLeftCell: 'D5', activeCell: 'A1' }],
     pageSetup: pxPageSetup(8, 'landscape', { printTitlesRow: '3:4' }),
@@ -399,7 +399,7 @@ function pxBuildRegisterSheet(workbook, petitions, info) {
   if (petitions.length === 0) {
     ws.mergeCells(5, 1, 5, lastCol);
     const cell = ws.getCell(5, 1);
-    cell.value = 'No petition records match the selected filters.';
+    cell.value = 'No 17A SIR records match the selected filters.';
     cell.font = { name: PX.font, size: 12, italic: true, color: { argb: PX.soft } };
     cell.alignment = { vertical: 'middle', horizontal: 'center' };
     ws.getRow(5).height = 40;
@@ -435,7 +435,7 @@ function pxBuildFlatSheet(workbook, petitions) {
 /* ----- Sheet 3: Workflow History ----- */
 const PX_HISTORY_COLUMNS = [
   { header: 'Sl No', width: 6, align: 'center' },
-  { header: 'Petition No', width: 22, align: 'center', bold: true },
+  { header: '17A SIR No', width: 22, align: 'center', bold: true },
   { header: 'District', width: 16 },
   { header: 'Petitioner', width: 26 },
   { header: 'Step', width: 6, align: 'center' },
@@ -457,7 +457,7 @@ function pxBuildHistorySheet(workbook, petitions) {
     headerFooter: PX_FOOTER
   });
   pxApplyWidths(ws, cols);
-  pxBanner(ws, 1, cols.length, 'PETITION WORKFLOW HISTORY — every step, in order', { size: 14, height: 28, solid: PX.navy, color: PX.white });
+  pxBanner(ws, 1, cols.length, '17A SIR WORKFLOW HISTORY — every step, in order', { size: 14, height: 28, solid: PX.navy, color: PX.white });
 
   cols.forEach((c, i) => {
     const cell = ws.getCell(2, i + 1);
@@ -527,7 +527,7 @@ function pxBuildHistorySheet(workbook, petitions) {
   if (row === 3) {
     ws.mergeCells(3, 1, 3, cols.length);
     const cell = ws.getCell(3, 1);
-    cell.value = 'No workflow history recorded for the selected petitions.';
+    cell.value = 'No workflow history recorded for the selected 17A SIRs.';
     cell.font = { name: PX.font, size: 12, italic: true, color: { argb: PX.soft } };
     cell.alignment = { vertical: 'middle', horizontal: 'center' };
     ws.getRow(3).height = 36;
@@ -555,7 +555,7 @@ function pxBuildSummarySheet(workbook, petitions, info) {
   const respondents = petitions.flatMap((p) => p.respondents || []);
   const count = (list, fn) => list.filter(fn).length;
   const kpis = [
-    { label: 'TOTAL PETITIONS', value: petitions.length, tone: 'info' },
+    { label: 'TOTAL 17A SIRS', value: petitions.length, tone: 'info' },
     { label: 'TOTAL RESPONDENTS', value: respondents.length, tone: 'info' },
     { label: 'PROPOSALS ACCEPTED', value: count(petitions, (p) => pxLower(p.proposalStatus).includes('accept')), tone: 'success' },
     { label: 'AWAITING SUPERVISOR', value: count(petitions, (p) => p.status === 'SUBMITTED_TO_SUPERVISOR'), tone: 'warning' },
@@ -621,9 +621,9 @@ function pxBuildSummarySheet(workbook, petitions, info) {
 
   // Petitions by current stage (in workflow order)
   let r = 11;
-  sectionTitle(r, 'PETITIONS BY CURRENT STAGE');
+  sectionTitle(r, '17A SIRS BY CURRENT STAGE');
   r += 1;
-  tableHeader(r, ['Stage', 'Petitions', 'Share', 'Distribution']);
+  tableHeader(r, ['Stage', '17A SIRs', 'Share', 'Distribution']);
   ws.mergeCells(r, 5, r, LAST);
   r += 1;
   const stageCounts = new Map(PX_STAGES.map((s) => [s.code, 0]));
@@ -653,9 +653,9 @@ function pxBuildSummarySheet(workbook, petitions, info) {
 
   // Petitions by district
   r += 3;
-  sectionTitle(r, 'PETITIONS BY DISTRICT');
+  sectionTitle(r, '17A SIRS BY DISTRICT');
   r += 1;
-  tableHeader(r, ['District', 'Petitions', 'Respondents', 'Proposals Accepted', 'Permissions Obtained', 'FIR Registered', 'PE Closed']);
+  tableHeader(r, ['District', '17A SIRs', 'Respondents', 'Proposals Accepted', 'Permissions Obtained', 'FIR Registered', 'PE Closed']);
   r += 1;
   const byDistrict = new Map();
   petitions.forEach((p) => {
@@ -703,7 +703,7 @@ export function buildPetitionWorkbook(ExcelJSLib, petitions, filters = {}, gener
   const stamp = `${now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, ${now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
   const respondentCount = petitions.reduce((n, p) => n + (p.respondents || []).length, 0);
   const subtitle =
-    `Complete petition workflow report   •   ${petitions.length} petition${petitions.length === 1 ? '' : 's'}, ` +
+    `Complete 17A SIR workflow report   •   ${petitions.length} 17A SIR${petitions.length === 1 ? '' : 's'}, ` +
     `${respondentCount} respondent${respondentCount === 1 ? '' : 's'}   •   ${pxFilterText(filters)}   •   ` +
     `Generated ${stamp}${generatedBy ? ` by ${generatedBy}` : ''}`;
   const info = { subtitle };
@@ -758,7 +758,7 @@ export async function exportPetitionsToExcel({
   if (officerRole) params.set('officerRole', officerRole);
 
   const res = await apiFetch(`/petitions?${params.toString()}`);
-  if (!res.ok) throw new Error('Failed to fetch petitions');
+  if (!res.ok) throw new Error('Failed to fetch 17A SIRs');
   const resData = await res.json();
   let petitions = Array.isArray(resData) ? resData : (resData.data || []);
 
@@ -868,7 +868,7 @@ function deptSheetName(name, index, used) {
 const DEPT_SUMMARY_COLUMNS = [
   { header: 'Sl No', width: 7, key: null },
   { header: 'Department', width: 56, key: null },
-  { header: 'Petitions', width: 12, key: 'petitions' },
+  { header: '17A SIRs', width: 12, key: 'petitions' },
   { header: 'Respondents', width: 13, key: 'respondents' },
   { header: 'Proposals Accepted', width: 13, key: 'accepted' },
   { header: 'Sent to CA', width: 12, key: 'sentToCa' },
@@ -890,10 +890,10 @@ function deptBuildSummarySheet(workbook, groups, totals, info) {
   });
   cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.width; });
 
-  pxBanner(ws, 1, last, '17-A PETITIONS — DEPARTMENT-WISE REPORT', { size: 16, height: 32, solid: PX.navy, color: PX.white });
+  pxBanner(ws, 1, last, '17A SIRS — DEPARTMENT-WISE REPORT', { size: 16, height: 32, solid: PX.navy, color: PX.white });
   pxBanner(ws, 2, last, info.subtitle, { size: 10, height: 40, solid: 'FFE8EEF7', color: PX.navy, bold: false, wrap: true });
   pxBanner(ws, 3, last,
-    `${totals.petitions} petitions  •  ${totals.respondents} respondents  •  ${groups.length} departments   —   Click a department name to open its sheet.`,
+    `${totals.petitions} 17A SIRs  •  ${totals.respondents} respondents  •  ${groups.length} departments   —   Click a department name to open its sheet.`,
     { size: 10, height: 22, solid: PX.white, color: PX.soft, bold: false, italic: true });
 
   cols.forEach((c, i) => {
@@ -949,14 +949,14 @@ function deptBuildSummarySheet(workbook, groups, totals, info) {
     r += 2;
     ws.mergeCells(r, 1, r, last);
     const note = ws.getCell(r, 1);
-    note.value = 'Note: Department is recorded per respondent. A petition with respondents from more than one department is counted under each of those departments, so the Petitions column can add up to more than the total number of petitions.';
+    note.value = 'Note: Department is recorded per respondent. A 17A SIR with respondents from more than one department is counted under each of those departments, so the 17A SIRs column can add up to more than the total number of 17A SIRs.';
     note.font = { name: PX.font, size: 9, italic: true, color: { argb: PX.soft } };
     note.alignment = { vertical: 'top', horizontal: 'left', wrapText: true, indent: 1 };
     ws.getRow(r).height = 30;
   } else {
     ws.mergeCells(5, 1, 5, last);
     const cell = ws.getCell(5, 1);
-    cell.value = 'No petition records match the selected filters.';
+    cell.value = 'No 17A SIR records match the selected filters.';
     cell.font = { name: PX.font, size: 12, italic: true, color: { argb: PX.soft } };
     cell.alignment = { vertical: 'middle', horizontal: 'center' };
     ws.getRow(5).height = 40;
@@ -977,7 +977,7 @@ function deptBuildDepartmentSheet(workbook, g, info) {
   pxBanner(ws, 1, lastCol, g.name.toUpperCase(), { size: 16, height: 32, solid: PX.navy, color: PX.white });
   const s = g.stats;
   pxBanner(ws, 2, lastCol,
-    `${s.petitions} petition${s.petitions === 1 ? '' : 's'}  •  ${s.respondents} respondent${s.respondents === 1 ? '' : 's'}  •  ` +
+    `${s.petitions} 17A SIR${s.petitions === 1 ? '' : 's'}  •  ${s.respondents} respondent${s.respondents === 1 ? '' : 's'}  •  ` +
     `Permission: ${s.obtained} obtained, ${s.pending} pending, ${s.rejected} rejected  •  ${info.filterText}  •  Generated ${info.stamp}`,
     { size: 10, height: 24, solid: 'FFE8EEF7', color: PX.navy, bold: false, wrap: true });
   // Back-link to the summary in the top-left banner cell's neighbour would be hidden by the merge,
@@ -1051,7 +1051,7 @@ export function buildDepartmentWiseWorkbook(ExcelJSLib, petitions, filters = {},
   const info = {
     stamp,
     filterText,
-    subtitle: `Department-wise petition report   •   ${filterText}   •   Generated ${stamp}${generatedBy ? ` by ${generatedBy}` : ''}`
+    subtitle: `Department-wise 17A SIR report   •   ${filterText}   •   Generated ${stamp}${generatedBy ? ` by ${generatedBy}` : ''}`
   };
 
   const workbook = new ExcelJSLib.Workbook();
@@ -1059,7 +1059,7 @@ export function buildDepartmentWiseWorkbook(ExcelJSLib, petitions, filters = {},
   workbook.lastModifiedBy = workbook.creator;
   workbook.created = now;
   workbook.modified = now;
-  workbook.title = '17-A Petitions — Department-wise Report';
+  workbook.title = '17A SIRs — Department-wise Report';
 
   deptBuildSummarySheet(workbook, groups, totals, info);
   groups.forEach((g) => deptBuildDepartmentSheet(workbook, g, info));
@@ -1074,7 +1074,7 @@ export async function exportPetitionsDepartmentWise({ district = '' } = {}) {
   if (district) params.set('district', district);
 
   const res = await apiFetch(`/petitions?${params.toString()}`);
-  if (!res.ok) throw new Error('Failed to fetch petitions');
+  if (!res.ok) throw new Error('Failed to fetch 17A SIRs');
   const resData = await res.json();
   const petitions = Array.isArray(resData) ? resData : (resData.data || []);
 
@@ -1087,7 +1087,7 @@ export async function exportPetitionsDepartmentWise({ district = '' } = {}) {
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const scope = district ? `_${district.replace(/[^A-Za-z0-9]+/g, '_')}` : '';
-  saveAs(blob, `17-A_Petitions_Department_Wise${scope}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  saveAs(blob, `17A_SIRs_Department_Wise${scope}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   return { petitions: petitions.length };
 }
 

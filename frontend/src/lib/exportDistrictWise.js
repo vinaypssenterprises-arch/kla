@@ -41,7 +41,7 @@ const GROUP_FILLS = {
   'Partial Pending': 'FFFCE4D6',
   'More than 4 months, by how long': 'FFFDECEC',
   'Longest waiting': 'FFF2F2F2',
-  'Petition': 'FFE8EEF9',
+  '17A SIR': 'FFE8EEF9',
   'Proposal': 'FFDDEBF7',
   'Accused & CA decision': 'FFE2EFDA',
   'CA decision awaited': 'FFFCE4D6',
@@ -50,7 +50,7 @@ const GROUP_FILLS = {
   'Accused': 'FFE8EEF9',
   'Competent Authority': 'FFDDEBF7',
   'CA decision': 'FFE2EFDA',
-  'Proposal of the petition': 'FFEDE7F6'
+  'Proposal of the 17A SIR': 'FFEDE7F6'
 };
 const STATUS_TONES = {
   Obtained: { fill: 'FFE2EFDA', color: 'FF1E5631' },
@@ -269,13 +269,13 @@ function writeMatrixSheet(wb, info, { name, title, report, rowHeader, note, tabC
     const L = ws.getColumn(3 + countCols.findIndex(c => c.key === key)).letter;
     return { formula: `SUM(${L}${first}:${L}${last})`, result: n };
   };
-  writeRow(totalRow, byDept ? 'Total (each petition once)' : 'Total', '', totalOf, { isTotal: true });
+  writeRow(totalRow, byDept ? 'Total (each 17A SIR once)' : 'Total', '', totalOf, { isTotal: true });
 
   if (report.rows.length) ws.autoFilter = { from: { row: headerBottom, column: 1 }, to: { row: last, column: lastCol } };
   const width = cols.reduce((n, c) => n + c.width, 0);
   let r = totalRow + 2;
   if (note) { noteRow(ws, r, lastCol, `Note: ${note}`, width); r++; }
-  noteRow(ws, r, lastCol, 'Date basis: Date Sent to CA (as in the Reports page). Counted petition-wise: a petition is counted once, however many accused it has.', width);
+  noteRow(ws, r, lastCol, 'Date basis: Date Sent to CA (as in the Reports page). Counted 17A SIR-wise: a 17A SIR is counted once, however many accused it has.', width);
   r++;
   if (linkNote) {
     ws.mergeCells(r, 1, r, lastCol);
@@ -302,7 +302,7 @@ function writeListSheet(wb, info, { name, title, cols, rows, note, tabColor, fre
   if (rows.length === 0) {
     ws.mergeCells(first, 1, first, lastCol);
     const cell = ws.getCell(first, 1);
-    cell.value = emptyText || 'No petitions for the selected period.';
+    cell.value = emptyText || 'No 17A SIRs for the selected period.';
     cell.font = font({ italic: true, color: C.soft });
     cell.alignment = { horizontal: 'center' };
     freezeAndPrint(ws, headerBottom, 0);
@@ -318,7 +318,7 @@ function writeListSheet(wb, info, { name, title, cols, rows, note, tabColor, fre
       const v = c.key === 'sl' ? i + 1 : rec[c.key];
       const tone = c.tone ? c.tone(rec) : null;
       if (c.kind === 'link' && v && v.text) {
-        cell.value = v.url ? { text: v.text, hyperlink: v.url, tooltip: 'Open this petition in the 17-A register' } : v.text;
+        cell.value = v.url ? { text: v.text, hyperlink: v.url, tooltip: 'Open this 17A SIR in the register' } : v.text;
         cell.font = font({ bold: true, color: v.url ? C.link : C.text, underline: !!v.url });
       } else {
         cell.value = v === undefined || v === '' ? null : v;
@@ -398,7 +398,7 @@ function petitionLine(rec, { today, registerUrl }) {
 }
 
 function petitionColumns({ withProposal }) {
-  const P = 'Petition';
+  const P = '17A SIR';
   const PR = 'Proposal';
   const CA = 'Accused & CA decision';
   const AW = 'CA decision awaited';
@@ -407,7 +407,7 @@ function petitionColumns({ withProposal }) {
   return [
     { key: 'sl', header: 'Sl. No.', width: 6.5, group: P },
     { key: 'district', header: 'District', width: 17, kind: 'text', group: P },
-    { key: 'petitionNo', header: 'Petition No.', width: 31, kind: 'link', group: P },
+    { key: 'petitionNo', header: '17A SIR No.', width: 31, kind: 'link', group: P },
     { key: 'type', header: 'Type', width: 11, group: P },
     { key: 'petitioner', header: 'Petitioner', width: 24, kind: 'text', wrap: true, group: P },
     { key: 'address', header: 'Petitioner Address', width: 28, kind: 'text', wrap: true, group: P },
@@ -425,7 +425,7 @@ function petitionColumns({ withProposal }) {
     { key: 'obtained', header: 'Obtained', width: 9.5, kind: 'count', group: CA },
     { key: 'rejected', header: 'Rejected', width: 9.5, kind: 'count', group: CA },
     { key: 'pending', header: 'Pending', width: 9.5, kind: 'count', group: CA },
-    { key: 'decision', header: 'CA Decision (petition)', width: 15, group: CA, tone: (r) => decisionTone(r.decision) },
+    { key: 'decision', header: 'CA Decision (17A SIR)', width: 15, group: CA, tone: (r) => decisionTone(r.decision) },
     { key: 'departments', header: 'Department(s) of the Accused', width: 30, kind: 'text', wrap: true, group: CA },
     { key: 'authority', header: 'Competent Authority', width: 30, kind: 'text', wrap: true, group: CA },
     { key: 'lastDecision', header: 'Last Decision Received from CA', width: 14, kind: 'date', group: CA },
@@ -446,11 +446,11 @@ function petitionColumns({ withProposal }) {
 }
 
 function accusedColumns() {
-  const P = 'Proposal of the petition';
+  const P = 'Proposal of the 17A SIR';
   return [
     { key: 'sl', header: 'Sl. No.', width: 6.5 },
     { key: 'district', header: 'District', width: 17, kind: 'text' },
-    { key: 'petitionNo', header: 'Petition No.', width: 31, kind: 'link' },
+    { key: 'petitionNo', header: '17A SIR No.', width: 31, kind: 'link' },
     { key: 'no', header: 'Accused No.', width: 8.5, kind: 'count', group: 'Accused' },
     { key: 'name', header: 'Accused Name', width: 24, kind: 'text', wrap: true, group: 'Accused' },
     { key: 'designation', header: 'Designation', width: 20, kind: 'text', wrap: true, group: 'Accused' },
@@ -467,7 +467,7 @@ function accusedColumns() {
     { key: 'toUnit', header: 'CA Sent to Unit', width: 12.5, kind: 'date', group: 'CA decision' },
     { key: 'days', header: 'Days Pending', width: 9, kind: 'count', group: 'CA decision', tone: overTone },
     { key: 'period', header: 'Pending Period', width: 17, group: 'CA decision', tone: overTone },
-    { key: 'petitionDecision', header: 'CA Decision (petition)', width: 15, group: P, tone: (r) => decisionTone(r.petitionDecision) },
+    { key: 'petitionDecision', header: 'CA Decision (17A SIR)', width: 15, group: P, tone: (r) => decisionTone(r.petitionDecision) },
     { key: 'peStatus', header: 'PE Status', width: 16, group: P, tone: (r) => (r.peStatus === 'Not entered' ? { color: C.muted } : null) }
   ];
 }
@@ -519,7 +519,7 @@ function writeSummarySheet(wb, info, { summary, overview, ageing, report, sheets
   let r = 6;
   let secNo = 0;
 
-  const section = (title, heads = ['Petitions', '%', 'What it is']) => {
+  const section = (title, heads = ['17A SIRs', '%', 'What it is']) => {
     const row = ws.getRow(r);
     secNo++;
     [`${secNo}.  ${title}`, ...heads].forEach((v, i) => {
@@ -574,7 +574,7 @@ function writeSummarySheet(wb, info, { summary, overview, ageing, report, sheets
 
   // 1. Proposals
   section('Proposals received at HQ');
-  const rRec = line('Received at HQ', summary.received, { pct: 1, note: 'Every petition of the period (Reports: Received at HQ).' });
+  const rRec = line('Received at HQ', summary.received, { pct: 1, note: 'Every 17A SIR of the period (Reports: Received at HQ).' });
   ws.getCell(rRec, 4).numFmt = PCT_FMT;
   const recRef = { ref: ref(rRec), n: summary.received };
   const rNot = line('Not Sent to CA', summary.notSent, { pctOf: recRef, note: 'Date Sent to CA not entered yet, and not returned to the district.', tone: { color: 'FF7A5200' } });
@@ -592,7 +592,7 @@ function writeSummarySheet(wb, info, { summary, overview, ageing, report, sheets
 
   // 2. CA decision
   const ov = (key) => overview.total.cells[key]?.length || 0;
-  section('CA decision on the proposals Sent to CA', ['Petitions', '% of Sent', 'What it is']);
+  section('CA decision on the proposals Sent to CA', ['17A SIRs', '% of Sent', 'What it is']);
   const caRows = [
     line('Obtained', ov('obtained'), { pctOf: sentRef, note: 'CA decided for every accused; permission obtained for at least one.', tone: STATUS_TONES.Obtained }),
     line('Rejected', ov('rejected'), { pctOf: sentRef, note: 'CA decided for every accused and rejected every one.', tone: STATUS_TONES.Rejected }),
@@ -608,7 +608,7 @@ function writeSummarySheet(wb, info, { summary, overview, ageing, report, sheets
 
   // 3. Awaited, by how long
   const ag = (key) => ageing.total.cells[key]?.length || 0;
-  section('CA decision awaited (Pending + Partial Pending)', ['Petitions', '% of awaited', 'What it is']);
+  section('CA decision awaited (Pending + Partial Pending)', ['17A SIRs', '% of awaited', 'What it is']);
   const rAw = line('Awaiting CA decision', ag('awaiting'), { pct: 1, tone: { color: C.navy } });
   ws.getCell(rAw, 4).numFmt = PCT_FMT;
   const awPct = summary.sent ? Math.round((ag('awaiting') / summary.sent) * 1000) / 10 : 0;
@@ -640,7 +640,7 @@ function writeSummarySheet(wb, info, { summary, overview, ageing, report, sheets
   gap();
 
   // 4. PE status
-  section('PE status of the proposals Sent to CA', ['Petitions', '% of Sent', 'What it is']);
+  section('PE status of the proposals Sent to CA', ['17A SIRs', '% of Sent', 'What it is']);
   const peRows = [
     line('Pending CA (PE not entered)', summary.pendingCA, { pctOf: sentRef, note: 'Sent to CA, PE status not entered yet (Reports: Pending CA).' }),
     ...overview.columns.filter(c => c.group === 'PE Status (of Sent to CA)' && c.key !== 'peNotEntered').map(c => (
@@ -674,7 +674,7 @@ function writeSummarySheet(wb, info, { summary, overview, ageing, report, sheets
 
   // 6. The report chosen on the dashboard
   const n = (key) => report.total.cells[key]?.length || 0;
-  section(`Report chosen on the dashboard: ${report.type.label}`, ['Petitions', '', 'What it is']);
+  section(`Report chosen on the dashboard: ${report.type.label}`, ['17A SIRs', '', 'What it is']);
   report.columns.forEach(c => {
     line(c.group ? `${c.group} — ${c.header}` : c.header, n(c.key), { bold: c.key === report.mainColumn, note: c.key === report.mainColumn ? report.type.note : '' });
   });
@@ -701,13 +701,13 @@ function writeSummarySheet(wb, info, { summary, overview, ageing, report, sheets
   // 8. Definitions
   section('How the counts are made', ['', '', '']);
   const defs = [
-    ['Counted petition-wise', 'A petition is counted once, however many accused it has. Only the Accused & CA sheet lists accused one by one, for follow-up.'],
-    ['Period', 'By Date Sent to CA, as in the Reports page; a petition not yet sent is dated by the day it was registered.'],
-    ['Sent to CA', 'Date Sent to CA is entered (on the petition or for an accused), and the proposal is not returned to the district.'],
-    ['CA decision of a petition', 'From the permission status of its accused: Obtained, Rejected, Pending (none decided) or Partial Pending (some decided).'],
+    ['Counted 17A SIR-wise', 'A 17A SIR is counted once, however many accused it has. Only the Accused & CA sheet lists accused one by one, for follow-up.'],
+    ['Period', 'By Date Sent to CA, as in the Reports page; a 17A SIR not yet sent is dated by the day it was registered.'],
+    ['Sent to CA', 'Date Sent to CA is entered (on the 17A SIR or for an accused), and the proposal is not returned to the district.'],
+    ['CA decision of a 17A SIR', 'From the permission status of its accused: Obtained, Rejected, Pending (none decided) or Partial Pending (some decided).'],
     ['More / Less than 4 months', 'Counted from the oldest date sent to CA of the accused still pending. The CA has 3 months + 1 month extension; exactly 4 months is Less than 4 months.'],
     ['Pending CA', 'Sent to CA and the PE status is not entered yet.'],
-    ['Department-wise', 'By the department of the accused; a petition with accused of two departments is under both, and the Total counts it once.']
+    ['Department-wise', 'By the department of the accused; a 17A SIR with accused of two departments is under both, and the Total counts it once.']
   ];
   defs.forEach(([term, def]) => {
     const row = ws.getRow(r);
@@ -756,7 +756,7 @@ export async function exportDistrictWiseWorkbook({
   const stamp = `${fmtDate(today)} ${today.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
   const info = {
     today,
-    line: `Jurisdiction: ${scopeLabel}   ·   Period: ${periodLabel} (by Date Sent to CA)   ·   Counted petition-wise`,
+    line: `Jurisdiction: ${scopeLabel}   ·   Period: ${periodLabel} (by Date Sent to CA)   ·   Counted 17A SIR-wise`,
     line2: `Report chosen on the dashboard: ${type.label}   ·   Generated: ${stamp}${generatedBy ? ` by ${generatedBy}` : ''}`
   };
 
@@ -773,15 +773,15 @@ export async function exportDistrictWiseWorkbook({
   // Sheet names and what each has (for the index on the Summary)
   const byDept = !!type.byDepartment;
   const reportSheet = safeSheetName(`Report - ${type.label}`);
-  const listSheet = safeSheetName(`${type.label} - Petitions`);
+  const listSheet = safeSheetName(`${type.label} - 17A SIRs`);
   const sheets = [
     { name: reportSheet, about: `The table on the dashboard for "${type.label}", ${byDept ? 'department' : 'district'} by ${byDept ? 'department' : 'district'}.` },
-    { name: listSheet, about: `The ${report.total.cells[report.mainColumn].length.toLocaleString('en-IN')} petitions counted in "${report.columns.find(c => c.key === report.mainColumn)?.header || type.label}" of that table, with every detail.` },
+    { name: listSheet, about: `The ${report.total.cells[report.mainColumn].length.toLocaleString('en-IN')} 17A SIRs counted in "${report.columns.find(c => c.key === report.mainColumn)?.header || type.label}" of that table, with every detail.` },
     { name: 'District-wise (All)', about: 'Every count side by side: Proposals, CA Decision, More / Less than 4 months and PE Status, for each district.' },
     { name: 'CA Pending Age', about: 'Pending and Partial Pending, each split at 4 months, and the More than 4 months by how long (4–6 months, 6–12 months, more than 1 year), with the oldest date for each district.' },
     { name: 'Department-wise', about: 'The same counts by the department of the accused.' },
-    { name: 'All Petitions', about: `All ${summary.received.toLocaleString('en-IN')} petitions of the period, one row each — Sent to CA, Not Sent and Back to District — with filters on every column.` },
-    { name: 'Accused & CA', about: 'One row per accused of the proposals Sent to CA: department, Competent Authority, dates and CA decision — for follow-up with the CA. Counts stay petition-wise.' }
+    { name: 'All 17A SIRs', about: `All ${summary.received.toLocaleString('en-IN')} 17A SIRs of the period, one row each — Sent to CA, Not Sent and Back to District — with filters on every column.` },
+    { name: 'Accused & CA', about: 'One row per accused of the proposals Sent to CA: department, Competent Authority, dates and CA decision — for follow-up with the CA. Counts stay 17A SIR-wise.' }
   ];
 
   writeSummarySheet(wb, info, { summary, overview, ageing, report, sheets, districtCount: ageing.rows.length });
@@ -793,7 +793,7 @@ export async function exportDistrictWiseWorkbook({
     rowHeader: byDept ? 'Department' : 'District',
     note: type.note,
     tabColor: 'FF7E2A34',
-    linkNote: { sheet: listSheet, label: `→ See the petitions counted: sheet "${listSheet}"` }
+    linkNote: { sheet: listSheet, label: `→ See the 17A SIRs counted: sheet "${listSheet}"` }
   });
 
   const mainCol = report.columns.find(c => c.key === report.mainColumn);
@@ -803,10 +803,10 @@ export async function exportDistrictWiseWorkbook({
   listed.sort(longestFirst ? ((a, b) => b._days - a._days || byTableOrder(a, b)) : byTableOrder);
   writeListSheet(wb, info, {
     name: listSheet,
-    title: `Petitions counted — ${type.label} (${listed.length.toLocaleString('en-IN')})`,
+    title: `17A SIRs counted — ${type.label} (${listed.length.toLocaleString('en-IN')})`,
     cols: petitionColumns({ withProposal: false }),
     rows: listed,
-    note: `${type.note} One row per petition${longestFirst ? ', the longest waiting first' : ', in the order of the districts'}. Click a Petition No. to open it in the register; use the filter arrows to narrow the list.`,
+    note: `${type.note} One row per 17A SIR${longestFirst ? ', the longest waiting first' : ', in the order of the districts'}. Click a 17A SIR No. to open it in the register; use the filter arrows to narrow the list.`,
     tabColor: 'FF7E2A34'
   });
 
@@ -850,11 +850,11 @@ export async function exportDistrictWiseWorkbook({
   const proposalOrder = { 'Sent to CA': 0, 'Not Sent to CA': 1, 'Back to District': 2 };
   all.sort((a, b) => posOf(a.district) - posOf(b.district) || proposalOrder[a.proposal] - proposalOrder[b.proposal] || byTableOrder(a, b));
   writeListSheet(wb, info, {
-    name: 'All Petitions',
-    title: `All petitions of the period (${all.length.toLocaleString('en-IN')})`,
+    name: 'All 17A SIRs',
+    title: `All 17A SIRs of the period (${all.length.toLocaleString('en-IN')})`,
     cols: petitionColumns({ withProposal: true }),
     rows: all,
-    note: `Sent to CA ${summary.sent.toLocaleString('en-IN')} + Not Sent to CA ${summary.notSent.toLocaleString('en-IN')} + Back to District ${summary.back.toLocaleString('en-IN')} = ${summary.received.toLocaleString('en-IN')} petitions. One row per petition; filter "Sent / Not Sent / Back" or any other column with the arrows. Click a Petition No. to open it in the register.`,
+    note: `Sent to CA ${summary.sent.toLocaleString('en-IN')} + Not Sent to CA ${summary.notSent.toLocaleString('en-IN')} + Back to District ${summary.back.toLocaleString('en-IN')} = ${summary.received.toLocaleString('en-IN')} petitions. One row per petition; filter "Sent / Not Sent / Back" or any other column with the arrows. Click a 17A SIR No. to open it in the register.`,
     tabColor: 'FF595959'
   });
 
@@ -866,10 +866,10 @@ export async function exportDistrictWiseWorkbook({
     || a.no - b.no);
   writeListSheet(wb, info, {
     name: 'Accused & CA',
-    title: `Accused of the proposals Sent to CA — ${accused.length.toLocaleString('en-IN')} accused in ${sentRecs.length.toLocaleString('en-IN')} petitions`,
+    title: `Accused of the proposals Sent to CA — ${accused.length.toLocaleString('en-IN')} accused in ${sentRecs.length.toLocaleString('en-IN')} 17A SIRs`,
     cols: accusedColumns(),
     rows: accused,
-    note: 'One row per accused, for follow-up with the Competent Authority. This sheet is a list, not a count: every count in this workbook is petition-wise. Days Pending: from the date sent to CA, for accused still pending.',
+    note: 'One row per accused, for follow-up with the Competent Authority. This sheet is a list, not a count: every count in this workbook is 17A SIR-wise. Days Pending: from the date sent to CA, for accused still pending.',
     tabColor: 'FF595959',
     emptyText: 'No proposals sent to CA in this period.'
   });

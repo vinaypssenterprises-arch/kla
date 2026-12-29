@@ -15,11 +15,12 @@ export default function Layout({ onLogout }) {
   const [accessReady, setAccessReady] = useState(hasAccessSnapshot);
   const [, setAccessVersion] = useState(0);
 
-  // Check if current route is a full-screen entry/edit form across any of the 3 modules
+  // Check if current route is a full-screen entry/edit form across the modules
   const isFormPage = (
     location.pathname === '/court-cases/new' || /^\/court-cases\/[^/]+\/edit$/.test(location.pathname) ||
     location.pathname === '/officers/new' || location.pathname === '/officers/new-staff' || /^\/officers\/[^/]+\/edit$/.test(location.pathname) ||
-    location.pathname === '/register/new' || /^\/register\/[^/]+\/edit$/.test(location.pathname)
+    location.pathname === '/register/new' || /^\/register\/[^/]+\/edit$/.test(location.pathname) ||
+    location.pathname === '/general-petitions/new' || /^\/general-petitions\/[^/]+\/edit$/.test(location.pathname)
   );
 
   // Re-read module access from the server so an admin's permission change applies mid-session

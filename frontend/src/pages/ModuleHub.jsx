@@ -3,7 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   ArrowRight, LogOut, MapPin, Clock, Sparkles, Shield, FileText, LayoutDashboard, FolderOpen,
   BarChart3, UserCog, Users, Settings, AlertTriangle, Hourglass, ClipboardList, Gavel, Send, Lock,
-  X
+  X, Inbox
 } from 'lucide-react';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { apiFetch } from '../lib/api';
@@ -19,6 +19,7 @@ const accentFor = (key, hover, badgeFrom) => ({
 });
 
 const ACCENTS = {
+  generalPetitions: accentFor('generalPetitions', '#5C3F0D', '#B98A3E'),
   petitions: accentFor('petitions', '#000A63', '#2A4BD0'),
   officers: accentFor('officers', '#225039', '#3F8A64'),
   courtCases: accentFor('courtCases', '#5E1F27', '#A13A47')
@@ -268,15 +269,17 @@ export default function ModuleHub({ onLogout }) {
     return () => { alive = false; };
   }, []);
 
+  const hasGeneralPetitions = allowed.includes('generalPetitions');
   const hasPetitions = allowed.includes('petitions');
   const hasOfficers = allowed.includes('officers');
   const hasCourtCases = allowed.includes('courtCases');
 
+  const [generalData, loadingGeneral] = useModuleStats(hasGeneralPetitions, '/general-petitions/meta/summary', 'totals');
   const [petitionData, loadingPetitions] = useModuleStats(hasPetitions, '/dashboard/analytics', 'overview');
   const [officerData, loadingOfficers] = useModuleStats(hasOfficers, '/officers/meta/analytics', 'totals');
   const [courtData, loadingCourt] = useModuleStats(hasCourtCases, '/court-cases/meta/analytics', 'totals');
 
-  // Keyboard shortcuts: 1, 2, 3 open the visible tiles in order
+  // Keyboard shortcuts: 1, 2, 3, 4 open the visible tiles in order
   useEffect(() => {
     const handleKey = (e) => {
       if (confirmingLogout || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -291,9 +294,18 @@ export default function ModuleHub({ onLogout }) {
     return () => window.removeEventListener('keydown', handleKey);
   }, [navigate, confirmingLogout, allowed]);
 
+  const g = generalData || {};
   const p = petitionData || {};
   const o = officerData || {};
   const c = courtData || {};
+
+  const generalInsight = !generalData
+    ? null
+    : !g.total
+      ? { icon: Sparkles, tone: 'info', text: 'No general petitions registered yet' }
+      : g.pending > 0
+        ? { icon: Hourglass, tone: 'warning', text: `${g.pending.toLocaleString('en-IN')} petition${g.pending === 1 ? '' : 's'} pending` }
+        : { icon: Sparkles, tone: 'good', text: 'No general petition is pending' };
 
   // Same count as "More than 4 months" in the dashboard's District-wise Report
   const petitionInsight = p.caAwaitingOver4Months > 0
@@ -322,12 +334,28 @@ export default function ModuleHub({ onLogout }) {
           : { icon: Sparkles, tone: 'good', text: 'Counsel informed the I.O for every stay' };
 
   const tileConfig = {
+    generalPetitions: {
+      accent: ACCENTS.generalPetitions,
+      tagline: 'Receipt · Verification · Status',
+      loading: loadingGeneral,
+      stats: [
+        { label: 'Petitions', value: generalData ? g.total : null },
+        { label: 'Pending', value: generalData ? g.pending : null },
+        { label: 'Closed', value: generalData ? g.closed : null }
+      ],
+      insight: generalInsight,
+      links: [
+        { label: 'Register', icon: Inbox, to: '/general-petitions' },
+        { label: 'Dashboard', icon: LayoutDashboard, to: '/general-petitions/dashboard' },
+        { label: 'Reports', icon: BarChart3, to: '/general-petitions/reports' }
+      ]
+    },
     petitions: {
       accent: ACCENTS.petitions,
       tagline: '17-A Proposals · CA · PE',
       loading: loadingPetitions,
       stats: [
-        { label: 'Petitions', value: petitionData ? p.totalPetitions : null },
+        { label: '17A SIRs', value: petitionData ? p.totalPetitions : null },
         { label: 'Sent to CA', value: petitionData ? p.proposalsSentToCA : null },
         { label: 'FIRs', value: petitionData ? p.firRegistered : null }
       ],
@@ -371,7 +399,10 @@ export default function ModuleHub({ onLogout }) {
       ]
     }
   };
-  const gridClass = allowed.length >= 3
+  // Four tiles sit in one row on wide screens and two by two below that
+  const gridClass = allowed.length >= 4
+    ? 'max-w-[1560px] md:grid-cols-2 2xl:grid-cols-4'
+    : allowed.length === 3
     ? 'max-w-[1200px] md:grid-cols-2 xl:grid-cols-3'
     : allowed.length === 2 ? 'max-w-[880px] md:grid-cols-2' : 'max-w-[440px]';
 
@@ -499,7 +530,7 @@ export default function ModuleHub({ onLogout }) {
               </div>
               <h2 className="font-serif text-[20px] font-bold text-ink-text">No modules assigned yet</h2>
               <p className="text-[13px] text-ink-text-soft mt-1.5 leading-relaxed">
-                Your account does not have access to Petitions, Officers or Case Details. Please contact the administrator to enable the modules you need.
+                Your account does not have access to General Petitions, 17A SIR, Officers or Case Details. Please contact the administrator to enable the modules you need.
               </p>
               <p className="text-[12.5px] font-semibold text-brass mt-2">ಮಾಡ್ಯೂಲ್ ಪ್ರವೇಶಕ್ಕಾಗಿ ನಿರ್ವಾಹಕರನ್ನು ಸಂಪರ್ಕಿಸಿ</p>
             </div>

@@ -92,7 +92,7 @@ export default function AnalyticsCharts({
               <div className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-brass" />
                 <h4 className="text-[15px] font-serif font-bold text-ink-text">
-                  Petitions Registered by District
+                  17A SIRs Registered by District
                 </h4>
               </div>
               <span className="text-[11px] text-ink-text-soft bg-parchment-2 px-2.5 py-0.5 rounded border border-rule/40">
@@ -118,7 +118,7 @@ export default function AnalyticsCharts({
                   <Tooltip content={<CustomBarTooltip />} cursor={{ fill: 'rgba(59,130,246,0.06)' }} />
                   <Bar 
                     dataKey="petitions" 
-                    name="Petitions Registered" 
+                    name="17A SIRs Registered" 
                     fill="#3B82F6" 
                     radius={[0, 4, 4, 0]} 
                     barSize={16} 
@@ -172,7 +172,7 @@ export default function AnalyticsCharts({
                   <Area
                     type="monotone"
                     dataKey="petitions"
-                    name="Petitions Received"
+                    name="17A SIRs Received"
                     stroke="#3B82F6"
                     strokeWidth={2}
                     fillOpacity={1}

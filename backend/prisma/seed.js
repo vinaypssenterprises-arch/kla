@@ -83,7 +83,9 @@ const MASTER_ITEMS = {
     "Prasanna Shetty", "Subhash Pallapur"
   ],
   // Starter list for the Court Case "Stay Type" dropdown — admins can edit it in Masters
-  stayType: ["Interim Stay", "Stay of Investigation", "Stay of Further Proceedings", "No Coercive Steps"]
+  stayType: ["Interim Stay", "Stay of Investigation", "Stay of Further Proceedings", "No Coercive Steps"],
+  // Allegation of a General Petition — admins can edit it in Masters
+  allegation: ["Corruption", "Misuse of Power", "Demand"]
 };
 
 async function seedMasterItems() {

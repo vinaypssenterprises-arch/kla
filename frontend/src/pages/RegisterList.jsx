@@ -19,7 +19,7 @@ const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 const SORT_LABELS = {
   createdAt: 'Date Created',
   district: 'District',
-  petitionNo: 'Petition No.',
+  petitionNo: '17A SIR No.',
   peNo: 'PE No.',
   peRegDate: 'PE Registration Date',
   proposalSentDate: 'Proposal Sent Date'
@@ -317,7 +317,7 @@ export default function RegisterList() {
           }
         }
       } else {
-        showError('Failed to load petitions. Please try again.');
+        showError('Failed to load 17A SIRs. Please try again.');
       }
     } catch (error) {
       console.error('Failed to fetch data', error);
@@ -456,10 +456,10 @@ export default function RegisterList() {
         department: departmentFilter,
         subDepartment: subDepartmentFilter
       });
-      showSuccess('Petitions exported to Excel successfully.');
+      showSuccess('17A SIRs exported to Excel successfully.');
     } catch (err) {
       console.error('Export failed', err);
-      showError('Failed to export petitions to Excel.');
+      showError('Failed to export 17A SIRs to Excel.');
     }
   };
 
@@ -470,14 +470,14 @@ export default function RegisterList() {
       const res = await apiFetch(`/petitions/${deleteTarget.id}`, { method: 'DELETE' });
       if (res.ok) {
         setDeleteTarget(null);
-        showSuccess(`Petition ${deleteTarget.petitionNo} deleted successfully.`);
+        showSuccess(`17A SIR ${deleteTarget.petitionNo} deleted successfully.`);
         fetchData();
       } else {
-        showError('Failed to delete petition.');
+        showError('Failed to delete 17A SIR.');
       }
     } catch (error) {
       console.error('Delete error', error);
-      showError('Error deleting petition.');
+      showError('Error deleting 17A SIR.');
     } finally {
       setDeletingId(null);
     }
@@ -604,7 +604,7 @@ export default function RegisterList() {
             <div className="flex flex-col">
               <div className="flex items-center gap-1.5">
                 <span className="text-[10.5px] font-bold uppercase tracking-wider text-ink-text-soft font-mono">
-                  Total Petitions
+                  Total 17A SIRs
                 </span>
               </div>
               <div className="flex items-baseline gap-2 mt-0.5">
@@ -664,7 +664,7 @@ export default function RegisterList() {
           <input
             type="text"
             className="app-input pl-[38px] pr-8"
-            placeholder="Search petitions, petitioners, respondents, districts…"
+            placeholder="Search 17A SIRs, petitioners, respondents, districts…"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
           />
@@ -753,7 +753,7 @@ export default function RegisterList() {
 
         <button type="button" className="btn btn-primary md:ml-auto" onClick={() => navigate('/register/new')}>
           <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
-          Add Petition
+          Add 17A SIR
         </button>
       </section>
 
@@ -778,7 +778,7 @@ export default function RegisterList() {
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
           </span>
-          All Petitions
+          All 17A SIRs
           <span className={`text-[10.5px] px-1.5 py-0.2 rounded-full font-bold ${
             !statusFilter && !proposalFilter && !permissionFilter ? 'bg-white/20 text-white' : 'bg-[#EAE4D2] text-[#4A3E25]'
           }`}>
@@ -972,10 +972,10 @@ export default function RegisterList() {
             {/* Petition Type */}
             <div>
               <label className="block text-[11px] font-bold text-ink-text-soft uppercase tracking-wider mb-1">
-                Petition Type
+                17A SIR Type
               </label>
               <select
-                aria-label="Filter by petition type"
+                aria-label="Filter by 17A SIR type"
                 className="app-input py-1.5 px-2.5 text-[12.5px] bg-white w-full"
                 value={typeFilter}
                 onChange={e => setTypeFilter(e.target.value)}
@@ -1000,7 +1000,7 @@ export default function RegisterList() {
                 </button>
               </label>
               <select
-                aria-label="Sort petitions by"
+                aria-label="Sort 17A SIRs by"
                 className="app-input py-1.5 px-2.5 text-[12.5px] bg-white w-full"
                 value={sortBy}
                 onChange={e => {
@@ -1010,7 +1010,7 @@ export default function RegisterList() {
                 }}
               >
                 <option value="createdAt">Date Created</option>
-                <option value="petitionNo">Petition No.</option>
+                <option value="petitionNo">17A SIR No.</option>
                 <option value="peNo">PE No.</option>
                 <option value="peRegDate">PE Registration Date</option>
                 <option value="district">District</option>
@@ -1071,7 +1071,7 @@ export default function RegisterList() {
                 </div>
               </div>
               <p className="mt-2 text-[11px] text-ink-text-soft">
-                Shows petitions having at least one respondent from the selected department. Export Excel lists only those respondents.
+                Shows 17A SIRs having at least one respondent from the selected department. Export Excel lists only those respondents.
               </p>
             </div>
 
@@ -1247,17 +1247,17 @@ export default function RegisterList() {
         <div className="flex flex-col items-center text-center py-20 px-5 bg-white rounded-xl border border-[#D5CCA8] shadow-sm">
           <ArchiveX className="w-[52px] h-[52px] text-ink-text-faint mb-[18px]" strokeWidth={1.5} />
           <h3 className="text-[19px] text-ink-text mb-2 font-serif font-semibold">
-            {activeFilters.length > 0 ? 'No results match your filters' : 'No petitions on file yet'}
+            {activeFilters.length > 0 ? 'No results match your filters' : 'No 17A SIRs on file yet'}
           </h3>
           <p className="text-[13.5px] text-ink-text-soft mb-6 max-w-[340px]">
             {activeFilters.length > 0
               ? 'Try adjusting your search or clearing the filters.'
-              : 'Add the first petition to begin the register.'}
+              : 'Add the first 17A SIR to begin the register.'}
           </p>
           {activeFilters.length === 0 && (
             <button type="button" className="btn btn-primary" onClick={() => navigate('/register/new')}>
               <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
-              Add Petition
+              Add 17A SIR
             </button>
           )}
         </div>
@@ -1370,7 +1370,7 @@ export default function RegisterList() {
                   <th className="w-[54px] min-w-[54px] text-center">Case #</th>
                   <th className="w-[50px] min-w-[48px] text-center">Action</th>
                   <SortableHeader column="district" label="District" sortBy={sortBy} sortOrder={sortOrder} onSort={handleColumnSort} className="w-[140px] min-w-[130px]" />
-                  <SortableHeader column="petitionNo" label="Petition No." sortBy={sortBy} sortOrder={sortOrder} onSort={handleColumnSort} className="w-[170px] min-w-[155px]" />
+                  <SortableHeader column="petitionNo" label="17A SIR No." sortBy={sortBy} sortOrder={sortOrder} onSort={handleColumnSort} className="w-[170px] min-w-[155px]" />
                   <th className="w-[160px] min-w-[140px]">Petitioner</th>
                   <th className="w-[240px] min-w-[200px] max-w-[280px]">Respondents</th>
                   <th className="w-[95px] min-w-[90px] text-center">Proposal</th>
@@ -1779,7 +1779,7 @@ export default function RegisterList() {
                   }}
                 >
                   <Pencil className="w-4 h-4 text-amber-700 flex-shrink-0" />
-                  <span>Edit Petition</span>
+                  <span>Edit 17A SIR</span>
                 </button>
                 <button
                   type="button"
@@ -1792,7 +1792,7 @@ export default function RegisterList() {
                   }}
                 >
                   <Trash2 className="w-4 h-4 text-red-600 flex-shrink-0" />
-                  <span>Delete Petition</span>
+                  <span>Delete 17A SIR</span>
                 </button>
               </>
             )}
@@ -1871,7 +1871,7 @@ export default function RegisterList() {
               <div className="flex gap-1.5 mt-5 pt-3 border-t border-white/15 overflow-x-auto no-scrollbar">
                 {[
                   { id: 'all', label: 'Complete Form Flow (I–VI)' },
-                  { id: 'sec1', label: 'I. Petition' },
+                  { id: 'sec1', label: 'I. 17A SIR' },
                   { id: 'sec2', label: `II. Respondents (${viewingEntry.respondents?.length || 0})` },
                   { id: 'sec3', label: 'III. 17-A Proposal' },
                   { id: 'sec4', label: 'IV. Competent Authority' },
@@ -1903,7 +1903,7 @@ export default function RegisterList() {
                 <div className="bg-white rounded-xl p-5 border border-[#E2D9C2] shadow-sm">
                   <div className="flex items-center gap-2 mb-4 pb-2.5 border-b border-[#EFE8D8]">
                     <span className="font-mono text-[12px] font-bold text-white bg-[#000E89] px-2 py-0.5 rounded shadow-2xs">I.</span>
-                    <h4 className="text-[14px] font-serif font-bold text-ink-text uppercase tracking-wide">Petition Details</h4>
+                    <h4 className="text-[14px] font-serif font-bold text-ink-text uppercase tracking-wide">17A SIR Details</h4>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-[13px]">
                     <div>
@@ -1914,7 +1914,7 @@ export default function RegisterList() {
                       </div>
                     </div>
                     <div>
-                      <span className="text-[11.5px] font-bold text-ink-text-soft block mb-1">Petition No.</span>
+                      <span className="text-[11.5px] font-bold text-ink-text-soft block mb-1">17A SIR No.</span>
                       <div className="font-mono font-bold text-[#000E89] bg-[#E8EEF9] border border-[#CBD8EF] px-2 py-0.5 rounded inline-block">
                         {viewingEntry.petitionNo}
                       </div>
@@ -1952,7 +1952,7 @@ export default function RegisterList() {
                               setViewingEntry(null);
                             }}
                             className="text-[10px] font-bold text-[#000E89] hover:text-white bg-[#E8EEF9] hover:bg-[#000E89] px-2 py-0.5 rounded border border-[#CBD8EF] transition-all cursor-pointer"
-                            title="Filter petitions by this SIR Officer"
+                            title="Filter 17A SIRs by this SIR Officer"
                           >
                             Filter Cases
                           </button>
@@ -2226,7 +2226,7 @@ export default function RegisterList() {
                     onClick={() => { navigate(`/register/${viewingEntry.id}/edit`); setViewingEntry(null); }}
                   >
                     <Pencil className="w-3.5 h-3.5" />
-                    Edit Petition
+                    Edit 17A SIR
                   </button>
                 )}
               </div>
@@ -2238,8 +2238,8 @@ export default function RegisterList() {
 
       <ConfirmDialog
         open={!!deleteTarget}
-        title="Delete Petition?"
-        message={deleteTarget ? `Delete petition ${deleteTarget.petitionNo}? This action cannot be undone.` : ''}
+        title="Delete 17A SIR?"
+        message={deleteTarget ? `Delete 17A SIR ${deleteTarget.petitionNo}? This action cannot be undone.` : ''}
         confirmLabel="Delete Permanently"
         loading={!!deletingId}
         onConfirm={handleDelete}

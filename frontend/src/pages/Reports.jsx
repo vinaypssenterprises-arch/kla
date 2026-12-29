@@ -626,7 +626,7 @@ export default function Reports() {
         subtitle = isAllYears ? `All Section 17-A proposals registered (${minYear} – ${currentYear})` : `Proposals received during ${focusYear}`;
       } else if (columnType === 'notSentToCA') {
         title = `${distLabel} — Not Sent to Competent Authority`;
-        subtitle = 'Petitions received at HQ where Date Sent to CA is not yet entered / dispatched';
+        subtitle = '17A SIRs received at HQ where Date Sent to CA is not yet entered / dispatched';
       } else if (columnType === 'sentToCA') {
         title = `${distLabel} — Proposals Sent to Competent Authority`;
         subtitle = 'Proposals approved at HQ and dispatched to the Competent Authority for 17-A sanction';
@@ -1452,7 +1452,7 @@ export default function Reports() {
                   <th
                     style={{ position: 'sticky', top: '30px', zIndex: 15, minWidth: '92px' }}
                     className="py-1.5 px-2 text-center bg-rose-100/90 border border-rose-200 text-rose-950 font-bold cursor-help"
-                    title="Petitions received at HQ where Date Sent to CA is not yet entered or dispatched"
+                    title="17A SIRs received at HQ where Date Sent to CA is not yet entered or dispatched"
                   >
                     Not Sent to CA
                   </th>
@@ -1583,7 +1583,7 @@ export default function Reports() {
                           <Link
                             to={`/register?district=${encodeURIComponent(row.district)}`}
                             className="hover:text-[#7E2A34] flex items-center justify-between group"
-                            title={`View petitions for ${row.district}`}
+                            title={`View 17A SIRs for ${row.district}`}
                           >
                             <span className="truncate">{row.district}</span>
                             <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-70 transition flex-shrink-0" />
@@ -2629,7 +2629,7 @@ export default function Reports() {
           <div className="bg-[#FFFDF7] border border-rule rounded-xl p-6 shadow-soft">
             <SectionHeader
               icon={MapPin}
-              title={focusYear === 'ALL' ? "Top Units by Petitions (All-Time)" : `Top Units by Petitions (${focusYear})`}
+              title={focusYear === 'ALL' ? "Top Units by 17A SIRs (All-Time)" : `Top Units by 17A SIRs (${focusYear})`}
               subtitle="Distribution across top active units"
             />
             {loading ? <SkeletonChart /> : districtData.length === 0 ? <EmptyChart label="No district data recorded yet." /> : (
@@ -2645,7 +2645,7 @@ export default function Reports() {
                   />
                   <YAxis tick={{ fontSize: 11, fill: '#6E6248' }} allowDecimals={false} />
                   <Tooltip content={<CustomBarTooltip />} />
-                  <Bar dataKey="count" name="Petitions" radius={[5, 5, 0, 0]} maxBarSize={32}>
+                  <Bar dataKey="count" name="17A SIRs" radius={[5, 5, 0, 0]} maxBarSize={32}>
                     {districtData.map((_, i) => (
                       <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
                     ))}
@@ -2767,7 +2767,7 @@ export default function Reports() {
                   type="text"
                   placeholder={drilldownModal.isRespondentDrilldown 
                     ? "Filter respondents by Name, Designation, Office, Department, CA, Unit..." 
-                    : "Filter cases by Petition No, Petitioner, Respondent, CA..."}
+                    : "Filter cases by 17A SIR No, Petitioner, Respondent, CA..."}
                   value={drilldownSearch}
                   onChange={(e) => setDrilldownSearch(e.target.value)}
                   className="w-full bg-white border border-rule rounded-lg pl-9 pr-8 py-1.5 text-[12.5px] text-ink-text placeholder-ink-text-faint focus:outline-none focus:ring-2 focus:ring-[#000E89]/20 focus:border-[#000E89]"
@@ -3075,7 +3075,7 @@ export default function Reports() {
                               setTimeout(() => setCopiedId(null), 1800);
                             }}
                             className="p-1 rounded text-stone-400 hover:text-stone-700 transition"
-                            title="Copy petition number"
+                            title="Copy 17A SIR number"
                           >
                             {copiedId === p.id ? (
                               <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -3248,7 +3248,7 @@ export default function Reports() {
                           type="button"
                           onClick={() => setViewingPetition(p)}
                           className="px-3 py-1.5 rounded-lg border border-rule/80 bg-white hover:bg-stone-50 text-ink-text font-bold text-[12px] flex items-center gap-1.5 shadow-2xs transition active:scale-95"
-                          title="View complete 6-stage details of this petition"
+                          title="View complete 6-stage details of this 17A SIR"
                         >
                           <Eye className="w-3.5 h-3.5 text-[#A97B33]" />
                           <span>Quick View</span>
@@ -3262,7 +3262,7 @@ export default function Reports() {
                             navigate(`/register?search=${encodeURIComponent(p.petitionNo || '')}`);
                           }}
                           className="px-3.5 py-1.5 rounded-lg bg-[#000E89] hover:bg-[#0015A8] text-white font-bold text-[12px] flex items-center gap-1.5 shadow-sm transition active:scale-95"
-                          title="Open this petition in the main Register for full editing and workflow actions"
+                          title="Open this 17A SIR in the main Register for full editing and workflow actions"
                         >
                           <ExternalLink className="w-3.5 h-3.5 text-yellow-300" />
                           <span>Open in Register</span>
@@ -3277,7 +3277,7 @@ export default function Reports() {
             {/* Modal Bottom Footer */}
             <div className="px-5 py-3 bg-[#F7F3E7] border-t border-rule/70 flex items-center justify-between gap-3 flex-wrap text-[12px]">
               <div className="text-ink-text-soft">
-                Showing {drilldownModal.isRespondentDrilldown ? 'respondent records' : 'petition records'} directly from Lokayukta Section 17-A database.
+                Showing {drilldownModal.isRespondentDrilldown ? 'respondent records' : '17A SIR records'} directly from Lokayukta Section 17-A database.
               </div>
               <button
                 type="button"
@@ -3309,7 +3309,7 @@ export default function Reports() {
                 <Shield className="w-5 h-5 text-yellow-300" />
                 <div>
                   <h3 className="font-serif font-bold text-[16px] text-white">
-                    Petition Details: {viewingPetition.petitionNo || 'UNREGISTERED'}
+                    17A SIR Details: {viewingPetition.petitionNo || 'UNREGISTERED'}
                   </h3>
                   <p className="text-[11.5px] text-blue-200">
                     {viewingPetition.district} • Received: {getPetitionDateStr(viewingPetition)}
@@ -3345,11 +3345,11 @@ export default function Reports() {
               <div className="bg-white border border-rule/70 rounded-xl p-4 shadow-2xs">
                 <h4 className="font-serif font-bold text-[13.5px] text-[#000E89] border-b border-rule/40 pb-1.5 mb-2.5 flex items-center gap-2">
                   <FileText className="w-4 h-4 text-[#A97B33]" />
-                  I. Petition Basic Information
+                  I. 17A SIR Basic Information
                 </h4>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div>
-                    <span className="text-ink-text-faint text-[11px] block">Petition Number:</span>
+                    <span className="text-ink-text-faint text-[11px] block">17A SIR Number:</span>
                     <span className="font-mono font-bold text-[#000E89]">{viewingPetition.petitionNo || '—'}</span>
                   </div>
                   <div>
@@ -3422,7 +3422,7 @@ export default function Reports() {
                   IV. Respondents &amp; Section 17-A Sanction Status ({(viewingPetition.respondents || []).length})
                 </h4>
                 {(viewingPetition.respondents || []).length === 0 ? (
-                  <p className="text-ink-text-faint italic">No respondents registered for this petition.</p>
+                  <p className="text-ink-text-faint italic">No respondents registered for this 17A SIR.</p>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-left text-[11.5px]">
