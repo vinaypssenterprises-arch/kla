@@ -206,7 +206,7 @@ export default function StaffStrength() {
                 </button>
               )}
               {canWriteStaff() && (
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate(addStaffLink())}>
+                <button type="button" className="btn btn-staff btn-sm" onClick={() => navigate(addStaffLink())}>
                   <Plus className="w-4 h-4" strokeWidth={2.3} /> Add Staff
                 </button>
               )}

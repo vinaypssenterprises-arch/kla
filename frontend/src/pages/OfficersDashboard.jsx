@@ -187,7 +187,7 @@ export default function OfficersDashboard() {
               Export Roster
             </button>
             {canWriteStaff() && (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(addStaffLink(canPick ? districtId : ''))}>
+              <button type="button" className="btn btn-staff btn-sm" onClick={() => navigate(addStaffLink(canPick ? districtId : ''))}>
                 <Plus className="w-4 h-4" strokeWidth={2.3} />
                 Add Staff
               </button>

@@ -155,6 +155,14 @@
   .btn-excel:hover {
     box-shadow: var(--shadow-btn-hover), 0 0 0 1px rgba(31, 110, 69, 0.35);
   }
+  /* Add Staff: the portal's navy, so it stands apart from Add Officer (maroon) and Excel (green) */
+  .btn-staff {
+    @apply text-[#F3F5FF] hover:-translate-y-[2px] active:translate-y-[1px];
+    background: linear-gradient(135deg, #1D2FA8 0%, var(--ink) 100%);
+  }
+  .btn-staff:hover {
+    box-shadow: var(--shadow-btn-hover), 0 0 0 1px rgba(0, 14, 137, 0.35);
+  }
   .btn-sm {
     @apply py-2 px-3.5 text-[12.5px];
   }

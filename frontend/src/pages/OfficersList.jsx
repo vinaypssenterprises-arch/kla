@@ -635,7 +635,7 @@ export default function OfficersList() {
         {(canAddStaff || role === 'admin') && (
           <div className="flex items-center gap-2.5 md:ml-auto">
             {canAddStaff && (
-              <button type="button" className="btn btn-secondary" onClick={() => navigate(addStaffPath())}>
+              <button type="button" className="btn btn-staff" onClick={() => navigate(addStaffPath())}>
                 <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
                 Add Staff
               </button>
@@ -694,7 +694,7 @@ export default function OfficersList() {
           </p>
           <div className="flex items-center gap-2.5">
             {canAddStaff && (
-              <button type="button" className="btn btn-secondary" onClick={() => navigate(addStaffPath())}>
+              <button type="button" className="btn btn-staff" onClick={() => navigate(addStaffPath())}>
                 <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
                 Add Staff
               </button>

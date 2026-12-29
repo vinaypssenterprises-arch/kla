@@ -45,9 +45,44 @@ const formSchema = z.object({
       toYear: z.string().optional()
     })
   ).optional()
-}).superRefine((data, ctx) => {
-  const isVacant = data.workingStatus === 'Vacant';
+});
+
+// Every field except Remarks and the Govt (CUG) mobile number is mandatory for a person
+// (officer or staff); a CUG number, when given, must still be a valid mobile number.
+// A Vacant post has no person, so only District, Designation and Working Status apply to it.
+const REQUIRED_DETAILS = [
+  ['kgidNumber', 'KGID number is required'],
+  ['dateOfJoiningDept', 'Date of joining the department is required'],
+  ['educationQualification', 'Education and qualification is required'],
+  ['reportingDate', 'Reporting present office date is required'],
+  ['personalMobile', 'Personal mobile number is required'],
+  ['trainingPlace', 'Training district is required'],
+  ['trainingFromDate', 'Training from date is required'],
+  ['trainingToDate', 'Training to date is required'],
+  ['nativePlace', 'Native district is required'],
+  ['presentAddress', 'Present residence address is required'],
+  ['permanentAddress', 'Permanent address is required']
+];
+const REQUIRED_PLACE_FIELDS = ['designation', 'policeStation', 'district', 'fromDate', 'toDate'];
+const isBlank = (v) => !v || !String(v).trim();
+
+const makeFormSchema = (isStaff) => formSchema.superRefine((data, ctx) => {
+  const isVacant = !isStaff && data.workingStatus === 'Vacant';
   const nameVal = (data.name || '').trim();
+  if (!isVacant) {
+    REQUIRED_DETAILS.forEach(([key, message]) => {
+      if (isBlank(data[key])) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message });
+    });
+    const places = data.previousPlaces || [];
+    if (places.length === 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['previousPlaces'], message: 'Add at least one working place.' });
+    }
+    places.forEach((p, i) => {
+      REQUIRED_PLACE_FIELDS.forEach(key => {
+        if (isBlank(p[key])) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['previousPlaces', i, key], message: 'Required' });
+      });
+    });
+  }
   if (isVacant) {
     if (nameVal && nameVal.toLowerCase() !== 'vacant') {
       ctx.addIssue({
@@ -56,18 +91,22 @@ const formSchema = z.object({
         message: 'Officer name must be empty when status is Vacant.'
       });
     }
-  } else {
-    if (!nameVal || nameVal.toLowerCase() === 'vacant') {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['name'],
-        message: 'Officer name is required when status is Working.'
-      });
-    }
+  } else if (!nameVal || nameVal.toLowerCase() === 'vacant') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['name'],
+      message: isStaff ? 'Name is required' : 'Officer name is required when status is Working.'
+    });
   }
 });
 
 const toDateInput = (d) => d ? new Date(d).toISOString().slice(0, 10) : '';
+
+const Req = () => <span className="text-brick">*</span>;
+// data-field-error marks the messages, so a failed save can scroll to the first one
+const FieldError = ({ error }) => (error?.message
+  ? <span data-field-error className="text-brick text-xs">{error.message}</span>
+  : null);
 
 // kind="staff" (/officers/new-staff) adds staff — PSI, ASI, CHC, CPC… — with the same form;
 // a staff record is edited as staff from /officers/:id/edit
@@ -193,8 +232,11 @@ function OfficerFormInner({
     ? (isStaff ? presetDistrictId : '')
     : (presetDistrictId && canUseDistrictId(presetDistrictId) ? presetDistrictId : userDistrictId);
 
+  const schema = useMemo(() => makeFormSchema(isStaff), [isStaff]);
   const { register, control, handleSubmit, watch, setValue, formState: { errors, isSubmitting } } = useForm({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(schema),
+    // A failed save scrolls to the first message in page order instead (onInvalid)
+    shouldFocusError: false,
     defaultValues: isEdit ? {
       districtId: initialData?.districtId || '',
       name: initialData?.name || '',
@@ -240,6 +282,12 @@ function OfficerFormInner({
 
   const watchedDistrictId = watch('districtId');
   const watchedWorkingStatus = watch('workingStatus');
+  // Everything but Remarks is mandatory, except for a Vacant post (no person to record)
+  const detailsRequired = isStaff || watchedWorkingStatus !== 'Vacant';
+  const reqMark = detailsRequired ? <> <Req /></> : null;
+  const placeErrors = errors.previousPlaces;
+  const placesMessage = placeErrors?.message || placeErrors?.root?.message;
+  const rowHasError = Array.isArray(placeErrors) && placeErrors.some(Boolean);
 
   // When workingStatus is Vacant, officer name must be empty
   useEffect(() => {
@@ -384,6 +432,22 @@ function OfficerFormInner({
     }
   };
 
+  // Save with fields missing: say how many, and bring the first one into view
+  const onInvalid = (formErrors) => {
+    let missing = 0;
+    const count = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (typeof node.message === 'string') { missing++; return; }
+      Object.entries(node).forEach(([key, child]) => { if (key !== 'ref') count(child); });
+    };
+    count(formErrors);
+    showError(`Fill all mandatory fields marked * — ${missing} field${missing === 1 ? ' is' : 's are'} missing.`);
+    setTimeout(() => {
+      document.querySelector('[data-field-error]')?.parentElement?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  };
+  const save = handleSubmit(onSubmit, onInvalid);
+
   return (
     <div className="w-full">
       <div className="flex items-center justify-between mb-6 flex-wrap gap-4 w-full bg-[#FFFDF7] border border-rule rounded-m p-5 shadow-soft">
@@ -410,7 +474,7 @@ function OfficerFormInner({
           <button type="button" className="btn btn-secondary px-5" onClick={goBack} disabled={isSubmitting}>
             Cancel
           </button>
-          <button type="button" className="btn btn-primary px-6 shadow-sm" onClick={handleSubmit(onSubmit)} disabled={isSubmitting}>
+          <button type="button" className="btn btn-primary px-6 shadow-sm" onClick={save} disabled={isSubmitting}>
             <Save className="w-4 h-4" />
             {isSubmitting ? 'Saving...' : isEdit ? `Update ${noun}` : `Save ${noun}`}
           </button>
@@ -438,7 +502,7 @@ function OfficerFormInner({
                   />
                 )}
               />
-              {errors.districtId && <span className="text-brick text-xs">{errors.districtId.message}</span>}
+              <FieldError error={errors.districtId} />
             </div>
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
@@ -467,7 +531,7 @@ function OfficerFormInner({
                 title={watchedWorkingStatus === 'Vacant' ? "Officer name is empty for vacant post" : (nameLocked ? "Officer name can only be edited by Administrator" : "")}
                 {...register('name')}
               />
-              {errors.name && <span className="text-brick text-xs">{errors.name.message}</span>}
+              <FieldError error={errors.name} />
               {nameLocked && (
                 <span className="text-[11px] text-ink-text-faint italic">
                   Officer name is locked for non-admins. Only Administrator can modify officer names.
@@ -493,7 +557,7 @@ function OfficerFormInner({
                   />
                 )}
               />
-              {errors.designation && <span className="text-brick text-xs">{errors.designation.message}</span>}
+              <FieldError error={errors.designation} />
               {!isStaff && !watchedDistrictId && (
                 <span className="text-ink-text-faint text-[11px]">Select a district above first</span>
               )}
@@ -541,32 +605,32 @@ function OfficerFormInner({
             <div className="flex flex-col gap-1.5">
               <label className="text-[12.5px] font-bold text-ink-text">Govt (CUG) Mobile Number</label>
               <input type="text" className={`app-input font-mono font-bold ${errors.mobile ? 'input-error' : ''}`} placeholder="10-digit CUG number" maxLength={10} {...register('mobile')} />
-              {errors.mobile && <span className="text-brick text-xs">{errors.mobile.message}</span>}
+              <FieldError error={errors.mobile} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">KGID Number</label>
+              <label className="text-[12.5px] font-bold text-ink-text">KGID Number{reqMark}</label>
               <input type="text" className={`app-input font-mono font-bold ${errors.kgidNumber ? 'input-error' : ''}`} placeholder="e.g. 1234567" {...register('kgidNumber')} />
-              {errors.kgidNumber && <span className="text-brick text-xs">{errors.kgidNumber.message}</span>}
+              <FieldError error={errors.kgidNumber} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Date of Joined to Department (Appointment to Service)</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Date of Joined to Department (Appointment to Service){reqMark}</label>
               <input type="date" className={`app-input font-bold ${errors.dateOfJoiningDept ? 'input-error' : ''}`} {...register('dateOfJoiningDept')} />
-              {errors.dateOfJoiningDept && <span className="text-brick text-xs">{errors.dateOfJoiningDept.message}</span>}
+              <FieldError error={errors.dateOfJoiningDept} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Education and Qualification</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Education and Qualification{reqMark}</label>
               <input type="text" className={`app-input ${errors.educationQualification ? 'input-error' : ''}`} placeholder="e.g. B.A, LL.B, M.Sc" {...register('educationQualification')} />
-              {errors.educationQualification && <span className="text-brick text-xs">{errors.educationQualification.message}</span>}
+              <FieldError error={errors.educationQualification} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Reporting present office date</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Reporting present office date{reqMark}</label>
               <input type="date" className={`app-input font-bold ${errors.reportingDate ? 'input-error' : ''}`} {...register('reportingDate')} />
-              {errors.reportingDate && <span className="text-brick text-xs">{errors.reportingDate.message}</span>}
+              <FieldError error={errors.reportingDate} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Personal mobile number</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Personal mobile number{reqMark}</label>
               <input type="text" className={`app-input font-mono font-bold ${errors.personalMobile ? 'input-error' : ''}`} placeholder="10-digit personal number" maxLength={10} {...register('personalMobile')} />
-              {errors.personalMobile && <span className="text-brick text-xs">{errors.personalMobile.message}</span>}
+              <FieldError error={errors.personalMobile} />
             </div>
             <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-2">
               <label className="text-[12.5px] font-bold text-ink-text">Remarks</label>
@@ -579,7 +643,7 @@ function OfficerFormInner({
           <h4 className="text-[16px] text-ink-text mb-[18px] font-serif font-bold tracking-tight">Training Information</h4>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Training District</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Training District{reqMark}</label>
               <Controller
                 name="trainingPlace"
                 control={control}
@@ -594,17 +658,17 @@ function OfficerFormInner({
                   />
                 )}
               />
-              {errors.trainingPlace && <span className="text-brick text-xs">{errors.trainingPlace.message}</span>}
+              <FieldError error={errors.trainingPlace} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Training from date</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Training from date{reqMark}</label>
               <input type="date" className={`app-input font-bold ${errors.trainingFromDate ? 'input-error' : ''}`} {...register('trainingFromDate')} />
-              {errors.trainingFromDate && <span className="text-brick text-xs">{errors.trainingFromDate.message}</span>}
+              <FieldError error={errors.trainingFromDate} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Training to date</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Training to date{reqMark}</label>
               <input type="date" className={`app-input font-bold ${errors.trainingToDate ? 'input-error' : ''}`} {...register('trainingToDate')} />
-              {errors.trainingToDate && <span className="text-brick text-xs">{errors.trainingToDate.message}</span>}
+              <FieldError error={errors.trainingToDate} />
             </div>
           </div>
         </div>
@@ -613,7 +677,7 @@ function OfficerFormInner({
           <h4 className="text-[16px] text-ink-text mb-[18px] font-serif font-bold tracking-tight">Address Information</h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="flex flex-col gap-1.5 md:col-span-2">
-              <label className="text-[12.5px] font-bold text-ink-text">Native District</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Native District{reqMark}</label>
               <div className="max-w-md">
                 <Controller
                   name="nativePlace"
@@ -630,17 +694,17 @@ function OfficerFormInner({
                   )}
                 />
               </div>
-              {errors.nativePlace && <span className="text-brick text-xs">{errors.nativePlace.message}</span>}
+              <FieldError error={errors.nativePlace} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Present Residence Address</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Present Residence Address{reqMark}</label>
               <textarea className={`app-input ${errors.presentAddress ? 'input-error' : ''}`} rows={2} placeholder="Full present address" {...register('presentAddress')} />
-              {errors.presentAddress && <span className="text-brick text-xs">{errors.presentAddress.message}</span>}
+              <FieldError error={errors.presentAddress} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-bold text-ink-text">Permanent Address</label>
+              <label className="text-[12.5px] font-bold text-ink-text">Permanent Address{reqMark}</label>
               <textarea className={`app-input ${errors.permanentAddress ? 'input-error' : ''}`} rows={2} placeholder="Full permanent address" {...register('permanentAddress')} />
-              {errors.permanentAddress && <span className="text-brick text-xs">{errors.permanentAddress.message}</span>}
+              <FieldError error={errors.permanentAddress} />
             </div>
           </div>
         </div>
@@ -671,23 +735,25 @@ function OfficerFormInner({
                 <thead>
                   <tr className="bg-[#F5F2E9] border-b-2 border-[#D8CEB2] text-ink-text text-[11.5px] uppercase tracking-[0.08em] font-black">
                     <th className="py-3 px-3 text-center w-14">Sl No</th>
-                    <th className="py-3 px-3 text-left w-56">Designation</th>
-                    <th className="py-3 px-3 text-left w-64">Police Station</th>
-                    <th className="py-3 px-3 text-left w-52">District</th>
-                    <th className="py-3 px-3 text-left w-40">From Date</th>
-                    <th className="py-3 px-3 text-left w-40">To Date</th>
+                    <th className="py-3 px-3 text-left w-56">Designation{reqMark}</th>
+                    <th className="py-3 px-3 text-left w-64">Police Station{reqMark}</th>
+                    <th className="py-3 px-3 text-left w-52">District{reqMark}</th>
+                    <th className="py-3 px-3 text-left w-40">From Date{reqMark}</th>
+                    <th className="py-3 px-3 text-left w-40">To Date{reqMark}</th>
                     <th className="py-3 px-2 text-center w-12"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-rule/60">
                   {fields.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-6 text-center text-ink-text-faint italic bg-parchment/40">
+                      <td colSpan={7} className={`py-6 text-center italic bg-parchment/40 ${placesMessage ? 'text-brick' : 'text-ink-text-faint'}`}>
                         No previous working places added yet. Click &ldquo;Add Row&rdquo; to add a posting.
                       </td>
                     </tr>
                   ) : (
-                    fields.map((field, index) => (
+                    fields.map((field, index) => {
+                      const rowErr = Array.isArray(placeErrors) ? placeErrors[index] : undefined;
+                      return (
                       <tr key={field.id} className="hover:bg-parchment/30 transition-colors">
                         {/* Sl No (automatic) */}
                         <td className="py-2 px-3 text-center font-mono font-semibold text-ink-text-soft select-none">
@@ -706,6 +772,7 @@ function OfficerFormInner({
                                 options={getDesignationOpts(subField.value)}
                                 label="Select Designation"
                                 placeholder="Select Designation"
+                                error={!!rowErr?.designation}
                               />
                             )}
                           />
@@ -715,7 +782,7 @@ function OfficerFormInner({
                         <td className="py-2 px-3">
                           <input
                             type="text"
-                            className="app-input font-medium py-1.5 text-[13px]"
+                            className={`app-input font-medium py-1.5 text-[13px] ${rowErr?.policeStation ? 'input-error' : ''}`}
                             placeholder="Enter Police Station"
                             {...register(`previousPlaces.${index}.policeStation`)}
                           />
@@ -733,6 +800,7 @@ function OfficerFormInner({
                                 options={getDistrictOpts(subField.value)}
                                 label="Select District"
                                 placeholder="Select District"
+                                error={!!rowErr?.district}
                               />
                             )}
                           />
@@ -742,7 +810,7 @@ function OfficerFormInner({
                         <td className="py-2 px-3">
                           <input
                             type="date"
-                            className="app-input py-1.5 text-xs font-mono"
+                            className={`app-input py-1.5 text-xs font-mono ${rowErr?.fromDate ? 'input-error' : ''}`}
                             {...register(`previousPlaces.${index}.fromDate`)}
                           />
                         </td>
@@ -751,7 +819,7 @@ function OfficerFormInner({
                         <td className="py-2 px-3">
                           <input
                             type="date"
-                            className="app-input py-1.5 text-xs font-mono"
+                            className={`app-input py-1.5 text-xs font-mono ${rowErr?.toDate ? 'input-error' : ''}`}
                             {...register(`previousPlaces.${index}.toDate`)}
                           />
                         </td>
@@ -768,16 +836,25 @@ function OfficerFormInner({
                           </button>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
 
-            <div className="bg-[#FAF7EE] border-t border-rule px-4 py-3 flex items-center justify-between">
-              <span className="text-[12px] text-ink-text-soft">
-                {fields.length} working place{fields.length === 1 ? '' : 's'} recorded
-              </span>
+            <div className="bg-[#FAF7EE] border-t border-rule px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[12px] text-ink-text-soft">
+                  {fields.length} working place{fields.length === 1 ? '' : 's'} recorded
+                </span>
+                {rowHasError && (
+                  <span data-field-error className="text-brick text-xs">
+                    Fill Designation, Police Station, District, From Date and To Date in every row.
+                  </span>
+                )}
+                {placesMessage && <span data-field-error className="text-brick text-xs">{placesMessage}</span>}
+              </div>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -794,7 +871,7 @@ function OfficerFormInner({
           <button type="button" className="btn btn-secondary px-5" onClick={goBack} disabled={isSubmitting}>
             Cancel
           </button>
-          <button type="button" className="btn btn-primary px-6 shadow-sm" onClick={handleSubmit(onSubmit)} disabled={isSubmitting}>
+          <button type="button" className="btn btn-primary px-6 shadow-sm" onClick={save} disabled={isSubmitting}>
             <Save className="w-4 h-4" />
             {isSubmitting ? 'Saving...' : isEdit ? `Update ${noun}` : `Save ${noun}`}
           </button>
