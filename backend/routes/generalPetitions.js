@@ -7,10 +7,11 @@ const {
   isGlobalUser, canAccessDistrictId, resolveDistrictIds, districtIdWhere, pickWritableDistrictId, userDistrictIds
 } = require('../districtScope');
 
-/* General Petition register. Every field of the form is required except Remarks; the
- * Status date is asked for every status except Pending. The petition number is built from
- * the district, the number and the year, as the Cr. No. of the court case form:
- * KLA/[DIST]/[NUM]/[YEAR]. */
+/* General Petition register. Every field of the form is required except Remarks and the
+ * four processing dates after the receipt (Put up to IGP/DIGP, Approval by ADGP, Memo to UNIT,
+ * Report Received from UNIT); the Status date is asked for every status except Pending.
+ * The petition number is built from the district, the number and the year:
+ * KLA/C&T/PET/[DIST]/[NUM]/[YEAR]. */
 
 const RECEIVED_FROM = ['LOKAYUKTA', 'ADGP', 'IGP', 'DIGP', 'SP ADMIN', 'Post', 'Received from UNIT'];
 const STATUSES = ['Pending', 'DE Recommended', 'Closed', '17A', 'DA', 'Registrar'];
@@ -42,20 +43,21 @@ const districtCode = (district) =>
   (district.shortName ? district.shortName : district.name.slice(0, 3)).toUpperCase();
 
 const formatPetitionNo = (district, number, year) =>
-  `KLA/${districtCode(district)}/${String(number).padStart(3, '0')}/${year}`;
+  `KLA/C&T/PET/${districtCode(district)}/${String(number).padStart(3, '0')}/${year}`;
 
+// [key, label, required]
 const DATE_FIELDS = [
-  ['petitionDate', 'Date of Petition'],
-  ['receiptDate', 'Date of Receipt in C&T'],
-  ['putUpDate', 'Put up to IGP/DIGP'],
-  ['adgpApprovalDate', 'Approval by ADGP'],
-  ['memoToUnitDate', 'Memo to UNIT'],
-  ['reportReceivedDate', 'Report Received from UNIT']
+  ['petitionDate', 'Date of Petition', true],
+  ['receiptDate', 'Date of Receipt in C&T', true],
+  ['putUpDate', 'Put up to IGP/DIGP', false],
+  ['adgpApprovalDate', 'Approval by ADGP', false],
+  ['memoToUnitDate', 'Memo to UNIT', false],
+  ['reportReceivedDate', 'Report Received from UNIT', false]
 ];
 
-const readDay = (body, key, label, today) => {
+const readDay = (body, key, label, today, required = true) => {
   const value = text(body[key]);
-  if (!value) return { error: `${label} is required` };
+  if (!value) return required ? { error: `${label} is required` } : { value: null };
   if (!isDay(value)) return { error: `${label} is not a valid date` };
   if (value > today) return { error: `${label} cannot be a future date` };
   return { value: toDate(value) };
@@ -76,8 +78,8 @@ async function readPayload(body, existing) {
   if (Number(year) < FIRST_YEAR || Number(year) > currentYear) return { status: 400, error: `Year must be between ${FIRST_YEAR} and ${currentYear}` };
   data.year = Number(year);
 
-  for (const [key, label] of DATE_FIELDS) {
-    const d = readDay(body, key, label, today);
+  for (const [key, label, required] of DATE_FIELDS) {
+    const d = readDay(body, key, label, today, required);
     if (d.error) return { status: 400, error: d.error };
     data[key] = d.value;
   }

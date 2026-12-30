@@ -488,7 +488,7 @@ model UserDistrict {
 // petition as a whole, the accused are listed in GeneralPetitionRespondent.
 model GeneralPetition {
   id                             String    @id @default(uuid())
-  petitionNo                     String    // KLA/[DIST]/[NUM]/[YEAR], built from district, number and year
+  petitionNo                     String    // KLA/C&T/PET/[DIST]/[NUM]/[YEAR], built from district, number and year
   number                         Int       // 1–999
   year                           Int
   districtId                     String
@@ -499,10 +499,10 @@ model GeneralPetition {
   petitionerMobile               String
   receiptDate                    DateTime  // Date of Receipt in C&T
   allegation                     String    // Masters → Allegations
-  putUpDate                      DateTime  // Put up to IGP/DIGP
-  adgpApprovalDate               DateTime  // Approval by ADGP
-  memoToUnitDate                 DateTime  // Memo to UNIT
-  reportReceivedDate             DateTime  // Report Received from UNIT
+  putUpDate                      DateTime? // Put up to IGP/DIGP (optional)
+  adgpApprovalDate               DateTime? // Approval by ADGP (optional)
+  memoToUnitDate                 DateTime? // Memo to UNIT (optional)
+  reportReceivedDate             DateTime? // Report Received from UNIT (optional)
   status                         String    // Pending, DE Recommended, Closed, 17A, DA, Registrar
   statusDate                     DateTime? // date of the status; not asked while Pending
   verificationOfficerName        String

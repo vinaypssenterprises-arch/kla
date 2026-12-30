@@ -67,13 +67,13 @@ const fromRecord = (p) => ({
   remarks: p.remarks || ''
 });
 
-/* Every field except Remarks is required. Returns { fieldKey: message }; respondent fields are
- * keyed "r.<rowKey>.<field>". */
+/* Every field is required except Remarks and the four processing dates after the receipt.
+ * Returns { fieldKey: message }; respondent fields are keyed "r.<rowKey>.<field>". */
 function validate(form, respondents, { today, subDepartmentsOf }) {
   const e = {};
   const need = (key, label) => { if (!String(form[key] || '').trim()) e[key] = `${label} is required`; };
-  const day = (key, label) => {
-    if (!form[key]) e[key] = `${label} is required`;
+  const day = (key, label, required = true) => {
+    if (!form[key]) { if (required) e[key] = `${label} is required`; }
     else if (form[key] > today) e[key] = 'Cannot be a future date';
   };
 
@@ -100,7 +100,7 @@ function validate(form, respondents, { today, subDepartmentsOf }) {
     if (r.department && !r.subDepartment && subDepartmentsOf(r.department).length > 0) e[`r.${r.key}.subDepartment`] = 'Sub Department is required';
   });
 
-  PROCESS_DATES.forEach(d => day(d.key, d.label));
+  PROCESS_DATES.forEach(d => day(d.key, d.label, d.required));
   need('allegation', 'Allegation');
 
   need('status', 'Status');
@@ -288,6 +288,7 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
       number: Number(form.number),
       year: Number(form.year),
       statusDate: statusNeedsDate(form.status) ? form.statusDate : null,
+      ...Object.fromEntries(PROCESS_DATES.filter(d => !d.required).map(d => [d.key, form[d.key] || null])),
       respondents: respondents.map(r => ({
         name: r.name, designation: r.designation, office: r.office, department: r.department, subDepartment: r.subDepartment || null
       }))
@@ -355,7 +356,7 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
             <p className="text-[13px] text-ink-text-soft mt-1">
               {isEdit
                 ? <>Updating <span className="font-mono font-semibold text-[#000E89]">{record.petitionNo}</span></>
-                : 'ಸಾಮಾನ್ಯ ಅರ್ಜಿ ನೋಂದಣಿ · Every field marked * is required. Remarks is optional.'}
+                : 'ಸಾಮಾನ್ಯ ಅರ್ಜಿ ನೋಂದಣಿ · Every field marked * is required.'}
             </p>
           </div>
           <div className="flex items-center gap-2.5">
@@ -414,7 +415,7 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
             </F>
             <div className="flex flex-col gap-1.5 min-w-0">
               <span className="text-[13px] font-semibold text-ink-text">Generated Petition No.</span>
-              <div className="h-full min-h-[46px] rounded-lg border border-[#CBD8EF] bg-[#EEF2FB] px-3.5 flex items-center" title="Format: KLA / District Code / Number / Year">
+              <div className="h-full min-h-[46px] rounded-lg border border-[#CBD8EF] bg-[#EEF2FB] px-3.5 flex items-center" title="Format: KLA / C&T / PET / District Code / Number / Year">
                 <span className="font-mono text-[14.5px] font-semibold text-[#000E89] tracking-wide truncate">{previewNo}</span>
               </div>
             </div>
@@ -537,7 +538,7 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
           </F>
           <div className="hidden lg:block" />
           {PROCESS_DATES.filter(d => d.key !== 'receiptDate').map(d => (
-            <F key={d.key} label={d.label} error={err(d.key)}>
+            <F key={d.key} label={d.label} required={d.required} error={err(d.key)}>
               <input type="date" max={today} className={inputCls(err(d.key))} value={form[d.key]} onChange={e => set(d.key, e.target.value)} />
             </F>
           ))}

@@ -14,11 +14,11 @@ export const MAX_RESPONDENTS = 50;
 
 // The processing dates of a petition, in the order of the form
 export const PROCESS_DATES = [
-  { key: 'receiptDate', label: 'Date of Receipt in C&T' },
-  { key: 'putUpDate', label: 'Put up to IGP/DIGP' },
-  { key: 'adgpApprovalDate', label: 'Approval by ADGP' },
-  { key: 'memoToUnitDate', label: 'Memo to UNIT' },
-  { key: 'reportReceivedDate', label: 'Report Received from UNIT' }
+  { key: 'receiptDate', label: 'Date of Receipt in C&T', required: true },
+  { key: 'putUpDate', label: 'Put up to IGP/DIGP', required: false },
+  { key: 'adgpApprovalDate', label: 'Approval by ADGP', required: false },
+  { key: 'memoToUnitDate', label: 'Memo to UNIT', required: false },
+  { key: 'reportReceivedDate', label: 'Report Received from UNIT', required: false }
 ];
 
 export const STATUS_TONE = {
@@ -33,9 +33,9 @@ export const STATUS_TONE = {
 export const districtCodeOf = (district) =>
   district ? (district.shortName || district.name.slice(0, 3)).toUpperCase() : '';
 
-// KLA/[DIST]/[NUM]/[YEAR], the same shape as the Cr. No. of the court case form
+// KLA/C&T/PET/[DIST]/[NUM]/[YEAR]
 export const formatPetitionNo = ({ districtCode, number, year }) =>
-  `KLA/${districtCode || '___'}/${number ? String(number).padStart(3, '0') : '___'}/${year || '____'}`;
+  `KLA/C&T/PET/${districtCode || '___'}/${number ? String(number).padStart(3, '0') : '___'}/${year || '____'}`;
 
 // Today in India, as YYYY-MM-DD (the latest date a field may take)
 export const todayIST = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
