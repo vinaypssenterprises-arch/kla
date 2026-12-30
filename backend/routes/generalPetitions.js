@@ -43,7 +43,7 @@ const districtCode = (district) =>
   (district.shortName ? district.shortName : district.name.slice(0, 3)).toUpperCase();
 
 const formatPetitionNo = (district, number, year) =>
-  `KLA/C&T/PET/${districtCode(district)}/${String(number).padStart(3, '0')}/${year}`;
+  `KLA/C&T/PET/${districtCode(district)}/${String(number).padStart(4, '0')}/${year}`;
 
 // [key, label, required]
 const DATE_FIELDS = [
@@ -69,7 +69,7 @@ async function readPayload(body, existing) {
   const data = {};
 
   const number = text(String(body.number ?? ''));
-  if (!/^\d{1,3}$/.test(number) || Number(number) < 1) return { status: 400, error: 'Petition No must be a number from 1 to 999' };
+  if (!/^\d{1,4}$/.test(number) || Number(number) < 1) return { status: 400, error: 'Petition No must be a number from 1 to 9999' };
   data.number = Number(number);
 
   const year = text(String(body.year ?? ''));

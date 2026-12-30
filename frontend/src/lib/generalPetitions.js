@@ -35,7 +35,7 @@ export const districtCodeOf = (district) =>
 
 // KLA/C&T/PET/[DIST]/[NUM]/[YEAR]
 export const formatPetitionNo = ({ districtCode, number, year }) =>
-  `KLA/C&T/PET/${districtCode || '___'}/${number ? String(number).padStart(3, '0') : '___'}/${year || '____'}`;
+  `KLA/C&T/PET/${districtCode || '___'}/${number ? String(number).padStart(4, '0') : '____'}/${year || '____'}`;
 
 // Today in India, as YYYY-MM-DD (the latest date a field may take)
 export const todayIST = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);

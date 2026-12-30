@@ -47,7 +47,7 @@ const blankForm = (districtId = '') => ({
 
 const fromRecord = (p) => ({
   districtId: p.districtId,
-  number: String(p.number).padStart(3, '0'),
+  number: String(p.number).padStart(4, '0'),
   year: String(p.year),
   petitionDate: dayOf(p.petitionDate),
   receivedFrom: p.receivedFrom || '',
@@ -79,7 +79,7 @@ function validate(form, respondents, { today, subDepartmentsOf }) {
 
   need('districtId', 'District');
   if (!form.number) e.number = 'Petition No is required';
-  else if (!/^\d{1,3}$/.test(form.number) || Number(form.number) < 1) e.number = 'Enter 001 to 999';
+  else if (!/^\d{1,4}$/.test(form.number) || Number(form.number) < 1) e.number = 'Enter 0001 to 9999';
   const currentYear = Number(today.slice(0, 4));
   if (!form.year) e.year = 'Year is required';
   else if (!/^\d{4}$/.test(form.year)) e.year = 'Enter a 4 digit year';
@@ -335,7 +335,7 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
     );
   };
 
-  const saveLabel = saving ? 'Saving…' : (isEdit ? 'Save Changes' : 'Register Petition');
+  const saveLabel = saving ? 'Saving…' : (isEdit ? 'Save Changes' : 'Create Petition');
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5 w-full pb-2" noValidate>
@@ -390,16 +390,16 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
                 error={!!err('districtId')}
               />
             </F>
-            <F label="Petition No" error={err('number')} hint="3 digits · 001–999">
+            <F label="Petition No" error={err('number')} hint="4 digits · 0001–9999">
               <input
                 type="text"
                 inputMode="numeric"
-                maxLength={3}
-                placeholder="001"
+                maxLength={4}
+                placeholder="0001"
                 className={`${inputCls(err('number'))} font-mono tracking-[0.2em] text-center`}
                 value={form.number}
-                onChange={e => set('number', e.target.value.replace(/\D/g, '').slice(0, 3))}
-                onBlur={() => { if (form.number && Number(form.number) > 0) set('number', form.number.padStart(3, '0')); }}
+                onChange={e => set('number', e.target.value.replace(/\D/g, '').slice(0, 4))}
+                onBlur={() => { if (form.number && Number(form.number) > 0) set('number', form.number.padStart(4, '0')); }}
               />
             </F>
             <F label="Year" error={err('year')} hint="YYYY">
