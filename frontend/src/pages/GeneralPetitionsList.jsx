@@ -246,7 +246,7 @@ export default function GeneralPetitionsList() {
                     <td className={`${td} whitespace-nowrap`}>{p.district?.name}</td>
                     <td className={`${td} whitespace-nowrap`}>{p.receivedFrom}</td>
                     <td className={`${td} font-semibold text-ink-text max-w-[180px]`}>{p.petitionerName}</td>
-                    <td className={`${td} font-mono whitespace-nowrap`}>{p.petitionerMobile}</td>
+                    <td className={`${td} font-mono whitespace-nowrap`}>{p.petitionerMobile || '—'}</td>
                     <td className={`${td} max-w-[240px]`}>
                       {shown.map(r => (
                         <div key={r.id} className="leading-snug mb-0.5">

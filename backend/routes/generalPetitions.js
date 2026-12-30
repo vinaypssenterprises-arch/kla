@@ -7,9 +7,10 @@ const {
   isGlobalUser, canAccessDistrictId, resolveDistrictIds, districtIdWhere, pickWritableDistrictId, userDistrictIds
 } = require('../districtScope');
 
-/* General Petition register. Every field of the form is required except Remarks and the
- * four processing dates after the receipt (Put up to IGP/DIGP, Approval by ADGP, Memo to UNIT,
- * Report Received from UNIT); the Status date is asked for every status except Pending.
+/* General Petition register. Every field of the form is required except Remarks, the
+ * petitioner's Mobile No., a respondent's Sub Department and the four processing dates after
+ * the receipt (Put up to IGP/DIGP, Approval by ADGP, Memo to UNIT, Report Received from UNIT);
+ * the Status date is asked for every status except Pending.
  * The petition number is built from the district, the number and the year:
  * KLA/C&T/PET/[DIST]/[NUM]/[YEAR]. */
 
@@ -95,8 +96,9 @@ async function readPayload(body, existing) {
   if (!data.petitionerAddress) return { status: 400, error: 'Address of Petitioner is required' };
   if (data.petitionerAddress.length > MAX.petitionerAddress) return { status: 400, error: `Address can have at most ${MAX.petitionerAddress} characters` };
 
-  data.petitionerMobile = text(body.petitionerMobile);
-  if (!/^\d{10}$/.test(data.petitionerMobile)) return { status: 400, error: 'Mobile No. must be a 10 digit number' };
+  // Optional; when given it must be a 10 digit number
+  data.petitionerMobile = text(body.petitionerMobile) || null;
+  if (data.petitionerMobile && !/^\d{10}$/.test(data.petitionerMobile)) return { status: 400, error: 'Mobile No. must be a 10 digit number' };
 
   data.allegation = text(body.allegation);
   if (!data.allegation) return { status: 400, error: 'Allegation is required' };
@@ -126,13 +128,9 @@ async function readPayload(body, existing) {
   data.remarks = text(body.remarks) || null;
   if (data.remarks && data.remarks.length > MAX.remarks) return { status: 400, error: `Remarks can have at most ${MAX.remarks} characters` };
 
-  // Respondents: at least one, every field filled; Sub Department when the department has any
+  // Respondents: at least one; every field filled except Sub Department, which is optional
   if (!Array.isArray(body.respondents) || body.respondents.length === 0) return { status: 400, error: 'Add at least one respondent' };
   if (body.respondents.length > MAX_RESPONDENTS) return { status: 400, error: `At most ${MAX_RESPONDENTS} respondents can be added` };
-
-  const departments = await prisma.masterItem.findMany({ where: { category: 'department' }, select: { id: true, name: true } });
-  const subDepartments = await prisma.masterItem.findMany({ where: { category: 'subDepartment', isActive: true }, select: { parentId: true } });
-  const deptWithSubs = new Set(subDepartments.map(s => s.parentId).filter(Boolean));
 
   const respondents = [];
   for (let i = 0; i < body.respondents.length; i++) {
@@ -147,10 +145,6 @@ async function readPayload(body, existing) {
       if (key !== 'department' && row[key].length > MAX.respondentField) {
         return { status: 400, error: `Respondent ${n}: ${label} can have at most ${MAX.respondentField} characters` };
       }
-    }
-    if (!row.subDepartment) {
-      const dept = departments.find(d => d.name.toLowerCase() === row.department.toLowerCase());
-      if (dept && deptWithSubs.has(dept.id)) return { status: 400, error: `Respondent ${n}: Sub Department is required` };
     }
     respondents.push(row);
   }

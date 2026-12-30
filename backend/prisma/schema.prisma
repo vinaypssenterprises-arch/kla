@@ -496,7 +496,7 @@ model GeneralPetition {
   receivedFrom                   String    // LOKAYUKTA, ADGP, IGP, DIGP, SP ADMIN, Post, Received from UNIT
   petitionerName                 String
   petitionerAddress              String
-  petitionerMobile               String
+  petitionerMobile               String?   // optional; 10 digits when given
   receiptDate                    DateTime  // Date of Receipt in C&T
   allegation                     String    // Masters → Allegations
   putUpDate                      DateTime? // Put up to IGP/DIGP (optional)

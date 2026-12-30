@@ -67,9 +67,10 @@ const fromRecord = (p) => ({
   remarks: p.remarks || ''
 });
 
-/* Every field is required except Remarks and the four processing dates after the receipt.
- * Returns { fieldKey: message }; respondent fields are keyed "r.<rowKey>.<field>". */
-function validate(form, respondents, { today, subDepartmentsOf }) {
+/* Every field is required except Remarks, Mobile No., Sub Department and the four processing
+ * dates after the receipt. Returns { fieldKey: message }; respondent fields are keyed
+ * "r.<rowKey>.<field>". */
+function validate(form, respondents, { today }) {
   const e = {};
   const need = (key, label) => { if (!String(form[key] || '').trim()) e[key] = `${label} is required`; };
   const day = (key, label, required = true) => {
@@ -89,15 +90,13 @@ function validate(form, respondents, { today, subDepartmentsOf }) {
 
   need('petitionerName', 'Name of Petitioner');
   need('petitionerAddress', 'Address');
-  if (!form.petitionerMobile) e.petitionerMobile = 'Mobile No. is required';
-  else if (!/^\d{10}$/.test(form.petitionerMobile)) e.petitionerMobile = 'Enter a 10 digit number';
+  if (form.petitionerMobile && !/^\d{10}$/.test(form.petitionerMobile)) e.petitionerMobile = 'Enter a 10 digit number';
 
   if (respondents.length === 0) e.respondents = 'Add at least one respondent';
   respondents.forEach(r => {
     [['name', 'Name'], ['designation', 'Designation'], ['office', 'Office'], ['department', 'Department']].forEach(([k, label]) => {
       if (!r[k].trim()) e[`r.${r.key}.${k}`] = `${label} is required`;
     });
-    if (r.department && !r.subDepartment && subDepartmentsOf(r.department).length > 0) e[`r.${r.key}.subDepartment`] = 'Sub Department is required';
   });
 
   PROCESS_DATES.forEach(d => day(d.key, d.label, d.required));
@@ -233,8 +232,8 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
   }, [officers, form.districtId, form.verificationOfficerName, form.verificationOfficerDesignation]);
 
   const errors = useMemo(
-    () => (triedSave ? validate(form, respondents, { today, subDepartmentsOf }) : {}),
-    [triedSave, form, respondents, today, subDepartmentsOf]
+    () => (triedSave ? validate(form, respondents, { today }) : {}),
+    [triedSave, form, respondents, today]
   );
   const err = (key) => errors[key];
 
@@ -275,7 +274,7 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
     e.preventDefault();
     setTriedSave(true);
     setServerError('');
-    const found = validate(form, respondents, { today, subDepartmentsOf });
+    const found = validate(form, respondents, { today });
     const count = Object.keys(found).length;
     if (count > 0) {
       showError(`Fill all mandatory fields marked * — ${count} field${count === 1 ? ' is' : 's are'} missing or not valid.`);
@@ -288,6 +287,7 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
       number: Number(form.number),
       year: Number(form.year),
       statusDate: statusNeedsDate(form.status) ? form.statusDate : null,
+      petitionerMobile: form.petitionerMobile || null,
       ...Object.fromEntries(PROCESS_DATES.filter(d => !d.required).map(d => [d.key, form[d.key] || null])),
       respondents: respondents.map(r => ({
         name: r.name, designation: r.designation, office: r.office, department: r.department, subDepartment: r.subDepartment || null
@@ -442,7 +442,7 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
           <F label="Name of Petitioner" error={err('petitionerName')} hint={`${form.petitionerName.length}/${MAX.petitionerName}`} className="lg:col-span-2">
             <input type="text" maxLength={MAX.petitionerName} className={inputCls(err('petitionerName'))} placeholder="Full name" value={form.petitionerName} onChange={e => set('petitionerName', e.target.value)} />
           </F>
-          <F label="Mobile No." error={err('petitionerMobile')} hint="10 digits">
+          <F label="Mobile No." required={false} error={err('petitionerMobile')} hint="10 digits">
             <input
               type="text"
               inputMode="numeric"
@@ -470,7 +470,7 @@ function GeneralPetitionFormInner({ record, districts, allegations, departments,
                   <th className={thClass}>Designation <span className="text-brick">*</span></th>
                   <th className={thClass}>Office <span className="text-brick">*</span></th>
                   <th className={`${thClass} w-[220px]`}>Department <span className="text-brick">*</span></th>
-                  <th className={`${thClass} w-[220px]`}>Sub Department <span className="text-brick">*</span></th>
+                  <th className={`${thClass} w-[220px]`}>Sub Department</th>
                   <th className={`${thClass} w-[52px]`} />
                 </tr>
               </thead>
